@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import { Header } from './components/layout/Header';
 import { MobileNav } from './components/layout/MobileNav';
@@ -18,11 +18,45 @@ import { AuthModal } from './components/modals/AuthModal';
 import { StaffAuthModal } from './components/modals/StaffAuthModal';
 import { DonateModal, ProfileModal, ReportModal, SupportModal } from './components/modals/UserModals';
 import { ToastContainer } from './components/ui/Toast';
-import { ConfirmDialog } from './components/ui/Modal';
-import { isStaffRole } from './utils/storyUtils';
+import { ConfirmDialog, Modal } from './components/ui/Modal';
+import { isNewerVersion, isSafeHttpUrl, isStaffRole } from './utils/storyUtils';
+import { APP_VERSION } from './firebase/config';
+
+const DISMISSED_NOTICE_KEY = 'gg_dismissed_notice_id';
 
 const AppShell: React.FC = () => {
   const { view, settings, profile, confirmState } = useApp();
+  const [dismissedNoticeId, setDismissedNoticeId] = useState<string>(() => {
+    try {
+      return localStorage.getItem(DISMISSED_NOTICE_KEY) || '';
+    } catch {
+      return '';
+    }
+  });
+  const [updateBannerHidden, setUpdateBannerHidden] = useState(false);
+
+  const showNoticeModal = !!(
+    settings.noticeActive &&
+    (settings.noticeTitle?.trim() || settings.noticeBody?.trim()) &&
+    (settings.noticeId || 'default') !== dismissedNoticeId
+  );
+
+  const showUpdateBanner =
+    !updateBannerHidden && isNewerVersion(settings.latestVersion, APP_VERSION);
+
+  const dismissNotice = () => {
+    const id = settings.noticeId || 'default';
+    setDismissedNoticeId(id);
+    try {
+      localStorage.setItem(DISMISSED_NOTICE_KEY, id);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    setUpdateBannerHidden(false);
+  }, [settings.latestVersion]);
 
   const maintenanceBlocked = settings.maintenanceMode && !isStaffRole(profile?.role);
 
@@ -70,6 +104,43 @@ const AppShell: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-[var(--gg-paper)] text-[var(--gg-ink)]">
       <Header />
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-6 md:pt-8">
+        {showUpdateBanner && (
+          <div className="mb-6 rounded-2xl border border-[var(--gg-brand)]/35 bg-[var(--gg-brand-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="text-sm text-[var(--gg-ink)]">
+              <strong className="text-[var(--gg-brand)] mr-2">
+                নতুন আপডেট (v{settings.latestVersion})
+              </strong>
+              {settings.updateNotes && <span>{settings.updateNotes}</span>}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {isSafeHttpUrl(settings.updateUrl) ? (
+                <a
+                  href={settings.updateUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold hover:opacity-90"
+                >
+                  আপডেট করুন
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => globalThis.location.reload()}
+                  className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold hover:opacity-90"
+                >
+                  রিফ্রেশ করুন
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setUpdateBannerHidden(true)}
+                className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--gg-muted)] hover:text-[var(--gg-ink)]"
+              >
+                পরে
+              </button>
+            </div>
+          </div>
+        )}
         {renderView()}
       </main>
       <Footer />
@@ -95,6 +166,28 @@ const AppShell: React.FC = () => {
         />
       )}
       <ToastContainer />
+      {showNoticeModal && (
+        <Modal
+          title={settings.noticeTitle?.trim() || 'গুরুত্বপূর্ণ নোটিশ'}
+          onClose={dismissNotice}
+          maxWidth="max-w-md"
+        >
+          <div className="space-y-4">
+            <p className="text-sm text-[var(--gg-ink-soft)] leading-relaxed whitespace-pre-line">
+              {settings.noticeBody}
+            </p>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={dismissNotice}
+                className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+              >
+                বুঝেছি
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

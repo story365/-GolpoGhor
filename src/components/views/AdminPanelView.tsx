@@ -51,7 +51,9 @@ import {
   canModerateRole,
   formatStoryDate,
   isAdminRole,
+  isSafeHttpUrl,
   isStaffRole,
+  normalizeHttpUrl,
   sanitizeCsvCell,
 } from '../../utils/storyUtils';
 import { APP_VERSION, friendlyFirebaseError } from '../../firebase/config';
@@ -70,9 +72,11 @@ type AdminTab =
   | 'settings';
 
 export const AdminPanelView: React.FC = () => {
-  const { profile, settings, refreshSettings, logout, notify, askConfirm, askPrompt } = useApp();
+  const { profile, settings, refreshSettings, refreshAds, logout, notify, askConfirm, askPrompt } = useApp();
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(true);
+  const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
+  const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const [stories, setStories] = useState<Story[]>([]);
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -95,6 +99,7 @@ export const AdminPanelView: React.FC = () => {
   const [adTitle, setAdTitle] = useState('');
   const [adPlacement, setAdPlacement] = useState<AdPlacement['placement']>('home_banner');
   const [adUrl, setAdUrl] = useState('');
+  const [adImageUrl, setAdImageUrl] = useState('');
 
   // Broadcast & Notices state
   const [noticeTitle, setNoticeTitle] = useState(settings.noticeTitle || '');
@@ -137,6 +142,7 @@ export const AdminPanelView: React.FC = () => {
       setTransactions(data.transactions);
       setAds(data.ads);
       setAuditLogs(data.auditLogs);
+      setLoadErrors(data.errors || {});
     } catch (e) {
       notify(friendlyFirebaseError(e), 'error');
     } finally {
@@ -620,13 +626,23 @@ export const AdminPanelView: React.FC = () => {
 
       {!loading && tab === 'ads' && isFullAdmin && (
         <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-5">
-          <h2 className="font-literary text-xl font-bold">বিজ্ঞাপন ব্যবস্থাপনা</h2>
-          <div className="grid sm:grid-cols-3 gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="font-literary text-xl font-bold">বিজ্ঞাপন ব্যবস্থাপনা</h2>
+            <span className="text-xs text-[var(--gg-muted)]">মোট {ads.length}টি বিজ্ঞাপন</span>
+          </div>
+
+          {loadErrors.ads && (
+            <div className="rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] px-4 py-3 text-xs text-[var(--gg-danger)]">
+              বিজ্ঞাপন ডেটা লোড করতে সমস্যা হয়েছে ({loadErrors.ads})। আপনার Firebase প্রজেক্টে সর্বশেষ <strong>firestore.rules</strong> ডিপ্লয় করা আছে কি না যাচাই করুন।
+            </div>
+          )}
+
+          <div className="grid sm:grid-cols-2 gap-3">
             <input
               type="text"
               value={adTitle}
               onChange={(e) => setAdTitle(e.target.value)}
-              placeholder="বিজ্ঞাপনের শিরোনাম"
+              placeholder="বিজ্ঞাপনের শিরোনাম *"
               className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
             />
             <select
@@ -642,44 +658,119 @@ export const AdminPanelView: React.FC = () => {
               type="url"
               value={adUrl}
               onChange={(e) => setAdUrl(e.target.value)}
-              placeholder="https://target-link.com"
+              placeholder="টার্গেট লিংক (যেমন: https://example.com) *"
+              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+            />
+            <input
+              type="url"
+              value={adImageUrl}
+              onChange={(e) => setAdImageUrl(e.target.value)}
+              placeholder="ব্যানার ছবির লিংক (ঐচ্ছিক https://...)"
               className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
             />
           </div>
           <button
             type="button"
+            disabled={busyKey === 'ad_add'}
             onClick={async () => {
-              if (!adTitle.trim() || !adUrl.trim()) return notify('শিরোনাম ও লিংক দিন।', 'warning');
-              await saveAdPlacementAdmin({ title: adTitle.trim(), placement: adPlacement, targetUrl: adUrl.trim(), active: true });
-              setAdTitle('');
-              setAdUrl('');
-              notify('বিজ্ঞাপন যুক্ত হয়েছে।', 'success');
-              void loadAll();
+              const titleClean = adTitle.trim();
+              const normalizedUrl = normalizeHttpUrl(adUrl);
+              const normalizedImg = normalizeHttpUrl(adImageUrl);
+              if (!titleClean || !normalizedUrl) {
+                return notify('শিরোনাম ও সঠিক লিংক দিন।', 'warning');
+              }
+              if (!isSafeHttpUrl(normalizedUrl)) {
+                return notify('সঠিক http:// বা https:// লিংক দিন।', 'warning');
+              }
+              if (normalizedImg && !isSafeHttpUrl(normalizedImg)) {
+                return notify('ছবির লিংকটি সঠিক http:// বা https:// URL হতে হবে।', 'warning');
+              }
+              setBusyKey('ad_add');
+              try {
+                await saveAdPlacementAdmin({
+                  title: titleClean,
+                  placement: adPlacement,
+                  targetUrl: normalizedUrl,
+                  ...(normalizedImg ? { imageUrl: normalizedImg } : {}),
+                  active: true,
+                });
+                setAdTitle('');
+                setAdUrl('');
+                setAdImageUrl('');
+                await Promise.all([loadAll(), refreshAds()]);
+                notify('বিজ্ঞাপন যুক্ত ও চালু হয়েছে।', 'success');
+              } catch (err) {
+                notify(friendlyFirebaseError(err), 'error');
+              } finally {
+                setBusyKey(null);
+              }
             }}
-            className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+            className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-60"
           >
-            নতুন বিজ্ঞাপন যোগ করুন
+            {busyKey === 'ad_add' ? 'যোগ করা হচ্ছে…' : 'নতুন বিজ্ঞাপন যোগ করুন'}
           </button>
 
           <div className="divide-y divide-[var(--gg-line)] pt-2">
             {ads.map((a) => (
-              <div key={a.id} className="py-3 flex items-center justify-between gap-3">
-                <div>
-                  <p className="font-semibold text-sm">{a.title}</p>
-                  <p className="text-xs text-[var(--gg-muted)]">{a.placement} · {a.active ? 'Active' : 'Paused'}</p>
+              <div key={a.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-semibold text-sm truncate">{a.title}</p>
+                  <p className="text-xs text-[var(--gg-muted)] truncate">
+                    {a.placement} · {a.active ? 'চালু (Active)' : 'বন্ধ (Paused)'} · {a.targetUrl}
+                  </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await deleteAdPlacementAdmin(a.id);
-                    void loadAll();
-                  }}
-                  className="px-3 py-1 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold"
-                >
-                  Delete
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    disabled={busyKey === `ad_toggle_${a.id}`}
+                    onClick={async () => {
+                      setBusyKey(`ad_toggle_${a.id}`);
+                      try {
+                        await saveAdPlacementAdmin({ active: !a.active }, a.id);
+                        await Promise.all([loadAll(), refreshAds()]);
+                        notify(a.active ? 'বিজ্ঞাপনটি সাময়িকভাবে বন্ধ করা হয়েছে।' : 'বিজ্ঞাপনটি আবার চালু হয়েছে।', 'info');
+                      } catch (err) {
+                        notify(friendlyFirebaseError(err), 'error');
+                      } finally {
+                        setBusyKey(null);
+                      }
+                    }}
+                    className="px-3 py-1 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold disabled:opacity-60"
+                  >
+                    {a.active ? 'বন্ধ করুন' : 'চালু করুন'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyKey === `ad_del_${a.id}`}
+                    onClick={async () => {
+                      const ok = await askConfirm({
+                        title: 'বিজ্ঞাপনটি মুছবেন?',
+                        message: `"${a.title}" স্থায়ীভাবে মুছে যাবে।`,
+                        confirmText: 'Delete',
+                        destructive: true,
+                      });
+                      if (!ok) return;
+                      setBusyKey(`ad_del_${a.id}`);
+                      try {
+                        await deleteAdPlacementAdmin(a.id);
+                        await Promise.all([loadAll(), refreshAds()]);
+                        notify('বিজ্ঞাপনটি মুছে ফেলা হয়েছে।', 'info');
+                      } catch (err) {
+                        notify(friendlyFirebaseError(err), 'error');
+                      } finally {
+                        setBusyKey(null);
+                      }
+                    }}
+                    className="px-3 py-1 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold disabled:opacity-60"
+                  >
+                    Delete
+                  </button>
+                </div>
               </div>
             ))}
+            {ads.length === 0 && !loadErrors.ads && (
+              <p className="py-6 text-center text-sm text-[var(--gg-muted)]">এখনো কোনো বিজ্ঞাপন যোগ করা হয়নি।</p>
+            )}
           </div>
         </section>
       )}
@@ -712,85 +803,144 @@ export const AdminPanelView: React.FC = () => {
             />
             <button
               type="button"
+              disabled={busyKey === 'broadcast'}
               onClick={async () => {
                 if (!bcTitle.trim() || !bcBody.trim()) return notify('শিরোনাম ও বার্তা লিখুন।', 'warning');
                 const recipients = users
                   .filter((u) => bcAudience === 'all' || ['author', 'writer'].includes(u.role))
                   .map((u) => u.uid);
-                await sendBroadcastNotification(recipients, {
-                  type: 'announcement',
-                  title: bcTitle.trim(),
-                  body: bcBody.trim(),
-                });
-                setBcTitle('');
-                setBcBody('');
-                notify(`${recipients.length} জন ব্যবহারকারীর কাছে নোটিফিকেশন পাঠানো হয়েছে।`, 'success');
+                if (recipients.length === 0) {
+                  return notify('নির্বাচিত তালিকায় কোনো ব্যবহারকারী পাওয়া যায়নি।', 'warning');
+                }
+                setBusyKey('broadcast');
+                try {
+                  await sendBroadcastNotification(recipients, {
+                    type: 'announcement',
+                    title: bcTitle.trim(),
+                    body: bcBody.trim(),
+                  });
+                  setBcTitle('');
+                  setBcBody('');
+                  notify(`${recipients.length} জন ব্যবহারকারীর কাছে নোটিফিকেশন পাঠানো হয়েছে।`, 'success');
+                } catch (err) {
+                  notify(friendlyFirebaseError(err), 'error');
+                } finally {
+                  setBusyKey(null);
+                }
               }}
-              className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+              className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-60"
             >
-              পাঠান
+              {busyKey === 'broadcast' ? 'পাঠানো হচ্ছে…' : 'পাঠান'}
             </button>
           </section>
 
-          <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
-            <h2 className="font-literary text-xl font-bold">হোমপেজ ব্যানার ও অ্যাপ ভার্সন</h2>
-            <input
-              type="text"
-              value={bannerText}
-              onChange={(e) => setBannerText(e.target.value)}
-              placeholder="হোমপেজ ঘোষণা বার্তা"
-              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
-            />
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={bannerActive} onChange={(e) => setBannerActive(e.target.checked)} />
-              হোমপেজ ব্যানার চালু রাখুন
-            </label>
-            <div className="grid sm:grid-cols-2 gap-3 pt-2">
+          <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-4">
+            <h2 className="font-literary text-xl font-bold">হোমপেজ ব্যানার, পপআপ নোটিশ ও অ্যাপ আপডেট</h2>
+
+            <div className="space-y-2 pb-4 border-b border-[var(--gg-line)]">
+              <p className="text-sm font-semibold">১. হোমপেজ ঘোষণা ব্যানার</p>
               <input
                 type="text"
-                value={latestVer}
-                onChange={(e) => setLatestVer(e.target.value)}
-                placeholder="Latest version (e.g. 2.0.0)"
-                className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                value={bannerText}
+                onChange={(e) => setBannerText(e.target.value)}
+                placeholder="হোমপেজের উপরের ঘোষণা বার্তা"
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
               />
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input type="checkbox" checked={bannerActive} onChange={(e) => setBannerActive(e.target.checked)} className="w-4 h-4 accent-[var(--gg-brand)]" />
+                হোমপেজ ব্যানার চালু রাখুন
+              </label>
+            </div>
+
+            <div className="space-y-2 pb-4 border-b border-[var(--gg-line)]">
+              <p className="text-sm font-semibold">২. পপআপ নোটিশ (সব ইউজারকে একবার দেখাবে)</p>
               <input
-                type="url"
-                value={updateUrl}
-                onChange={(e) => setUpdateUrl(e.target.value)}
-                placeholder="Update download URL (optional)"
-                className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                type="text"
+                value={noticeTitle}
+                onChange={(e) => setNoticeTitle(e.target.value)}
+                placeholder="নোটিশের শিরোনাম"
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+              />
+              <textarea
+                rows={3}
+                value={noticeBody}
+                onChange={(e) => setNoticeBody(e.target.value)}
+                placeholder="নোটিশের বিস্তারিত বার্তা…"
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+              />
+              <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <input type="checkbox" checked={noticeActive} onChange={(e) => setNoticeActive(e.target.checked)} className="w-4 h-4 accent-[var(--gg-brand)]" />
+                পপআপ নোটিশ চালু রাখুন
+              </label>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">৩. অ্যাপ ভার্সন ও আপডেট বার্তা (বর্তমান: v{APP_VERSION})</p>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  value={latestVer}
+                  onChange={(e) => setLatestVer(e.target.value)}
+                  placeholder="Latest version (e.g. 2.0.1)"
+                  className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                />
+                <input
+                  type="url"
+                  value={updateUrl}
+                  onChange={(e) => setUpdateUrl(e.target.value)}
+                  placeholder="আপডেট লিংক (ঐচ্ছিক https://...)"
+                  className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                />
+              </div>
+              <textarea
+                rows={2}
+                value={updateNotes}
+                onChange={(e) => setUpdateNotes(e.target.value)}
+                placeholder="নতুন ভার্সনে কী কী আপডেট এসেছে…"
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
               />
             </div>
-            <textarea
-              rows={2}
-              value={updateNotes}
-              onChange={(e) => setUpdateNotes(e.target.value)}
-              placeholder="আপডেট নোট…"
-              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
-            />
+
             <button
               type="button"
+              disabled={busyKey === 'save_notice'}
               onClick={async () => {
-                await saveAppSettings(
-                  {
-                    topBannerText: bannerText.trim(),
-                    topBannerActive: bannerActive,
-                    latestVersion: latestVer.trim(),
-                    updateNotes: updateNotes.trim(),
-                    updateUrl: updateUrl.trim(),
-                    noticeTitle: noticeTitle.trim(),
-                    noticeBody: noticeBody.trim(),
-                    noticeActive,
-                    noticeId: `notice_${Date.now()}`,
-                  },
-                  profile.uid
-                );
-                await refreshSettings();
-                notify('নোটিশ ও ভার্সন সেটিংস সংরক্ষিত হয়েছে।', 'success');
+                const normalizedUpdateUrl = normalizeHttpUrl(updateUrl);
+                if (normalizedUpdateUrl && !isSafeHttpUrl(normalizedUpdateUrl)) {
+                  return notify('আপডেট লিংকটি সঠিক http:// বা https:// URL হতে হবে।', 'warning');
+                }
+                const noticeChanged =
+                  noticeTitle.trim() !== (settings.noticeTitle || '').trim() ||
+                  noticeBody.trim() !== (settings.noticeBody || '').trim() ||
+                  (noticeActive && !settings.noticeActive);
+
+                setBusyKey('save_notice');
+                try {
+                  await saveAppSettings(
+                    {
+                      topBannerText: bannerText.trim(),
+                      topBannerActive: bannerActive,
+                      latestVersion: latestVer.trim() || APP_VERSION,
+                      updateNotes: updateNotes.trim(),
+                      updateUrl: normalizedUpdateUrl,
+                      noticeTitle: noticeTitle.trim(),
+                      noticeBody: noticeBody.trim(),
+                      noticeActive,
+                      noticeId: noticeChanged ? `notice_${Date.now()}` : settings.noticeId || `notice_${Date.now()}`,
+                    },
+                    profile.uid
+                  );
+                  await refreshSettings();
+                  notify('নোটিশ, ব্যানার ও আপডেট সেটিংস সংরক্ষিত হয়েছে।', 'success');
+                } catch (err) {
+                  notify(friendlyFirebaseError(err), 'error');
+                } finally {
+                  setBusyKey(null);
+                }
               }}
-              className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+              className="px-5 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-60"
             >
-              সংরক্ষণ করুন
+              {busyKey === 'save_notice' ? 'সংরক্ষণ হচ্ছে…' : 'সংরক্ষণ করুন'}
             </button>
           </section>
         </div>

@@ -78,6 +78,11 @@ export const HomeView: React.FC = () => {
     return ads.find((a) => a.active && a.placement === 'home_banner') || null;
   }, [ads, profile?.membershipTier]);
 
+  const sidebarAd = useMemo(() => {
+    if (profile?.membershipTier === 'premium') return null;
+    return ads.find((a) => a.active && a.placement === 'sidebar') || null;
+  }, [ads, profile?.membershipTier]);
+
   const totalReads = useMemo(() => stories.reduce((sum, s) => sum + (s.reads || 0), 0), [stories]);
   const totalWriters = newWriters.length;
 
@@ -262,11 +267,22 @@ export const HomeView: React.FC = () => {
           href={homeAd.targetUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface-alt)] px-6 py-4 hover:border-[var(--gg-gold)] transition-colors"
+          className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface-alt)] px-5 py-4 hover:border-[var(--gg-gold)] transition-colors overflow-hidden"
         >
-          <div>
-            <p className="text-[11px] text-[var(--gg-muted)] font-medium">বিজ্ঞাপন · Sponsored</p>
-            <p className="font-semibold text-[var(--gg-ink)] mt-0.5">{homeAd.title}</p>
+          <div className="flex items-center gap-4 min-w-0">
+            {homeAd.imageUrl && isSafeHttpUrl(homeAd.imageUrl) && (
+              <img
+                src={homeAd.imageUrl}
+                alt={homeAd.title}
+                loading="lazy"
+                referrerPolicy="no-referrer"
+                className="w-20 h-14 object-cover rounded-lg shrink-0"
+              />
+            )}
+            <div className="min-w-0">
+              <p className="text-[11px] text-[var(--gg-muted)] font-medium">বিজ্ঞাপন · Sponsored</p>
+              <p className="font-semibold text-[var(--gg-ink)] mt-0.5 truncate">{homeAd.title}</p>
+            </div>
           </div>
           <ExternalLink className="w-4 h-4 text-[var(--gg-muted)] shrink-0" aria-hidden="true" />
         </a>
@@ -393,6 +409,32 @@ export const HomeView: React.FC = () => {
                 </button>
               ))}
             </div>
+
+            {sidebarAd && isSafeHttpUrl(sidebarAd.targetUrl) && (
+              <a
+                href={sidebarAd.targetUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-5 block rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface-alt)] p-4 hover:border-[var(--gg-gold)] transition-colors space-y-2.5"
+              >
+                {sidebarAd.imageUrl && isSafeHttpUrl(sidebarAd.imageUrl) && (
+                  <img
+                    src={sidebarAd.imageUrl}
+                    alt={sidebarAd.title}
+                    loading="lazy"
+                    referrerPolicy="no-referrer"
+                    className="w-full aspect-[16/9] object-cover rounded-xl"
+                  />
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-[11px] text-[var(--gg-muted)] font-medium">বিজ্ঞাপন · Sponsored</p>
+                    <p className="font-semibold text-sm text-[var(--gg-ink)] truncate">{sidebarAd.title}</p>
+                  </div>
+                  <ExternalLink className="w-4 h-4 text-[var(--gg-muted)] shrink-0" aria-hidden="true" />
+                </div>
+              </a>
+            )}
           </div>
         </section>
       )}

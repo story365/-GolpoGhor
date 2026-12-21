@@ -97,15 +97,16 @@ export async function updateUserNameEverywhere(uid: string, newName: string): Pr
 }
 
 // ---- STORIES ----
-export async function fetchPublishedStories(maxCount = 120): Promise<Story[]> {
+export async function fetchPublishedStories(maxCount = 300): Promise<Story[]> {
   const q = query(
     collection(db, 'stories'),
     where('status', '==', 'published'),
-    where('hiddenByAdmin', '==', false),
     limit(maxCount)
   );
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as Story)).filter((s) => !s.hiddenByAdmin);
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() } as Story))
+    .filter((s) => s.hiddenByAdmin !== true);
 }
 
 export async function fetchMyStories(uid: string): Promise<Story[]> {
@@ -144,6 +145,10 @@ export async function saveStoryDoc(
   data: Omit<Story, 'id' | 'likes' | 'reads' | 'hiddenByAdmin' | 'createdAt' | 'updatedAt'>,
   existingId?: string | null
 ): Promise<string> {
+  const pricing = {
+    isPremium: !!data.isPremium,
+    price: data.isPremium ? Math.max(0, Math.min(50000, Number(data.price) || 0)) : 0,
+  };
   if (existingId) {
     await updateDoc(doc(db, 'stories', existingId), {
       title: data.title,
@@ -158,6 +163,7 @@ export async function saveStoryDoc(
       episodeTitle: data.episodeTitle || null,
       author: data.author,
       status: data.status,
+      ...pricing,
       updatedAt: serverTimestamp(),
     });
     return existingId;
@@ -177,6 +183,7 @@ export async function saveStoryDoc(
     authorId: data.authorId,
     authorVerified: !!data.authorVerified,
     status: data.status,
+    ...pricing,
     likes: 0,
     reads: 0,
     hiddenByAdmin: false,
@@ -184,6 +191,29 @@ export async function saveStoryDoc(
     updatedAt: serverTimestamp(),
   });
   return refDoc.id;
+}
+
+export async function updateSeriesPricing(
+  authorId: string,
+  seriesKey: string,
+  isPremium: boolean,
+  price: number
+): Promise<number> {
+  const safePrice = isPremium ? Math.max(0, Math.min(50000, Math.round(Number(price) || 0))) : 0;
+  const qSnap = await getDocs(
+    query(collection(db, 'stories'), where('authorId', '==', authorId), where('seriesKey', '==', seriesKey), limit(200))
+  );
+  if (qSnap.empty) return 0;
+  const batch = writeBatch(db);
+  qSnap.docs.forEach((d) => {
+    batch.update(doc(db, 'stories', d.id), {
+      isPremium,
+      price: safePrice,
+      updatedAt: serverTimestamp(),
+    });
+  });
+  await batch.commit();
+  return qSnap.size;
 }
 
 // ---- BOOKMARKS & FOLLOWING ----
@@ -449,6 +479,12 @@ export async function submitWithdrawalRequest(req: Omit<WithdrawalRequest, 'id' 
   });
 }
 
+export async function fetchMyWithdrawals(writerId: string): Promise<WithdrawalRequest[]> {
+  const q = query(collection(db, 'withdrawals'), where('writerId', '==', writerId), limit(50));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as WithdrawalRequest));
+}
+
 export async function createPaymentIntent(tx: Omit<PaymentTransaction, 'id' | 'status' | 'createdAt'>): Promise<string> {
   // Always creates an unverified pending_gateway record; server-side Cloud Function must verify provider callbacks.
   const refDoc = await addDoc(collection(db, 'transactions'), {
@@ -476,18 +512,26 @@ export async function uploadImageAsset(pathPrefix: string, file: File): Promise<
 
 // ---- ADMIN OPERATIONS ----
 export async function fetchAllAdminData() {
-  const [storiesSnap, usersSnap, msgsSnap, reportsSnap, verSnap, withdrawSnap, txSnap, adsSnap, logsSnap] =
-    await Promise.allSettled([
-      getDocs(query(collection(db, 'stories'), limit(300))),
-      getDocs(query(collection(db, 'users'), limit(300))),
-      getDocs(query(collection(db, 'supportMessages'), limit(150))),
-      getDocs(query(collection(db, 'reports'), limit(150))),
-      getDocs(query(collection(db, 'verificationRequests'), limit(100))),
-      getDocs(query(collection(db, 'withdrawals'), limit(100))),
-      getDocs(query(collection(db, 'transactions'), limit(150))),
-      getDocs(query(collection(db, 'ads'), limit(50))),
-      getDocs(query(collection(db, 'auditLogs'), limit(120))),
-    ]);
+  const queries = [
+    { key: 'stories', promise: getDocs(query(collection(db, 'stories'), limit(300))) },
+    { key: 'users', promise: getDocs(query(collection(db, 'users'), limit(300))) },
+    { key: 'supportMessages', promise: getDocs(query(collection(db, 'supportMessages'), limit(150))) },
+    { key: 'reports', promise: getDocs(query(collection(db, 'reports'), limit(150))) },
+    { key: 'verificationRequests', promise: getDocs(query(collection(db, 'verificationRequests'), limit(100))) },
+    { key: 'withdrawals', promise: getDocs(query(collection(db, 'withdrawals'), limit(100))) },
+    { key: 'transactions', promise: getDocs(query(collection(db, 'transactions'), limit(150))) },
+    { key: 'ads', promise: getDocs(query(collection(db, 'ads'), limit(50))) },
+    { key: 'auditLogs', promise: getDocs(query(collection(db, 'auditLogs'), limit(120))) },
+  ] as const;
+
+  const results = await Promise.allSettled(queries.map((q) => q.promise));
+  const errors: Record<string, string> = {};
+  results.forEach((res, idx) => {
+    if (res.status === 'rejected') {
+      const reason = res.reason as { code?: string; message?: string } | undefined;
+      errors[queries[idx].key] = reason?.code || reason?.message || 'load-failed';
+    }
+  });
 
   const mapDocs = <T,>(res: PromiseSettledResult<Awaited<ReturnType<typeof getDocs>>>, idKey = 'id'): T[] =>
     res.status === 'fulfilled'
@@ -495,15 +539,16 @@ export async function fetchAllAdminData() {
       : [];
 
   return {
-    stories: mapDocs<Story>(storiesSnap),
-    users: mapDocs<UserProfile>(usersSnap, 'uid'),
-    supportMessages: mapDocs<SupportMessage>(msgsSnap),
-    reports: mapDocs<ContentReport>(reportsSnap),
-    verificationRequests: mapDocs<VerificationRequest>(verSnap),
-    withdrawals: mapDocs<WithdrawalRequest>(withdrawSnap),
-    transactions: mapDocs<PaymentTransaction>(txSnap),
-    ads: mapDocs<AdPlacement>(adsSnap),
-    auditLogs: mapDocs<AuditLog>(logsSnap),
+    stories: mapDocs<Story>(results[0]),
+    users: mapDocs<UserProfile>(results[1], 'uid'),
+    supportMessages: mapDocs<SupportMessage>(results[2]),
+    reports: mapDocs<ContentReport>(results[3]),
+    verificationRequests: mapDocs<VerificationRequest>(results[4]),
+    withdrawals: mapDocs<WithdrawalRequest>(results[5]),
+    transactions: mapDocs<PaymentTransaction>(results[6]),
+    ads: mapDocs<AdPlacement>(results[7]),
+    auditLogs: mapDocs<AuditLog>(results[8]),
+    errors,
   };
 }
 
@@ -585,13 +630,25 @@ export async function updateReportStatusAdmin(id: string, status: ContentReport[
   await logAdminAction(actor, 'report_' + status, 'report', id, `Report marked ${status}`);
 }
 
-export async function saveAdPlacementAdmin(ad: Omit<AdPlacement, 'id' | 'impressions' | 'clicks' | 'createdAt'>, existingId?: string): Promise<void> {
+export async function saveAdPlacementAdmin(
+  ad: Partial<Omit<AdPlacement, 'id' | 'impressions' | 'clicks' | 'createdAt'>>,
+  existingId?: string
+): Promise<void> {
+  const payload: Record<string, unknown> = {};
+  if (ad.title !== undefined) payload.title = ad.title;
+  if (ad.placement !== undefined) payload.placement = ad.placement;
+  if (ad.targetUrl !== undefined) payload.targetUrl = ad.targetUrl;
+  if (ad.imageUrl !== undefined) payload.imageUrl = ad.imageUrl;
+  if (ad.active !== undefined) payload.active = ad.active;
+  if (ad.expiresAt !== undefined) payload.expiresAt = ad.expiresAt;
+
   if (existingId) {
-    await updateDoc(doc(db, 'ads', existingId), { ...ad });
+    await updateDoc(doc(db, 'ads', existingId), payload);
     return;
   }
   await addDoc(collection(db, 'ads'), {
-    ...ad,
+    ...payload,
+    active: ad.active ?? true,
     impressions: 0,
     clicks: 0,
     createdAt: serverTimestamp(),

@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ArrowLeft, BadgeCheck, BookOpen } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, BookOpen, Lock } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { estimateReadingTime } from '../../utils/storyUtils';
 
@@ -61,6 +61,19 @@ export const SeriesView: React.FC = () => {
           <span className="tabular-nums">{episodes.length}টি প্রকাশিত পর্ব</span>
           <span>·</span>
           <span className="tabular-nums">{totalReads} মোট পাঠ</span>
+          {episodes.some((e) => e.isPremium) && (
+            <>
+              <span>·</span>
+              <span className="inline-flex items-center gap-1 font-semibold text-[var(--gg-gold)]">
+                <Lock className="w-3.5 h-3.5" />
+                প্রিমিয়াম সিরিজ
+                {(() => {
+                  const p = episodes.find((e) => e.price)?.price;
+                  return p ? ` · ৳${p}` : '';
+                })()}
+              </span>
+            </>
+          )}
         </div>
         {first.topic && <p className="text-sm text-[var(--gg-ink-soft)] mt-3">বিষয়: {first.topic}</p>}
       </section>
@@ -75,9 +88,16 @@ export const SeriesView: React.FC = () => {
               className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-[var(--gg-brand-soft)]/35 transition-colors"
             >
               <div className="space-y-1 min-w-0">
-                <p className="text-xs text-[var(--gg-muted)] tabular-nums">
-                  পর্ব {ep.episodeNumber} · {minutes} মি. পাঠ · {ep.reads || 0} পাঠ
-                  {prog?.completed ? ' · সম্পন্ন' : prog && prog.scrollPct > 5 ? ` · ${prog.scrollPct}% পড়া` : ''}
+                <p className="text-xs text-[var(--gg-muted)] tabular-nums flex flex-wrap items-center gap-1.5">
+                  <span>
+                    পর্ব {ep.episodeNumber} · {minutes} মি. পাঠ · {ep.reads || 0} পাঠ
+                    {prog?.completed ? ' · সম্পন্ন' : prog && prog.scrollPct > 5 ? ` · ${prog.scrollPct}% পড়া` : ''}
+                  </span>
+                  {ep.isPremium && (
+                    <span className="inline-flex items-center gap-1 font-semibold text-[var(--gg-gold)]">
+                      · <Lock className="w-3 h-3" /> {ep.price ? `৳${ep.price}` : 'প্রিমিয়াম'}
+                    </span>
+                  )}
                 </p>
                 <h2 className="font-literary text-lg font-bold text-[var(--gg-ink)]">
                   {ep.episodeTitle || ep.title}

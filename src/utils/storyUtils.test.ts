@@ -8,9 +8,11 @@ import {
   estimateReadingTime,
   filterAndSortStories,
   groupSeriesAndStandalone,
+  isNewerVersion,
   isPartEligible,
   isSafeHttpUrl,
   isStaffRole,
+  normalizeHttpUrl,
   paginate,
   seriesSlug,
   validateStoryPayload,
@@ -170,4 +172,14 @@ test('dedupeStoriesBySeries keeps one entry per series while preserving standalo
   const firstEp = dedupeStoriesBySeries(sampleStories, 'first_episode');
   assert.equal(firstEp.length, 2);
   assert.deepEqual(firstEp.map((s) => s.id), ['s1', 's3']);
+});
+
+test('normalizeHttpUrl and isNewerVersion behave reliably', () => {
+  assert.equal(normalizeHttpUrl('golpoghor.com/promo'), 'https://golpoghor.com/promo');
+  assert.equal(normalizeHttpUrl('https://example.com'), 'https://example.com');
+  assert.equal(normalizeHttpUrl(''), '');
+  assert.equal(isNewerVersion('2.1.0', '2.0.0'), true);
+  assert.equal(isNewerVersion('v2.0.1', '2.0.0'), true);
+  assert.equal(isNewerVersion('2.0.0', '2.0.0'), false);
+  assert.equal(isNewerVersion('1.9.9', '2.0.0'), false);
 });

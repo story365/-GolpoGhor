@@ -12,20 +12,24 @@ import {
   Italic,
   Heading2,
   Quote,
+  Lock,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
   fetchMyStories,
+  fetchMyWithdrawals,
   fetchStoryById,
   saveStoryDoc,
   submitVerificationRequest,
   submitWithdrawalRequest,
+  updateSeriesPricing,
   uploadImageAsset,
 } from '../../firebase/service';
-import type { Story, StoryStatus } from '../../types';
+import type { Story, StoryStatus, WithdrawalRequest } from '../../types';
 import {
   canPublishRole,
   estimateReadingTime,
+  groupSeriesAndStandalone,
   isPartEligible,
   seriesSlug,
   STORY_CATEGORIES,
@@ -58,10 +62,14 @@ export const WriterStudioView: React.FC = () => {
   const [seriesTitle, setSeriesTitle] = useState('');
   const [episodeNumber, setEpisodeNumber] = useState<string>('1');
   const [episodeTitle, setEpisodeTitle] = useState('');
+  const [isPremium, setIsPremium] = useState(false);
+  const [price, setPrice] = useState<string>('0');
   const [scheduledAt, setScheduledAt] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [seriesPrices, setSeriesPrices] = useState<Record<string, string>>({});
+  const [busySeriesKey, setBusySeriesKey] = useState<string | null>(null);
 
   // Verification state
   const [verStatement, setVerStatement] = useState('');
@@ -71,12 +79,18 @@ export const WriterStudioView: React.FC = () => {
   const [wdMethod, setWdMethod] = useState<'bkash' | 'nagad' | 'bank'>('bkash');
   const [wdAccount, setWdAccount] = useState('');
   const [wdAmount, setWdAmount] = useState('');
+  const [myWithdrawals, setMyWithdrawals] = useState<WithdrawalRequest[]>([]);
 
   const loadMine = async () => {
     if (!user) return;
     setLoading(true);
     try {
-      setMyStories(await fetchMyStories(user.uid));
+      const [storiesList, wdList] = await Promise.allSettled([
+        fetchMyStories(user.uid),
+        fetchMyWithdrawals(user.uid),
+      ]);
+      if (storiesList.status === 'fulfilled') setMyStories(storiesList.value);
+      if (wdList.status === 'fulfilled') setMyWithdrawals(wdList.value);
     } catch {
       // Keep current list
     } finally {
@@ -106,6 +120,8 @@ export const WriterStudioView: React.FC = () => {
       setSeriesTitle(st.seriesTitle || '');
       setEpisodeNumber(st.episodeNumber ? String(st.episodeNumber) : '1');
       setEpisodeTitle(st.episodeTitle || '');
+      setIsPremium(!!st.isPremium);
+      setPrice(st.price ? String(st.price) : '0');
     }).catch(() => {});
   }, [editingStoryId]);
 
@@ -147,6 +163,8 @@ export const WriterStudioView: React.FC = () => {
     return { published: published.length, episodes: episodes.length, totalReads, totalLikes, pending: pending.length };
   }, [myStories]);
 
+  const mySeriesGroups = useMemo(() => groupSeriesAndStandalone(myStories).series, [myStories]);
+
   const resetEditor = () => {
     setEditId(null);
     setTitle('');
@@ -159,6 +177,8 @@ export const WriterStudioView: React.FC = () => {
     setSeriesTitle('');
     setEpisodeNumber('1');
     setEpisodeTitle('');
+    setIsPremium(false);
+    setPrice('0');
     setScheduledAt('');
     localStorage.removeItem(AUTOSAVE_KEY);
   };
@@ -221,6 +241,8 @@ export const WriterStudioView: React.FC = () => {
           author: profile.name,
           authorId: user.uid,
           authorVerified: !!profile.verified,
+          isPremium,
+          price: isPremium ? Math.max(0, Number(price) || 0) : 0,
           status,
         },
         editId
@@ -283,8 +305,32 @@ export const WriterStudioView: React.FC = () => {
       setWdAccount('');
       setWdAmount('');
       notify('উইথড্র আবেদন জমা হয়েছে। যাচাইয়ের পর অ্যাডমিন অনুমোদন করবেন।', 'success');
+      void loadMine();
     } catch (e) {
       notify(friendlyFirebaseError(e), 'error');
+    }
+  };
+
+  const handleToggleSeriesPricing = async (seriesKey: string, makePaid: boolean) => {
+    if (!user) return;
+    const rawPrice = Number(seriesPrices[seriesKey] ?? 0);
+    if (makePaid && (!Number.isFinite(rawPrice) || rawPrice < 10)) {
+      return notify('পেইড সিরিজের জন্য ন্যূনতম ১০ টাকা মূল্য দিন।', 'warning');
+    }
+    setBusySeriesKey(seriesKey);
+    try {
+      const count = await updateSeriesPricing(user.uid, seriesKey, makePaid, makePaid ? rawPrice : 0);
+      await Promise.all([loadMine(), refreshStories()]);
+      notify(
+        makePaid
+          ? `এই সিরিজের ${count}টি পর্ব এখন Paid (৳${Math.round(rawPrice)}) করা হয়েছে।`
+          : `এই সিরিজের ${count}টি পর্ব এখন Free করা হয়েছে।`,
+        'success'
+      );
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    } finally {
+      setBusySeriesKey(null);
     }
   };
 
@@ -335,7 +381,7 @@ export const WriterStudioView: React.FC = () => {
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+      <div className="flex flex-wrap items-center gap-2 pb-1">
         {(
           [
             { id: 'dashboard', label: 'ড্যাশবোর্ড', icon: BarChart3 },
@@ -618,6 +664,38 @@ export const WriterStudioView: React.FC = () => {
                 />
               </div>
 
+              <div className="p-4 rounded-xl border border-[var(--gg-gold)]/35 bg-[var(--gg-gold-soft)]/50 space-y-3">
+                <label className="flex items-center gap-2.5 text-sm font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isPremium}
+                    onChange={(e) => setIsPremium(e.target.checked)}
+                    className="w-4 h-4 accent-[var(--gg-gold)]"
+                  />
+                  <Lock className="w-4 h-4 text-[var(--gg-gold)]" />
+                  এটি একটি পেইড / প্রিমিয়াম লেখা বা পর্ব করুন
+                </label>
+                {isPremium && (
+                  <div className="grid sm:grid-cols-2 gap-3 items-center">
+                    <label className="block">
+                      <span className="text-xs font-semibold block mb-1">মূল্য (BDT)</span>
+                      <input
+                        type="number"
+                        min={0}
+                        step={5}
+                        value={price}
+                        onChange={(e) => setPrice(e.target.value)}
+                        placeholder="যেমন: 50"
+                        className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface)] px-3 py-2 text-sm"
+                      />
+                    </label>
+                    <p className="text-xs text-[var(--gg-muted)] sm:pt-5">
+                      প্রিমিয়াম সদস্যরা এই লেখা পড়তে পারবেন। (রাইটারের নিজের লেখা ও অ্যাডমিনের জন্য সবসময় খোলা থাকে।)
+                    </p>
+                  </div>
+                )}
+              </div>
+
               <div className="grid sm:grid-cols-2 gap-4 items-end">
                 <label className="block">
                   <span className="text-xs font-semibold block mb-1.5">প্রকাশের সময়সূচি (ঐচ্ছিক)</span>
@@ -657,56 +735,128 @@ export const WriterStudioView: React.FC = () => {
       )}
 
       {tab === 'stories' && (
-        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 md:p-6 divide-y divide-[var(--gg-line)]">
-          {myStories.map((s) => (
-            <div key={s.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-6">
+          {mySeriesGroups.length > 0 && (
+            <section className="rounded-2xl border border-[var(--gg-gold)]/35 bg-[var(--gg-surface)] p-5 md:p-6 space-y-4">
               <div>
-                <p className="font-literary font-bold text-lg">{s.title}</p>
-                <p className="text-xs text-[var(--gg-muted)] mt-0.5 tabular-nums">
-                  {s.category} · {s.status} · {s.reads || 0} পাঠ · {s.likes || 0} লাইক
-                  {s.seriesKey ? ` · ${s.seriesTitle} / পর্ব ${s.episodeNumber}` : ''}
+                <h2 className="font-literary text-xl font-bold flex items-center gap-2">
+                  <Lock className="w-5 h-5 text-[var(--gg-gold)]" />
+                  আমার সিরিজসমূহ — Paid / Free করুন
+                </h2>
+                <p className="text-xs text-[var(--gg-muted)] mt-1">
+                  যেকোনো সিরিজের সব পর্ব একসাথে পেইড (প্রিমিয়াম) অথবা ফ্রি করতে পারবেন।
                 </p>
-                {s.status === 'rejected' && s.adminNote && (
-                  <p className="text-xs text-[var(--gg-danger)] mt-1">অ্যাডমিন নোট: {s.adminNote}</p>
-                )}
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                {s.status === 'published' && (
+              <div className="divide-y divide-[var(--gg-line)]">
+                {mySeriesGroups.map((g) => {
+                  const anyPaid = g.episodes.some((ep) => ep.isPremium);
+                  const currentPrice = g.episodes.find((ep) => ep.price)?.price || 0;
+                  const inputVal = seriesPrices[g.key] ?? (currentPrice ? String(currentPrice) : '50');
+                  return (
+                    <div key={g.key} className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-literary font-bold text-lg truncate">{g.title}</p>
+                        <p className="text-xs text-[var(--gg-muted)] tabular-nums">
+                          {g.episodes.length}টি পর্ব · {anyPaid ? `Paid (৳${currentPrice})` : 'Free'}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <input
+                          type="number"
+                          min={10}
+                          step={5}
+                          aria-label={`${g.title} price`}
+                          value={inputVal}
+                          onChange={(e) => setSeriesPrices((prev) => ({ ...prev, [g.key]: e.target.value }))}
+                          placeholder="BDT"
+                          className="w-24 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-paper)] px-2.5 py-1.5 text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={busySeriesKey === g.key}
+                          onClick={() => handleToggleSeriesPricing(g.key, true)}
+                          className="px-3 py-1.5 rounded-lg bg-[var(--gg-gold)] text-[#112e25] text-xs font-bold disabled:opacity-60"
+                        >
+                          পেইড সিরিজ করুন
+                        </button>
+                        {anyPaid && (
+                          <button
+                            type="button"
+                            disabled={busySeriesKey === g.key}
+                            onClick={() => handleToggleSeriesPricing(g.key, false)}
+                            className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold disabled:opacity-60"
+                          >
+                            ফ্রি করুন
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 md:p-6 divide-y divide-[var(--gg-line)]">
+            {myStories.map((s) => (
+              <div key={s.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="font-literary font-bold text-lg flex items-center gap-2">
+                    {s.title}
+                    {s.isPremium && (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--gg-gold)]">
+                        <Lock className="w-3.5 h-3.5" /> {s.price ? `৳${s.price}` : 'Paid'}
+                      </span>
+                    )}
+                  </p>
+                  <p className="text-xs text-[var(--gg-muted)] mt-0.5 tabular-nums">
+                    {s.category} · {s.status} · {s.reads || 0} পাঠ · {s.likes || 0} লাইক
+                    {s.seriesKey ? ` · ${s.seriesTitle} / পর্ব ${s.episodeNumber}` : ''}
+                  </p>
+                  {s.status === 'rejected' && s.adminNote && (
+                    <p className="text-xs text-[var(--gg-danger)] mt-1">অ্যাডমিন নোট: {s.adminNote}</p>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {s.status === 'published' && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('reader', { storyId: s.id })}
+                      className="px-3.5 py-1.5 rounded-lg border border-[var(--gg-line)] text-xs font-semibold"
+                    >
+                      দেখুন
+                    </button>
+                  )}
                   <button
                     type="button"
-                    onClick={() => navigate('reader', { storyId: s.id })}
-                    className="px-3.5 py-1.5 rounded-lg border border-[var(--gg-line)] text-xs font-semibold"
+                    onClick={() => {
+                      setEditId(s.id);
+                      setTitle(s.title);
+                      setCategory(s.category);
+                      setLang(s.lang);
+                      setTopic(s.topic || '');
+                      setSummary(s.summary || '');
+                      setBody(s.body);
+                      setIsEpisode(!!s.seriesKey);
+                      setSeriesTitle(s.seriesTitle || '');
+                      setEpisodeNumber(s.episodeNumber ? String(s.episodeNumber) : '1');
+                      setEpisodeTitle(s.episodeTitle || '');
+                      setIsPremium(!!s.isPremium);
+                      setPrice(s.price ? String(s.price) : '0');
+                      setTab('editor');
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold"
                   >
-                    দেখুন
+                    সম্পাদনা
                   </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditId(s.id);
-                    setTitle(s.title);
-                    setCategory(s.category);
-                    setLang(s.lang);
-                    setTopic(s.topic || '');
-                    setSummary(s.summary || '');
-                    setBody(s.body);
-                    setIsEpisode(!!s.seriesKey);
-                    setSeriesTitle(s.seriesTitle || '');
-                    setEpisodeNumber(s.episodeNumber ? String(s.episodeNumber) : '1');
-                    setEpisodeTitle(s.episodeTitle || '');
-                    setTab('editor');
-                  }}
-                  className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold"
-                >
-                  সম্পাদনা
-                </button>
+                </div>
               </div>
-            </div>
-          ))}
-          {myStories.length === 0 && (
-            <p className="text-sm text-[var(--gg-muted)] py-8 text-center">কোনো লেখা পাওয়া যায়নি।</p>
-          )}
-        </section>
+            ))}
+            {myStories.length === 0 && (
+              <p className="text-sm text-[var(--gg-muted)] py-8 text-center">কোনো লেখা পাওয়া যায়নি।</p>
+            )}
+          </section>
+        </div>
       )}
 
       {tab === 'verification' && (
@@ -801,6 +951,25 @@ export const WriterStudioView: React.FC = () => {
           >
             উইথড্র আবেদন পাঠান
           </button>
+
+          <div className="pt-5 border-t border-[var(--gg-line)] space-y-3">
+            <h3 className="font-literary text-lg font-bold">আমার উত্তোলন আবেদনসমূহ ({myWithdrawals.length})</h3>
+            {myWithdrawals.length === 0 ? (
+              <p className="text-xs text-[var(--gg-muted)]">এখনো কোনো উত্তোলন আবেদন করেননি।</p>
+            ) : (
+              <div className="divide-y divide-[var(--gg-line)]">
+                {myWithdrawals.map((w) => (
+                  <div key={w.id} className="py-3 flex flex-wrap items-center justify-between gap-2 text-sm tabular-nums">
+                    <div>
+                      <p className="font-semibold">৳{w.amount} · {w.method.toUpperCase()}</p>
+                      <p className="text-xs text-[var(--gg-muted)]">{w.accountMasked}</p>
+                    </div>
+                    <span className="text-xs font-semibold text-[var(--gg-gold)]">{w.status}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </section>
       )}
     </div>

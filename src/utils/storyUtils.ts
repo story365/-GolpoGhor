@@ -73,6 +73,34 @@ export function isSafeHttpUrl(url: string | undefined | null): boolean {
   }
 }
 
+export function normalizeHttpUrl(raw: string | undefined | null): string {
+  const trimmed = String(raw || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/.*)?$/.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+  return trimmed;
+}
+
+export function isNewerVersion(latest?: string | null, current?: string | null): boolean {
+  const parse = (v?: string | null) =>
+    String(v || '')
+      .replace(/^v/i, '')
+      .split('.')
+      .map((n) => parseInt(n, 10) || 0);
+  const a = parse(latest);
+  const b = parse(current);
+  const len = Math.max(a.length, b.length, 3);
+  for (let i = 0; i < len; i += 1) {
+    const ai = a[i] || 0;
+    const bi = b[i] || 0;
+    if (ai > bi) return true;
+    if (ai < bi) return false;
+  }
+  return false;
+}
+
 export function filterAndSortStories(
   stories: Story[],
   opts: {

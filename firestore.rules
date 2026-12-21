@@ -60,7 +60,7 @@ service cloud.firestore {
       return exists(/databases/$(database)/documents/stories/$(storyId)) && (
         (
           get(/databases/$(database)/documents/stories/$(storyId)).data.status == 'published' &&
-          get(/databases/$(database)/documents/stories/$(storyId)).data.hiddenByAdmin == false
+          get(/databases/$(database)/documents/stories/$(storyId)).data.get('hiddenByAdmin', false) != true
         ) ||
         isModerator() ||
         (activeUser() && get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid)
@@ -155,11 +155,11 @@ service cloud.firestore {
     // ---- STORIES (backward-compatible + V2 optional fields) ----
     match /stories/{storyId} {
       allow get: if isValidId(storyId) && (
-        (resource.data.status == 'published' && resource.data.hiddenByAdmin == false)
+        (resource.data.status == 'published' && resource.data.get('hiddenByAdmin', false) != true)
         || (activeUser() && resource.data.authorId == request.auth.uid)
         || isModerator()
       );
-      allow list: if (resource.data.status == 'published' && resource.data.hiddenByAdmin == false)
+      allow list: if (resource.data.status == 'published' && resource.data.get('hiddenByAdmin', false) != true)
         || (activeUser() && resource.data.authorId == request.auth.uid)
         || isModerator();
 
@@ -174,11 +174,13 @@ service cloud.firestore {
         && request.resource.data.reads == 0
         && request.resource.data.hiddenByAdmin == false
         && request.resource.data.authorVerified == (me().verified == true)
+        && (!('isPremium' in request.resource.data) || request.resource.data.isPremium is bool)
+        && (!('price' in request.resource.data) || (request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 50000))
         && request.resource.data.keys().hasOnly([
           'title', 'body', 'summary', 'category', 'lang', 'topic', 'tags', 'coverUrl',
           'seriesTitle', 'seriesKey', 'episodeNumber', 'episodeTitle',
           'author', 'authorId', 'authorVerified', 'status', 'likes',
-          'reads', 'hiddenByAdmin', 'scheduledAt', 'createdAt', 'updatedAt'
+          'reads', 'hiddenByAdmin', 'isPremium', 'price', 'scheduledAt', 'createdAt', 'updatedAt'
         ]);
 
       allow update: if isValidId(storyId) && (
@@ -190,29 +192,38 @@ service cloud.firestore {
           && request.resource.data.authorVerified == resource.data.authorVerified
           && request.resource.data.likes == resource.data.likes
           && request.resource.data.reads == resource.data.reads
-          && request.resource.data.hiddenByAdmin == resource.data.hiddenByAdmin
+          && request.resource.data.get('hiddenByAdmin', false) == resource.data.get('hiddenByAdmin', false)
           && request.resource.data.status in ['draft', 'pending']
           && validText(request.resource.data.title, 1, 200)
           && validText(request.resource.data.body, 1, 100000)
+          && (!('isPremium' in request.resource.data) || request.resource.data.isPremium is bool)
+          && (!('price' in request.resource.data) || (request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 50000))
           && changedOnly([
             'title', 'body', 'summary', 'category', 'lang', 'topic', 'tags', 'coverUrl',
             'seriesTitle', 'seriesKey', 'episodeNumber', 'episodeTitle',
-            'author', 'status', 'scheduledAt', 'updatedAt'
+            'author', 'status', 'isPremium', 'price', 'scheduledAt', 'updatedAt'
           ])
         )
         || (
           activeUser()
-          && resource.data.status == 'published'
-          && resource.data.hiddenByAdmin == false
-          && changedOnly(['reads'])
-          && request.resource.data.reads == resource.data.reads + 1
+          && resource.data.authorId == request.auth.uid
+          && changedOnly(['isPremium', 'price', 'updatedAt'])
+          && (!('isPremium' in request.resource.data) || request.resource.data.isPremium is bool)
+          && (!('price' in request.resource.data) || (request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 50000))
         )
         || (
           activeUser()
           && resource.data.status == 'published'
-          && resource.data.hiddenByAdmin == false
+          && resource.data.get('hiddenByAdmin', false) != true
+          && changedOnly(['reads'])
+          && request.resource.data.reads == resource.data.get('reads', 0) + 1
+        )
+        || (
+          activeUser()
+          && resource.data.status == 'published'
+          && resource.data.get('hiddenByAdmin', false) != true
           && changedOnly(['likes'])
-          && request.resource.data.likes == resource.data.likes + 1
+          && request.resource.data.likes == resource.data.get('likes', 0) + 1
           && !exists(/databases/$(database)/documents/stories/$(storyId)/likes/$(request.auth.uid))
           && existsAfter(/databases/$(database)/documents/stories/$(storyId)/likes/$(request.auth.uid))
         )

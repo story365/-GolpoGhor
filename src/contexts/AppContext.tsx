@@ -62,6 +62,7 @@ interface AppContextValue {
   settings: AppSettings;
   refreshSettings: () => Promise<void>;
   ads: AdPlacement[];
+  refreshAds: () => Promise<void>;
   bookmarks: Set<string>;
   following: Set<string>;
   history: Record<string, ReadingProgress>;
@@ -232,6 +233,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const refreshAds = useCallback(async () => {
+    try {
+      const list = await fetchActiveAds();
+      setAds(list);
+    } catch {
+      // Keep existing ads if offline
+    }
+  }, []);
+
   const refreshStories = useCallback(async () => {
     setStoriesLoading(true);
     setStoriesError(null);
@@ -333,7 +343,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     void refreshSettings();
     void refreshStories();
-    fetchActiveAds().then((list) => { if (active) setAds(list); }).catch(() => {});
+    void refreshAds();
 
     // Handle deep links (?story=ID or ?view=discover)
     const params = new URLSearchParams(window.location.search);
@@ -350,7 +360,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       active = false;
       unsub();
     };
-  }, [refreshNotifications, refreshProfile, refreshSettings, refreshStories]);
+  }, [refreshAds, refreshNotifications, refreshProfile, refreshSettings, refreshStories]);
 
   const navigate: AppContextValue['navigate'] = useCallback((nextView, opts) => {
     audioReader.stop();
@@ -527,6 +537,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     settings,
     refreshSettings,
     ads,
+    refreshAds,
     bookmarks,
     following,
     history,
