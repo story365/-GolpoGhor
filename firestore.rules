@@ -1,0 +1,450 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- PRIMITIVE HELPERS ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function hasUserDoc() {
+      return signedIn() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function me() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function activeUser() {
+      return hasUserDoc() && me().banned != true;
+    }
+
+    function isAdmin() {
+      return activeUser() && me().role in ['admin', 'super_admin'];
+    }
+
+    function isModerator() {
+      return activeUser() && me().role in ['super_admin', 'admin', 'moderator'];
+    }
+
+    function isSupport() {
+      return activeUser() && me().role in ['super_admin', 'admin', 'support'];
+    }
+
+    function isPublisher() {
+      return activeUser() && me().role in ['author', 'writer', 'admin', 'super_admin'];
+    }
+
+    function changedOnly(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    function validText(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    function canReadStory(storyId) {
+      return exists(/databases/$(database)/documents/stories/$(storyId)) && (
+        (
+          get(/databases/$(database)/documents/stories/$(storyId)).data.status == 'published' &&
+          get(/databases/$(database)/documents/stories/$(storyId)).data.hiddenByAdmin == false
+        ) ||
+        isModerator() ||
+        (activeUser() && get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid)
+      );
+    }
+
+    // ---- USERS (backward-compatible with v1) ----
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(uid)
+        && isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role in ['reader', 'author']
+        && request.resource.data.verified == false
+        && request.resource.data.banned == false
+        && validText(request.resource.data.name, 1, 80)
+        && request.resource.data.keys().hasAll(['uid', 'name', 'email', 'role', 'verified', 'banned'])
+        && request.resource.data.keys().hasOnly([
+          'uid', 'name', 'email', 'role', 'verified', 'banned', 'createdAt', 'updatedAt',
+          'bio', 'avatarUrl', 'coverUrl', 'notificationPrefs'
+        ]);
+
+      allow update: if isValidId(uid) && (
+        isAdmin() || (
+          isOwner(uid)
+          && activeUser()
+          && changedOnly(['name', 'bio', 'avatarUrl', 'coverUrl', 'notificationPrefs', 'updatedAt'])
+          && validText(request.resource.data.name, 1, 80)
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.verified == resource.data.verified
+          && request.resource.data.banned == resource.data.banned
+        )
+      );
+
+      allow delete: if isValidId(uid) && isAdmin();
+
+      match /bookmarks/{storyId} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create: if isValidId(storyId)
+          && isOwner(uid)
+          && activeUser()
+          && request.resource.data.keys().hasOnly(['storyId', 'createdAt'])
+          && request.resource.data.storyId == storyId
+          && canReadStory(storyId);
+        allow update: if false;
+        allow delete: if isValidId(storyId) && (isOwner(uid) || isAdmin());
+      }
+
+      match /following/{followingUid} {
+        allow read: if isOwner(uid) || isAdmin();
+        allow create: if isValidId(followingUid)
+          && isOwner(uid)
+          && activeUser()
+          && followingUid != uid
+          && request.resource.data.uid == followingUid
+          && request.resource.data.keys().hasOnly(['uid', 'createdAt']);
+        allow update: if false;
+        allow delete: if isValidId(followingUid) && (isOwner(uid) || isAdmin());
+      }
+
+      match /followers/{followerUid} {
+        allow read: if true;
+        allow create: if isValidId(followerUid)
+          && isOwner(followerUid)
+          && activeUser()
+          && followerUid != uid
+          && request.resource.data.uid == followerUid
+          && request.resource.data.keys().hasOnly(['uid', 'createdAt']);
+        allow update: if false;
+        allow delete: if isValidId(followerUid) && (isOwner(followerUid) || isAdmin());
+      }
+    }
+
+    // ---- PUBLIC PROFILES ----
+    match /publicProfiles/{uid} {
+      allow read: if true;
+      allow create, update: if isValidId(uid)
+        && isOwner(uid)
+        && activeUser()
+        && request.resource.data.uid == uid
+        && validText(request.resource.data.displayName, 1, 80)
+        && (!('bio' in request.resource.data) || validText(request.resource.data.bio, 0, 1000))
+        && request.resource.data.keys().hasOnly([
+          'uid', 'displayName', 'bio', 'avatarUrl', 'coverUrl', 'website',
+          'facebook', 'instagram', 'youtube', 'updatedAt'
+        ]);
+      allow delete: if isValidId(uid) && isAdmin();
+    }
+
+    // ---- STORIES (backward-compatible + V2 optional fields) ----
+    match /stories/{storyId} {
+      allow get: if isValidId(storyId) && (
+        (resource.data.status == 'published' && resource.data.hiddenByAdmin == false)
+        || (activeUser() && resource.data.authorId == request.auth.uid)
+        || isModerator()
+      );
+      allow list: if (resource.data.status == 'published' && resource.data.hiddenByAdmin == false)
+        || (activeUser() && resource.data.authorId == request.auth.uid)
+        || isModerator();
+
+      allow create: if isValidId(storyId)
+        && isPublisher()
+        && request.resource.data.authorId == request.auth.uid
+        && validText(request.resource.data.author, 1, 80)
+        && validText(request.resource.data.title, 1, 200)
+        && validText(request.resource.data.body, 1, 100000)
+        && request.resource.data.status in ['draft', 'pending']
+        && request.resource.data.likes == 0
+        && request.resource.data.reads == 0
+        && request.resource.data.hiddenByAdmin == false
+        && request.resource.data.authorVerified == (me().verified == true)
+        && request.resource.data.keys().hasOnly([
+          'title', 'body', 'summary', 'category', 'lang', 'topic', 'tags', 'coverUrl',
+          'seriesTitle', 'seriesKey', 'episodeNumber', 'episodeTitle',
+          'author', 'authorId', 'authorVerified', 'status', 'likes',
+          'reads', 'hiddenByAdmin', 'scheduledAt', 'createdAt', 'updatedAt'
+        ]);
+
+      allow update: if isValidId(storyId) && (
+        isModerator()
+        || (
+          activeUser()
+          && resource.data.authorId == request.auth.uid
+          && request.resource.data.authorId == resource.data.authorId
+          && request.resource.data.authorVerified == resource.data.authorVerified
+          && request.resource.data.likes == resource.data.likes
+          && request.resource.data.reads == resource.data.reads
+          && request.resource.data.hiddenByAdmin == resource.data.hiddenByAdmin
+          && request.resource.data.status in ['draft', 'pending']
+          && validText(request.resource.data.title, 1, 200)
+          && validText(request.resource.data.body, 1, 100000)
+          && changedOnly([
+            'title', 'body', 'summary', 'category', 'lang', 'topic', 'tags', 'coverUrl',
+            'seriesTitle', 'seriesKey', 'episodeNumber', 'episodeTitle',
+            'author', 'status', 'scheduledAt', 'updatedAt'
+          ])
+        )
+        || (
+          activeUser()
+          && resource.data.status == 'published'
+          && resource.data.hiddenByAdmin == false
+          && changedOnly(['reads'])
+          && request.resource.data.reads == resource.data.reads + 1
+        )
+        || (
+          activeUser()
+          && resource.data.status == 'published'
+          && resource.data.hiddenByAdmin == false
+          && changedOnly(['likes'])
+          && request.resource.data.likes == resource.data.likes + 1
+          && !exists(/databases/$(database)/documents/stories/$(storyId)/likes/$(request.auth.uid))
+          && existsAfter(/databases/$(database)/documents/stories/$(storyId)/likes/$(request.auth.uid))
+        )
+      );
+
+      allow delete: if isValidId(storyId) && isAdmin();
+
+      match /likes/{userId} {
+        allow read: if canReadStory(storyId);
+        allow create: if isValidId(userId)
+          && activeUser()
+          && isOwner(userId)
+          && request.resource.data.uid == userId
+          && request.resource.data.keys().hasOnly(['uid', 'createdAt'])
+          && !exists(/databases/$(database)/documents/stories/$(storyId)/likes/$(userId))
+          && canReadStory(storyId);
+        allow update, delete: if false;
+      }
+
+      match /comments/{commentId} {
+        allow read: if canReadStory(storyId);
+        allow create: if isValidId(commentId)
+          && activeUser()
+          && request.resource.data.uid == request.auth.uid
+          && validText(request.resource.data.name, 1, 80)
+          && validText(request.resource.data.text, 1, 2000)
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'text', 'parentId', 'createdAt'])
+          && canReadStory(storyId);
+        allow update: if isValidId(commentId) && (
+          isModerator() || (
+            activeUser()
+            && resource.data.uid == request.auth.uid
+            && request.resource.data.uid == resource.data.uid
+            && validText(request.resource.data.text, 1, 2000)
+            && changedOnly(['text', 'edited', 'updatedAt'])
+          )
+        );
+        allow delete: if isValidId(commentId) && (
+          isModerator() || (activeUser() && resource.data.uid == request.auth.uid)
+        );
+      }
+
+      match /reviews/{userId} {
+        allow read: if canReadStory(storyId);
+        allow create, update: if isValidId(userId)
+          && activeUser()
+          && isOwner(userId)
+          && canReadStory(storyId)
+          && request.resource.data.uid == userId
+          && request.resource.data.rating is int
+          && request.resource.data.rating >= 1
+          && request.resource.data.rating <= 5
+          && validText(request.resource.data.name, 1, 80)
+          && validText(request.resource.data.text, 0, 1000)
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'rating', 'text', 'createdAt']);
+        allow delete: if isValidId(userId) && (isOwner(userId) || isModerator());
+      }
+    }
+
+    // ---- COMMUNITY FEED ----
+    match /communityPosts/{postId} {
+      allow read: if resource.data.hidden != true || isModerator();
+      allow create: if isValidId(postId)
+        && activeUser()
+        && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.likes == 0
+        && request.resource.data.replyCount == 0
+        && request.resource.data.hidden == false
+        && validText(request.resource.data.body, 1, 4000)
+        && request.resource.data.type in ['discussion', 'announcement', 'update', 'prompt'];
+      allow update: if isValidId(postId) && (
+        isModerator()
+        || (activeUser() && changedOnly(['replyCount']) && request.resource.data.replyCount == resource.data.replyCount + 1)
+        || (activeUser() && resource.data.authorId == request.auth.uid && changedOnly(['title', 'body']) && validText(request.resource.data.body, 1, 4000))
+      );
+      allow delete: if isValidId(postId) && (isModerator() || (activeUser() && resource.data.authorId == request.auth.uid));
+
+      match /replies/{replyId} {
+        allow read: if true;
+        allow create: if isValidId(replyId)
+          && activeUser()
+          && request.resource.data.authorId == request.auth.uid
+          && validText(request.resource.data.body, 1, 1500);
+        allow delete: if isValidId(replyId) && (isModerator() || (activeUser() && resource.data.authorId == request.auth.uid));
+      }
+    }
+
+    // ---- READING CLUBS ----
+    match /readingClubs/{clubId} {
+      allow read: if true;
+      allow create: if isValidId(clubId)
+        && activeUser()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.memberCount == 1
+        && validText(request.resource.data.name, 2, 100)
+        && validText(request.resource.data.description, 2, 1000);
+      allow update: if isValidId(clubId) && (
+        isModerator()
+        || (activeUser() && changedOnly(['memberCount']) && request.resource.data.memberCount == resource.data.memberCount + 1)
+        || (activeUser() && resource.data.ownerId == request.auth.uid && changedOnly(['description', 'challenge', 'announcement']))
+      );
+      allow delete: if isValidId(clubId) && isAdmin();
+
+      match /members/{uid} {
+        allow read: if true;
+        allow create: if isValidId(uid) && isOwner(uid) && activeUser() && request.resource.data.uid == uid;
+        allow delete: if isValidId(uid) && (isOwner(uid) || isModerator());
+      }
+    }
+
+    // ---- PRIVATE DIRECT MESSAGING ----
+    match /directThreads/{threadId} {
+      allow read: if activeUser() && request.auth.uid in resource.data.participants;
+      allow create: if isValidId(threadId)
+        && activeUser()
+        && request.auth.uid in request.resource.data.participants
+        && request.resource.data.participants.size() == 2;
+      allow update: if isValidId(threadId)
+        && activeUser()
+        && request.auth.uid in resource.data.participants
+        && request.resource.data.participants == resource.data.participants;
+
+      match /messages/{messageId} {
+        allow read: if activeUser()
+          && request.auth.uid in get(/databases/$(database)/documents/directThreads/$(threadId)).data.participants;
+        allow create: if isValidId(messageId)
+          && activeUser()
+          && request.resource.data.senderId == request.auth.uid
+          && request.auth.uid in get(/databases/$(database)/documents/directThreads/$(threadId)).data.participants
+          && validText(request.resource.data.text, 1, 2000);
+        allow update, delete: if false;
+      }
+    }
+
+    // ---- CONTENT REPORTS ----
+    match /reports/{reportId} {
+      allow create: if isValidId(reportId)
+        && activeUser()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.targetType in ['story', 'comment', 'post', 'user']
+        && validText(request.resource.data.reason, 1, 120)
+        && validText(request.resource.data.details, 0, 1500);
+      allow read: if isModerator() || (activeUser() && resource.data.reporterId == request.auth.uid);
+      allow update, delete: if isModerator();
+    }
+
+    // ---- NOTIFICATIONS ----
+    match /notifications/{notifId} {
+      allow read: if activeUser() && resource.data.userId == request.auth.uid || isAdmin();
+      allow create: if isAdmin();
+      allow update: if isValidId(notifId)
+        && activeUser()
+        && resource.data.userId == request.auth.uid
+        && changedOnly(['read']);
+      allow delete: if isValidId(notifId) && (isAdmin() || (activeUser() && resource.data.userId == request.auth.uid));
+    }
+
+    // ---- VERIFICATION REQUESTS ----
+    match /verificationRequests/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create, update: if isValidId(uid)
+        && isOwner(uid)
+        && activeUser()
+        && request.resource.data.uid == uid
+        && request.resource.data.status == 'pending'
+        && validText(request.resource.data.statement, 10, 1500);
+      allow delete: if isAdmin();
+    }
+
+    // ---- TRANSACTIONS (Server-Side Verified Only!) ----
+    match /transactions/{txId} {
+      allow read: if isAdmin() || (activeUser() && resource.data.userId == request.auth.uid);
+      allow create: if isValidId(txId)
+        && activeUser()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending_gateway'
+        && request.resource.data.provider in ['bkash', 'nagad', 'card', 'bank']
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0;
+      // Clients may NEVER mark a payment as verified/paid/refunded
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- WRITER WITHDRAWALS ----
+    match /withdrawals/{withdrawalId} {
+      allow read: if isAdmin() || (activeUser() && resource.data.writerId == request.auth.uid);
+      allow create: if isValidId(withdrawalId)
+        && activeUser()
+        && request.resource.data.writerId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 100
+        && request.resource.data.method in ['bkash', 'nagad', 'bank'];
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- ADS ----
+    match /ads/{adId} {
+      allow read: if resource.data.active == true || isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // ---- AUDIT LOGS ----
+    match /auditLogs/{logId} {
+      allow read: if isAdmin();
+      allow create: if isModerator() && request.resource.data.actorId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ---- SUPPORT MESSAGES ----
+    match /supportMessages/{messageId} {
+      allow create: if isValidId(messageId)
+        && activeUser()
+        && request.resource.data.userId == request.auth.uid
+        && validText(request.resource.data.message, 1, 3000)
+        && validText(request.resource.data.userName, 1, 80)
+        && validText(request.resource.data.userEmail, 0, 150)
+        && request.resource.data.reply == ''
+        && request.resource.data.status == 'unread'
+        && request.resource.data.keys().hasOnly([
+          'userId', 'userName', 'userEmail', 'message', 'reply', 'status', 'createdAt'
+        ]);
+      allow read: if isSupport() || (activeUser() && resource.data.userId == request.auth.uid);
+      allow update: if isSupport();
+      allow delete: if isAdmin();
+    }
+
+    // ---- PUBLIC APP SETTINGS (NEVER STORE SECRETS HERE) ----
+    match /settings/{settingId} {
+      allow read: if true;
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}

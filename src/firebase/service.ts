@@ -1,0 +1,617 @@
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { db, storage } from './config';
+import type {
+  AdPlacement,
+  AppNotification,
+  AppSettings,
+  AuditLog,
+  CommunityPost,
+  CommunityReply,
+  ContentReport,
+  DirectMessage,
+  DirectThread,
+  PaymentTransaction,
+  PublicProfile,
+  ReadingClub,
+  Story,
+  StoryComment,
+  StoryReview,
+  StoryStatus,
+  SupportMessage,
+  UserProfile,
+  UserRole,
+  VerificationRequest,
+  WithdrawalRequest,
+} from '../types';
+import { buildDirectThreadId } from '../utils/storyUtils';
+
+// ---- SETTINGS ----
+export async function fetchAppSettings(): Promise<AppSettings> {
+  const snap = await getDoc(doc(db, 'settings', 'app'));
+  return snap.exists() ? (snap.data() as AppSettings) : {};
+}
+
+export async function saveAppSettings(patch: Partial<AppSettings>, actorId: string): Promise<void> {
+  await setDoc(
+    doc(db, 'settings', 'app'),
+    { ...patch, updatedAt: serverTimestamp(), updatedBy: actorId },
+    { merge: true }
+  );
+}
+
+// ---- PROFILES ----
+export async function fetchUserProfile(uid: string): Promise<UserProfile | null> {
+  const snap = await getDoc(doc(db, 'users', uid));
+  return snap.exists() ? ({ uid, ...snap.data() } as UserProfile) : null;
+}
+
+export async function fetchPublicProfile(uid: string): Promise<PublicProfile | null> {
+  const snap = await getDoc(doc(db, 'publicProfiles', uid));
+  return snap.exists() ? ({ uid, ...snap.data() } as PublicProfile) : null;
+}
+
+export async function savePublicProfile(profile: PublicProfile): Promise<void> {
+  await setDoc(
+    doc(db, 'publicProfiles', profile.uid),
+    {
+      uid: profile.uid,
+      displayName: profile.displayName.slice(0, 80),
+      bio: (profile.bio || '').slice(0, 1000),
+      avatarUrl: profile.avatarUrl || '',
+      website: profile.website || '',
+      facebook: profile.facebook || '',
+      instagram: profile.instagram || '',
+      youtube: profile.youtube || '',
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
+export async function updateUserNameEverywhere(uid: string, newName: string): Promise<void> {
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'users', uid), { name: newName, updatedAt: serverTimestamp() }, { merge: true });
+  const storiesSnap = await getDocs(query(collection(db, 'stories'), where('authorId', '==', uid), limit(100)));
+  storiesSnap.docs.forEach((d) => {
+    batch.update(doc(db, 'stories', d.id), { author: newName });
+  });
+  await batch.commit();
+}
+
+// ---- STORIES ----
+export async function fetchPublishedStories(maxCount = 120): Promise<Story[]> {
+  const q = query(
+    collection(db, 'stories'),
+    where('status', '==', 'published'),
+    where('hiddenByAdmin', '==', false),
+    limit(maxCount)
+  );
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as Story)).filter((s) => !s.hiddenByAdmin);
+}
+
+export async function fetchMyStories(uid: string): Promise<Story[]> {
+  const q = query(collection(db, 'stories'), where('authorId', '==', uid), limit(150));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as Story));
+}
+
+export async function fetchStoryById(id: string): Promise<Story | null> {
+  const snap = await getDoc(doc(db, 'stories', id));
+  return snap.exists() ? ({ id: snap.id, ...snap.data() } as Story) : null;
+}
+
+export async function incrementStoryRead(id: string): Promise<void> {
+  await updateDoc(doc(db, 'stories', id), { reads: increment(1) });
+}
+
+export async function likeStoryAtomic(storyId: string, uid: string): Promise<void> {
+  const storyRef = doc(db, 'stories', storyId);
+  const likeRef = doc(db, 'stories', storyId, 'likes', uid);
+  await runTransaction(db, async (tx) => {
+    const storySnap = await tx.get(storyRef);
+    const likeSnap = await tx.get(likeRef);
+    if (!storySnap.exists()) throw new Error('গল্পটি পাওয়া যায়নি।');
+    if (likeSnap.exists()) throw new Error('আপনি ইতিমধ্যে Like দিয়েছেন।');
+    const data = storySnap.data() as Story;
+    if (data.status !== 'published' || data.hiddenByAdmin) {
+      throw new Error('এই গল্পে Like দেওয়া যাচ্ছে না।');
+    }
+    tx.set(likeRef, { uid, createdAt: serverTimestamp() });
+    tx.update(storyRef, { likes: (Number(data.likes) || 0) + 1 });
+  });
+}
+
+export async function saveStoryDoc(
+  data: Omit<Story, 'id' | 'likes' | 'reads' | 'hiddenByAdmin' | 'createdAt' | 'updatedAt'>,
+  existingId?: string | null
+): Promise<string> {
+  if (existingId) {
+    await updateDoc(doc(db, 'stories', existingId), {
+      title: data.title,
+      body: data.body,
+      summary: data.summary || '',
+      category: data.category,
+      lang: data.lang,
+      topic: data.topic || null,
+      seriesTitle: data.seriesTitle || null,
+      seriesKey: data.seriesKey || null,
+      episodeNumber: data.episodeNumber ?? null,
+      episodeTitle: data.episodeTitle || null,
+      author: data.author,
+      status: data.status,
+      updatedAt: serverTimestamp(),
+    });
+    return existingId;
+  }
+  const refDoc = await addDoc(collection(db, 'stories'), {
+    title: data.title,
+    body: data.body,
+    summary: data.summary || '',
+    category: data.category,
+    lang: data.lang,
+    topic: data.topic || null,
+    seriesTitle: data.seriesTitle || null,
+    seriesKey: data.seriesKey || null,
+    episodeNumber: data.episodeNumber ?? null,
+    episodeTitle: data.episodeTitle || null,
+    author: data.author,
+    authorId: data.authorId,
+    authorVerified: !!data.authorVerified,
+    status: data.status,
+    likes: 0,
+    reads: 0,
+    hiddenByAdmin: false,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+  return refDoc.id;
+}
+
+// ---- BOOKMARKS & FOLLOWING ----
+export async function fetchBookmarkIds(uid: string): Promise<string[]> {
+  const snap = await getDocs(collection(db, 'users', uid, 'bookmarks'));
+  return snap.docs.map((d) => d.id);
+}
+
+export async function toggleBookmarkDoc(uid: string, storyId: string, currentlySaved: boolean): Promise<void> {
+  const refDoc = doc(db, 'users', uid, 'bookmarks', storyId);
+  if (currentlySaved) {
+    await deleteDoc(refDoc);
+  } else {
+    await setDoc(refDoc, { storyId, createdAt: serverTimestamp() });
+  }
+}
+
+export async function fetchFollowingIds(uid: string): Promise<string[]> {
+  const snap = await getDocs(collection(db, 'users', uid, 'following'));
+  return snap.docs.map((d) => d.id);
+}
+
+export async function fetchFollowerCount(authorId: string): Promise<number> {
+  try {
+    const snap = await getDocs(collection(db, 'users', authorId, 'followers'));
+    return snap.size;
+  } catch {
+    return 0;
+  }
+}
+
+export async function toggleFollowWriter(uid: string, targetUid: string, isFollowing: boolean): Promise<void> {
+  if (uid === targetUid) return;
+  const followingRef = doc(db, 'users', uid, 'following', targetUid);
+  const followerRef = doc(db, 'users', targetUid, 'followers', uid);
+  if (isFollowing) {
+    await Promise.all([deleteDoc(followingRef), deleteDoc(followerRef)]);
+  } else {
+    await Promise.all([
+      setDoc(followingRef, { uid: targetUid, createdAt: serverTimestamp() }),
+      setDoc(followerRef, { uid, createdAt: serverTimestamp() }),
+    ]);
+  }
+}
+
+// ---- COMMENTS & REVIEWS ----
+export async function fetchStoryComments(storyId: string): Promise<StoryComment[]> {
+  const q = query(collection(db, 'stories', storyId, 'comments'), orderBy('createdAt', 'asc'), limit(150));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as StoryComment));
+}
+
+export async function addStoryComment(storyId: string, uid: string, name: string, text: string, parentId?: string | null): Promise<void> {
+  const payload: Record<string, unknown> = {
+    uid,
+    name: name.slice(0, 80),
+    text: text.slice(0, 2000),
+    createdAt: serverTimestamp(),
+  };
+  if (parentId) payload.parentId = parentId;
+  await addDoc(collection(db, 'stories', storyId, 'comments'), payload);
+}
+
+export async function editStoryComment(storyId: string, commentId: string, text: string): Promise<void> {
+  await updateDoc(doc(db, 'stories', storyId, 'comments', commentId), {
+    text: text.slice(0, 2000),
+    edited: true,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteStoryComment(storyId: string, commentId: string): Promise<void> {
+  await deleteDoc(doc(db, 'stories', storyId, 'comments', commentId));
+}
+
+export async function fetchStoryReviews(storyId: string): Promise<StoryReview[]> {
+  const snap = await getDocs(query(collection(db, 'stories', storyId, 'reviews'), limit(100)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as StoryReview));
+}
+
+export async function submitStoryReview(storyId: string, uid: string, name: string, rating: number, text: string): Promise<void> {
+  await setDoc(doc(db, 'stories', storyId, 'reviews', uid), {
+    uid,
+    name: name.slice(0, 80),
+    rating: Math.min(5, Math.max(1, Math.round(rating))),
+    text: text.slice(0, 1000),
+    createdAt: serverTimestamp(),
+  });
+}
+
+// ---- SUPPORT MESSAGES ----
+export async function fetchMySupportMessages(uid: string): Promise<SupportMessage[]> {
+  const q = query(collection(db, 'supportMessages'), where('userId', '==', uid), limit(50));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as SupportMessage));
+}
+
+export async function sendSupportMessage(user: UserProfile, message: string): Promise<void> {
+  await addDoc(collection(db, 'supportMessages'), {
+    userId: user.uid,
+    userName: (user.name || 'User').slice(0, 80),
+    userEmail: (user.email || '').slice(0, 150),
+    message: message.slice(0, 3000),
+    reply: '',
+    status: 'unread',
+    createdAt: serverTimestamp(),
+  });
+}
+
+// ---- COMMUNITY FEED & CLUBS ----
+export async function fetchCommunityPosts(): Promise<CommunityPost[]> {
+  const snap = await getDocs(query(collection(db, 'communityPosts'), orderBy('createdAt', 'desc'), limit(60)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as CommunityPost)).filter((p) => !p.hidden);
+}
+
+export async function createCommunityPost(post: Omit<CommunityPost, 'id' | 'likes' | 'replyCount' | 'hidden' | 'createdAt'>): Promise<void> {
+  await addDoc(collection(db, 'communityPosts'), {
+    ...post,
+    likes: 0,
+    replyCount: 0,
+    hidden: false,
+    createdAt: serverTimestamp(),
+  });
+}
+
+export async function fetchPostReplies(postId: string): Promise<CommunityReply[]> {
+  const snap = await getDocs(query(collection(db, 'communityPosts', postId, 'replies'), orderBy('createdAt', 'asc'), limit(100)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as CommunityReply));
+}
+
+export async function addPostReply(postId: string, authorId: string, authorName: string, body: string): Promise<void> {
+  await addDoc(collection(db, 'communityPosts', postId, 'replies'), {
+    authorId,
+    authorName,
+    body: body.slice(0, 1500),
+    createdAt: serverTimestamp(),
+  });
+  try {
+    await updateDoc(doc(db, 'communityPosts', postId), { replyCount: increment(1) });
+  } catch {}
+}
+
+export async function fetchReadingClubs(): Promise<ReadingClub[]> {
+  const snap = await getDocs(query(collection(db, 'readingClubs'), limit(40)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as ReadingClub));
+}
+
+export async function createReadingClub(club: Omit<ReadingClub, 'id' | 'memberCount' | 'createdAt'>): Promise<void> {
+  const docRef = await addDoc(collection(db, 'readingClubs'), {
+    ...club,
+    memberCount: 1,
+    createdAt: serverTimestamp(),
+  });
+  await setDoc(doc(db, 'readingClubs', docRef.id, 'members', club.ownerId), {
+    uid: club.ownerId,
+    name: club.ownerName,
+    role: 'owner',
+    joinedAt: serverTimestamp(),
+  });
+}
+
+export async function joinReadingClub(clubId: string, uid: string, name: string): Promise<void> {
+  const memRef = doc(db, 'readingClubs', clubId, 'members', uid);
+  const existing = await getDoc(memRef);
+  if (existing.exists()) return;
+  await setDoc(memRef, { uid, name, role: 'member', joinedAt: serverTimestamp() });
+  try {
+    await updateDoc(doc(db, 'readingClubs', clubId), { memberCount: increment(1) });
+  } catch {}
+}
+
+// ---- DIRECT MESSAGING ----
+export async function fetchDirectThreads(uid: string): Promise<DirectThread[]> {
+  const q = query(collection(db, 'directThreads'), where('participants', 'array-contains', uid), limit(50));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as DirectThread));
+}
+
+export async function fetchThreadMessages(threadId: string): Promise<DirectMessage[]> {
+  const snap = await getDocs(query(collection(db, 'directThreads', threadId, 'messages'), orderBy('createdAt', 'asc'), limit(100)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as DirectMessage));
+}
+
+export async function sendDirectMessage(
+  sender: UserProfile,
+  recipientUid: string,
+  recipientName: string,
+  text: string
+): Promise<string> {
+  const threadId = buildDirectThreadId(sender.uid, recipientUid);
+  const threadRef = doc(db, 'directThreads', threadId);
+  await setDoc(
+    threadRef,
+    {
+      participants: [sender.uid, recipientUid].sort(),
+      participantNames: { [sender.uid]: sender.name, [recipientUid]: recipientName },
+      lastMessage: text.slice(0, 200),
+      lastSenderId: sender.uid,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  await addDoc(collection(db, 'directThreads', threadId, 'messages'), {
+    senderId: sender.uid,
+    senderName: sender.name,
+    text: text.slice(0, 2000),
+    createdAt: serverTimestamp(),
+  });
+  return threadId;
+}
+
+// ---- REPORTS & SAFETY ----
+export async function submitReport(report: Omit<ContentReport, 'id' | 'status' | 'createdAt'>): Promise<void> {
+  await addDoc(collection(db, 'reports'), {
+    ...report,
+    status: 'pending',
+    createdAt: serverTimestamp(),
+  });
+}
+
+// ---- NOTIFICATIONS ----
+export async function fetchMyNotifications(uid: string): Promise<AppNotification[]> {
+  const q = query(collection(db, 'notifications'), where('userId', '==', uid), limit(60));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as AppNotification));
+}
+
+export async function markNotificationRead(id: string): Promise<void> {
+  await updateDoc(doc(db, 'notifications', id), { read: true });
+}
+
+export async function sendBroadcastNotification(
+  recipients: string[],
+  payload: Omit<AppNotification, 'id' | 'userId' | 'read' | 'createdAt'>
+): Promise<void> {
+  const batch = writeBatch(db);
+  recipients.slice(0, 200).forEach((uid) => {
+    const refDoc = doc(collection(db, 'notifications'));
+    batch.set(refDoc, {
+      ...payload,
+      userId: uid,
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  });
+  await batch.commit();
+}
+
+// ---- VERIFICATION & WITHDRAWALS ----
+export async function submitVerificationRequest(req: Omit<VerificationRequest, 'id' | 'status' | 'createdAt'>): Promise<void> {
+  await setDoc(doc(db, 'verificationRequests', req.uid), {
+    ...req,
+    status: 'pending',
+    createdAt: serverTimestamp(),
+  });
+}
+
+export async function submitWithdrawalRequest(req: Omit<WithdrawalRequest, 'id' | 'status' | 'createdAt'>): Promise<void> {
+  await addDoc(collection(db, 'withdrawals'), {
+    ...req,
+    status: 'pending',
+    createdAt: serverTimestamp(),
+  });
+}
+
+export async function createPaymentIntent(tx: Omit<PaymentTransaction, 'id' | 'status' | 'createdAt'>): Promise<string> {
+  // Always creates an unverified pending_gateway record; server-side Cloud Function must verify provider callbacks.
+  const refDoc = await addDoc(collection(db, 'transactions'), {
+    ...tx,
+    status: 'pending_gateway',
+    createdAt: serverTimestamp(),
+  });
+  return refDoc.id;
+}
+
+// ---- STORAGE UPLOADS ----
+export async function uploadImageAsset(pathPrefix: string, file: File): Promise<string> {
+  if (file.size > 2 * 1024 * 1024) {
+    throw new Error('ছবির আকার সর্বোচ্চ 2MB হতে পারবে। (Max image size 2MB.)');
+  }
+  const allowed = ['image/png', 'image/jpeg', 'image/webp'];
+  if (!allowed.includes(file.type)) {
+    throw new Error('শুধুমাত্র PNG, JPG বা WEBP ছবি সমর্থিত।');
+  }
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+  const storageRef = ref(storage, `${pathPrefix}/${Date.now()}-${safeName}`);
+  await uploadBytes(storageRef, file, { contentType: file.type });
+  return getDownloadURL(storageRef);
+}
+
+// ---- ADMIN OPERATIONS ----
+export async function fetchAllAdminData() {
+  const [storiesSnap, usersSnap, msgsSnap, reportsSnap, verSnap, withdrawSnap, txSnap, adsSnap, logsSnap] =
+    await Promise.allSettled([
+      getDocs(query(collection(db, 'stories'), limit(300))),
+      getDocs(query(collection(db, 'users'), limit(300))),
+      getDocs(query(collection(db, 'supportMessages'), limit(150))),
+      getDocs(query(collection(db, 'reports'), limit(150))),
+      getDocs(query(collection(db, 'verificationRequests'), limit(100))),
+      getDocs(query(collection(db, 'withdrawals'), limit(100))),
+      getDocs(query(collection(db, 'transactions'), limit(150))),
+      getDocs(query(collection(db, 'ads'), limit(50))),
+      getDocs(query(collection(db, 'auditLogs'), limit(120))),
+    ]);
+
+  const mapDocs = <T,>(res: PromiseSettledResult<Awaited<ReturnType<typeof getDocs>>>, idKey = 'id'): T[] =>
+    res.status === 'fulfilled'
+      ? res.value.docs.map((d) => ({ [idKey]: d.id, ...(d.data() as Record<string, unknown>) } as T))
+      : [];
+
+  return {
+    stories: mapDocs<Story>(storiesSnap),
+    users: mapDocs<UserProfile>(usersSnap, 'uid'),
+    supportMessages: mapDocs<SupportMessage>(msgsSnap),
+    reports: mapDocs<ContentReport>(reportsSnap),
+    verificationRequests: mapDocs<VerificationRequest>(verSnap),
+    withdrawals: mapDocs<WithdrawalRequest>(withdrawSnap),
+    transactions: mapDocs<PaymentTransaction>(txSnap),
+    ads: mapDocs<AdPlacement>(adsSnap),
+    auditLogs: mapDocs<AuditLog>(logsSnap),
+  };
+}
+
+export async function logAdminAction(actor: UserProfile, action: string, targetType: string, targetId: string, details: string): Promise<void> {
+  try {
+    await addDoc(collection(db, 'auditLogs'), {
+      actorId: actor.uid,
+      actorName: actor.name,
+      actorRole: actor.role,
+      action,
+      targetType,
+      targetId,
+      details: details.slice(0, 500),
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking audit log write
+  }
+}
+
+export async function moderateStoryAdmin(
+  id: string,
+  status: StoryStatus,
+  adminNote: string,
+  actor: UserProfile
+): Promise<void> {
+  await updateDoc(doc(db, 'stories', id), {
+    status,
+    adminNote: adminNote.slice(0, 500),
+    reviewedBy: actor.uid,
+    reviewedAt: serverTimestamp(),
+  });
+  await logAdminAction(actor, `story_${status}`, 'story', id, adminNote || `Set status to ${status}`);
+}
+
+export async function updateStoryFlagsAdmin(id: string, patch: Partial<Story>, actor: UserProfile): Promise<void> {
+  await updateDoc(doc(db, 'stories', id), { ...patch, updatedAt: serverTimestamp() });
+  await logAdminAction(actor, 'story_update', 'story', id, JSON.stringify(patch).slice(0, 300));
+}
+
+export async function deleteStoryAdmin(id: string, actor: UserProfile): Promise<void> {
+  await deleteDoc(doc(db, 'stories', id));
+  await logAdminAction(actor, 'story_delete', 'story', id, 'Deleted story permanently');
+}
+
+export async function updateUserRoleAdmin(uid: string, role: UserRole, actor: UserProfile): Promise<void> {
+  await updateDoc(doc(db, 'users', uid), { role, updatedAt: serverTimestamp() });
+  await logAdminAction(actor, 'user_role_change', 'user', uid, `Changed role to ${role}`);
+}
+
+export async function toggleUserBanAdmin(uid: string, banned: boolean, actor: UserProfile): Promise<void> {
+  await updateDoc(doc(db, 'users', uid), { banned, updatedAt: serverTimestamp() });
+  await logAdminAction(actor, banned ? 'user_ban' : 'user_unban', 'user', uid, banned ? 'Banned user' : 'Unbanned user');
+}
+
+export async function verifyWriterAdmin(uid: string, verified: boolean, actor: UserProfile): Promise<void> {
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', uid), { verified, verificationStatus: verified ? 'approved' : 'none', updatedAt: serverTimestamp() });
+  const qSnap = await getDocs(query(collection(db, 'stories'), where('authorId', '==', uid), limit(100)));
+  qSnap.docs.forEach((d) => batch.update(doc(db, 'stories', d.id), { authorVerified: verified }));
+  await batch.commit();
+  await logAdminAction(actor, verified ? 'writer_verify' : 'writer_unverify', 'user', uid, `Verified=${verified}`);
+}
+
+export async function replySupportMessageAdmin(id: string, reply: string): Promise<void> {
+  await updateDoc(doc(db, 'supportMessages', id), {
+    reply: reply.slice(0, 3000),
+    status: 'replied',
+    repliedAt: serverTimestamp(),
+  });
+}
+
+export async function deleteSupportMessageAdmin(id: string): Promise<void> {
+  await deleteDoc(doc(db, 'supportMessages', id));
+}
+
+export async function updateReportStatusAdmin(id: string, status: ContentReport['status'], actor: UserProfile): Promise<void> {
+  await updateDoc(doc(db, 'reports', id), { status, reviewedBy: actor.uid, reviewedAt: serverTimestamp() });
+  await logAdminAction(actor, 'report_' + status, 'report', id, `Report marked ${status}`);
+}
+
+export async function saveAdPlacementAdmin(ad: Omit<AdPlacement, 'id' | 'impressions' | 'clicks' | 'createdAt'>, existingId?: string): Promise<void> {
+  if (existingId) {
+    await updateDoc(doc(db, 'ads', existingId), { ...ad });
+    return;
+  }
+  await addDoc(collection(db, 'ads'), {
+    ...ad,
+    impressions: 0,
+    clicks: 0,
+    createdAt: serverTimestamp(),
+  });
+}
+
+export async function fetchActiveAds(): Promise<AdPlacement[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'ads'), where('active', '==', true), limit(20)));
+    return snap.docs.map((d) => ({ id: d.id, ...d.data() } as AdPlacement));
+  } catch {
+    return [];
+  }
+}
+
+export async function deleteAdPlacementAdmin(id: string): Promise<void> {
+  await deleteDoc(doc(db, 'ads', id));
+}
+
+export async function updateWithdrawalAdmin(id: string, status: WithdrawalRequest['status'], note: string, actor: UserProfile): Promise<void> {
+  await updateDoc(doc(db, 'withdrawals', id), { status, adminNote: note, reviewedAt: serverTimestamp() });
+  await logAdminAction(actor, 'withdrawal_' + status, 'withdrawal', id, note || `Set status ${status}`);
+}

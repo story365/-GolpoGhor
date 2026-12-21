@@ -1,0 +1,584 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { auth, db, friendlyFirebaseError } from '../firebase/config';
+import {
+  fetchActiveAds,
+  fetchAppSettings,
+  fetchBookmarkIds,
+  fetchFollowingIds,
+  fetchMyNotifications,
+  fetchPublishedStories,
+  fetchUserProfile,
+  likeStoryAtomic,
+  toggleBookmarkDoc,
+  toggleFollowWriter,
+} from '../firebase/service';
+import type {
+  AdPlacement,
+  AppNotification,
+  AppSettings,
+  AppView,
+  ConfirmOptions,
+  ReadingProgress,
+  Story,
+  ThemeMode,
+  ToastItem,
+  UserProfile,
+} from '../types';
+import {
+  getOfflineStoriesMap,
+  getReadingHistory,
+  removeStoryOffline,
+  saveReadingProgress,
+  saveStoryOffline,
+} from '../utils/offlineCache';
+import { applyServiceWorkerUpdate, registerServiceWorker } from '../utils/pwa';
+import { audioReader } from '../utils/tts';
+import { isStaffRole } from '../utils/storyUtils';
+
+interface AppContextValue {
+  // Auth & Profile
+  user: User | null;
+  profile: UserProfile | null;
+  authReady: boolean;
+  logout: () => Promise<void>;
+  refreshProfile: () => Promise<void>;
+
+  // Navigation
+  view: AppView;
+  activeStoryId: string | null;
+  activeSeriesKey: string | null;
+  activeAuthor: { id: string; name: string } | null;
+  editingStoryId: string | null;
+  activeDmPeer: { uid: string; name: string } | null;
+  navigate: (view: AppView, opts?: { storyId?: string; seriesKey?: string; author?: { id: string; name: string }; editId?: string | null; dmPeer?: { uid: string; name: string } | null }) => void;
+
+  // Data
+  stories: Story[];
+  storiesLoading: boolean;
+  storiesError: string | null;
+  refreshStories: () => Promise<void>;
+  settings: AppSettings;
+  refreshSettings: () => Promise<void>;
+  ads: AdPlacement[];
+  bookmarks: Set<string>;
+  following: Set<string>;
+  history: Record<string, ReadingProgress>;
+  notifications: AppNotification[];
+  unreadNotifCount: number;
+  refreshNotifications: () => Promise<void>;
+  favorites: Set<string>;
+  toggleFavorite: (storyId: string) => void;
+  blockedUsers: Set<string>;
+  toggleBlockUser: (uid: string, name?: string) => void;
+
+  // Actions
+  handleLikeStory: (storyId: string) => Promise<void>;
+  handleBookmarkStory: (story: Story) => Promise<void>;
+  handleFollowWriter: (authorId: string, authorName?: string) => Promise<void>;
+  handleShareStory: (storyId: string, title: string) => void;
+  recordProgress: (progress: ReadingProgress) => void;
+
+  // Theme & UI
+  theme: ThemeMode;
+  cycleTheme: () => void;
+  setTheme: (t: ThemeMode) => void;
+  toasts: ToastItem[];
+  notify: (message: string, type?: ToastItem['type']) => void;
+  dismissToast: (id: string) => void;
+  confirmState: (ConfirmOptions & { resolve: (result: string | boolean | null) => void }) | null;
+  askConfirm: (opts: ConfirmOptions) => Promise<boolean>;
+  askPrompt: (opts: ConfirmOptions) => Promise<string | null>;
+
+  // Modals
+  authModal: 'login' | 'signup' | null;
+  openAuthModal: (mode?: 'login' | 'signup') => void;
+  closeAuthModal: () => void;
+  staffModalOpen: boolean;
+  openStaffModal: () => void;
+  closeStaffModal: () => void;
+  profileModalOpen: boolean;
+  openProfileModal: () => void;
+  closeProfileModal: () => void;
+  supportModalOpen: boolean;
+  openSupportModal: () => void;
+  closeSupportModal: () => void;
+  reportTarget: { targetType: 'story' | 'comment' | 'post' | 'user'; targetId: string; storyId?: string; label?: string } | null;
+  openReportModal: (target: AppContextValue['reportTarget']) => void;
+  closeReportModal: () => void;
+  donateTarget: { authorId: string; authorName: string } | null;
+  openDonateModal: (target: AppContextValue['donateTarget']) => void;
+  closeDonateModal: () => void;
+  swUpdateReady: boolean;
+  applyUpdate: () => void;
+  requireAuth: () => boolean;
+}
+
+const AppContext = createContext<AppContextValue | null>(null);
+
+const FAVORITES_KEY = 'gg_favorites_v2';
+const BLOCKED_KEY = 'gg_blocked_users_v2';
+
+export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  const [view, setView] = useState<AppView>('home');
+  const [activeStoryId, setActiveStoryId] = useState<string | null>(null);
+  const [activeSeriesKey, setActiveSeriesKey] = useState<string | null>(null);
+  const [activeAuthor, setActiveAuthor] = useState<{ id: string; name: string } | null>(null);
+  const [editingStoryId, setEditingStoryId] = useState<string | null>(null);
+  const [activeDmPeer, setActiveDmPeer] = useState<{ uid: string; name: string } | null>(null);
+
+  const [stories, setStories] = useState<Story[]>([]);
+  const [storiesLoading, setStoriesLoading] = useState(true);
+  const [storiesError, setStoriesError] = useState<string | null>(null);
+  const [settings, setSettings] = useState<AppSettings>({});
+  const [ads, setAds] = useState<AdPlacement[]>([]);
+  const [bookmarks, setBookmarks] = useState<Set<string>>(new Set());
+  const [following, setFollowing] = useState<Set<string>>(new Set());
+  const [history, setHistory] = useState<Record<string, ReadingProgress>>(() => getReadingHistory());
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
+
+  const [favorites, setFavorites] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]')); } catch { return new Set(); }
+  });
+  const [blockedUsers, setBlockedUsers] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem(BLOCKED_KEY) || '[]')); } catch { return new Set(); }
+  });
+
+  const [theme, setThemeState] = useState<ThemeMode>(() => {
+    const saved = localStorage.getItem('gg_site_theme');
+    return saved === 'dark' || saved === 'sepia' ? saved : 'light';
+  });
+
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [confirmState, setConfirmState] = useState<(ConfirmOptions & { resolve: (r: string | boolean | null) => void }) | null>(null);
+  const [authModal, setAuthModal] = useState<'login' | 'signup' | null>(null);
+  const [staffModalOpen, setStaffModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [supportModalOpen, setSupportModalOpen] = useState(false);
+  const [reportTarget, setReportTarget] = useState<AppContextValue['reportTarget']>(null);
+  const [donateTarget, setDonateTarget] = useState<AppContextValue['donateTarget']>(null);
+  const [swUpdateReady, setSwUpdateReady] = useState(false);
+
+  const notify = useCallback((message: string, type: ToastItem['type'] = 'info') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    setToasts((prev) => [...prev.slice(-3), { id, type, message }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3800);
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const askConfirm = useCallback((opts: ConfirmOptions): Promise<boolean> => {
+    return new Promise((resolve) => {
+      setConfirmState({
+        ...opts,
+        inputLabel: undefined,
+        resolve: (res) => {
+          setConfirmState(null);
+          resolve(res === true);
+        },
+      });
+    });
+  }, []);
+
+  const askPrompt = useCallback((opts: ConfirmOptions): Promise<string | null> => {
+    return new Promise((resolve) => {
+      setConfirmState({
+        ...opts,
+        inputLabel: opts.inputLabel || 'লিখুন',
+        resolve: (res) => {
+          setConfirmState(null);
+          resolve(typeof res === 'string' ? res : null);
+        },
+      });
+    });
+  }, []);
+
+  const applyTheme = useCallback((mode: ThemeMode) => {
+    setThemeState(mode);
+    localStorage.setItem('gg_site_theme', mode);
+    const root = document.documentElement;
+    root.classList.remove('dark', 'theme-sepia');
+    if (mode === 'dark') root.classList.add('dark');
+    if (mode === 'sepia') root.classList.add('theme-sepia');
+  }, []);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme, applyTheme]);
+
+  const cycleTheme = useCallback(() => {
+    applyTheme(theme === 'light' ? 'sepia' : theme === 'sepia' ? 'dark' : 'light');
+  }, [theme, applyTheme]);
+
+  useEffect(() => {
+    registerServiceWorker(() => setSwUpdateReady(true));
+  }, []);
+
+  const refreshSettings = useCallback(async () => {
+    try {
+      const s = await fetchAppSettings();
+      setSettings(s);
+    } catch {
+      // Keep default settings if offline
+    }
+  }, []);
+
+  const refreshStories = useCallback(async () => {
+    setStoriesLoading(true);
+    setStoriesError(null);
+    try {
+      const list = await fetchPublishedStories();
+      setStories(list);
+      // Warm offline cache for already bookmarked or recent top stories
+      const offMap = getOfflineStoriesMap();
+      list.slice(0, 12).forEach((st) => {
+        if (offMap[st.id]) saveStoryOffline(st);
+      });
+    } catch (e) {
+      const cached = Object.values(getOfflineStoriesMap()).filter(
+        (s) => s.status === 'published' && !s.hiddenByAdmin
+      );
+      if (cached.length > 0) {
+        setStories(cached);
+        setStoriesError(null);
+      } else {
+        setStoriesError(friendlyFirebaseError(e));
+      }
+    } finally {
+      setStoriesLoading(false);
+    }
+  }, []);
+
+  const refreshNotifications = useCallback(async () => {
+    if (!auth.currentUser) {
+      setNotifications([]);
+      return;
+    }
+    try {
+      const list = await fetchMyNotifications(auth.currentUser.uid);
+      setNotifications(list);
+    } catch {
+      // Ignore if V2 collection rules not yet deployed on remote project
+    }
+  }, []);
+
+  const refreshProfile = useCallback(async () => {
+    const u = auth.currentUser;
+    if (!u) {
+      setProfile(null);
+      return;
+    }
+    try {
+      const p = await fetchUserProfile(u.uid);
+      if (p) {
+        setProfile(p);
+      } else {
+        const fallback: UserProfile = {
+          uid: u.uid,
+          name: u.displayName || 'Reader',
+          email: u.email || '',
+          role: 'reader',
+          verified: false,
+          banned: false,
+        };
+        await setDoc(doc(db, 'users', u.uid), { ...fallback, createdAt: serverTimestamp() }, { merge: true });
+        setProfile(fallback);
+      }
+    } catch {
+      setProfile({
+        uid: u.uid,
+        name: u.displayName || 'Reader',
+        email: u.email || '',
+        role: 'reader',
+        verified: false,
+        banned: false,
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      if (!active) return;
+      setUser(u);
+      if (u) {
+        await refreshProfile();
+        try {
+          const [bIds, fIds] = await Promise.all([fetchBookmarkIds(u.uid), fetchFollowingIds(u.uid)]);
+          if (active) {
+            setBookmarks(new Set(bIds));
+            setFollowing(new Set(fIds));
+          }
+        } catch {
+          // Ignore subcollection error if offline
+        }
+        await refreshNotifications();
+      } else {
+        setProfile(null);
+        setBookmarks(new Set());
+        setFollowing(new Set());
+        setNotifications([]);
+      }
+      if (active) setAuthReady(true);
+    });
+
+    void refreshSettings();
+    void refreshStories();
+    fetchActiveAds().then((list) => { if (active) setAds(list); }).catch(() => {});
+
+    // Handle deep links (?story=ID or ?view=discover)
+    const params = new URLSearchParams(window.location.search);
+    const storyParam = params.get('story');
+    const viewParam = params.get('view') as AppView | null;
+    if (storyParam) {
+      setActiveStoryId(storyParam);
+      setView('reader');
+    } else if (viewParam && ['home', 'discover', 'library', 'community', 'studio', 'notifications', 'membership'].includes(viewParam)) {
+      setView(viewParam);
+    }
+
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [refreshNotifications, refreshProfile, refreshSettings, refreshStories]);
+
+  const navigate: AppContextValue['navigate'] = useCallback((nextView, opts) => {
+    audioReader.stop();
+    if (opts?.storyId !== undefined) setActiveStoryId(opts.storyId);
+    if (opts?.seriesKey !== undefined) setActiveSeriesKey(opts.seriesKey);
+    if (opts?.author !== undefined) setActiveAuthor(opts.author);
+    if (opts?.editId !== undefined) setEditingStoryId(opts.editId);
+    if (opts?.dmPeer !== undefined) setActiveDmPeer(opts.dmPeer);
+    if (nextView === 'admin' && !isStaffRole(profile?.role)) {
+      setStaffModalOpen(true);
+      return;
+    }
+    setView(nextView);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [profile?.role]);
+
+  const requireAuth = useCallback((): boolean => {
+    if (!user) {
+      setAuthModal('login');
+      return false;
+    }
+    if (profile?.banned) {
+      notify('আপনার অ্যাকাউন্ট সাময়িকভাবে স্থগিত করা হয়েছে।', 'error');
+      return false;
+    }
+    return true;
+  }, [user, profile?.banned, notify]);
+
+  const logout = useCallback(async () => {
+    audioReader.stop();
+    await signOut(auth);
+    setProfileModalOpen(false);
+    setView('home');
+    notify('সফলভাবে লগআউট হয়েছেন।', 'info');
+  }, [notify]);
+
+  const handleLikeStory = useCallback(async (storyId: string) => {
+    if (!requireAuth() || !user) return;
+    try {
+      await likeStoryAtomic(storyId, user.uid);
+      setStories((prev) =>
+        prev.map((s) => (s.id === storyId ? { ...s, likes: (s.likes || 0) + 1 } : s))
+      );
+      notify('লাইক যোগ হয়েছে।', 'success');
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'warning');
+    }
+  }, [requireAuth, user, notify]);
+
+  const handleBookmarkStory = useCallback(async (story: Story) => {
+    if (!requireAuth() || !user) return;
+    const saved = bookmarks.has(story.id);
+    try {
+      await toggleBookmarkDoc(user.uid, story.id, saved);
+      setBookmarks((prev) => {
+        const next = new Set(prev);
+        if (saved) next.delete(story.id);
+        else next.add(story.id);
+        return next;
+      });
+      if (saved) {
+        removeStoryOffline(story.id);
+        notify('লাইব্রেরি থেকে সরানো হয়েছে।', 'info');
+      } else {
+        saveStoryOffline(story);
+        notify('লাইব্রেরি ও অফলাইন রিডিং-এ সংরক্ষিত হয়েছে।', 'success');
+      }
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    }
+  }, [requireAuth, user, bookmarks, notify]);
+
+  const handleFollowWriter = useCallback(async (authorId: string, authorName?: string) => {
+    if (!requireAuth() || !user) return;
+    if (authorId === user.uid) {
+      notify('নিজেকে ফলো করা যাবে না।', 'warning');
+      return;
+    }
+    const isFol = following.has(authorId);
+    try {
+      await toggleFollowWriter(user.uid, authorId, isFol);
+      setFollowing((prev) => {
+        const next = new Set(prev);
+        if (isFol) next.delete(authorId);
+        else next.add(authorId);
+        return next;
+      });
+      notify(
+        isFol
+          ? `${authorName || 'লেখককে'} আনফলো করা হয়েছে।`
+          : `${authorName || 'লেখককে'} ফলো করছেন।`,
+        'success'
+      );
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    }
+  }, [requireAuth, user, following, notify]);
+
+  const handleShareStory = useCallback((storyId: string, title: string) => {
+    const base = (settings.shareBaseUrl || '').trim();
+    const isPublicHttp =
+      window.location.protocol.startsWith('http') &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1';
+    const url = base
+      ? `${base.replace(/\/+$/, '')}/?story=${encodeURIComponent(storyId)}`
+      : isPublicHttp
+        ? `${window.location.origin}${window.location.pathname}?story=${encodeURIComponent(storyId)}`
+        : '';
+    const text = url ? `"${title}" পড়ুন গল্পঘর অ্যাপে:\n${url}` : `"${title}" পড়ুন গল্পঘর অ্যাপে!`;
+
+    if (navigator.share) {
+      navigator.share({ title, text, ...(url ? { url } : {}) }).catch(() => {});
+    } else if (navigator.clipboard) {
+      navigator.clipboard
+        .writeText(url || text)
+        .then(() => notify('গল্পের লিংক কপি হয়েছে।', 'success'))
+        .catch(() => notify('লিংক কপি করা যায়নি।', 'warning'));
+    }
+  }, [settings.shareBaseUrl, notify]);
+
+  const recordProgress = useCallback((progress: ReadingProgress) => {
+    const updated = saveReadingProgress(progress);
+    setHistory({ ...updated });
+  }, []);
+
+  const toggleFavorite = useCallback((storyId: string) => {
+    setFavorites((prev) => {
+      const next = new Set(prev);
+      if (next.has(storyId)) next.delete(storyId);
+      else next.add(storyId);
+      localStorage.setItem(FAVORITES_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  }, []);
+
+  const toggleBlockUser = useCallback((uid: string, name?: string) => {
+    setBlockedUsers((prev) => {
+      const next = new Set(prev);
+      if (next.has(uid)) {
+        next.delete(uid);
+        notify(`${name || 'ব্যবহারকারী'} আনব্লক করা হয়েছে।`, 'info');
+      } else {
+        next.add(uid);
+        notify(`${name || 'ব্যবহারকারী'} ব্লক করা হয়েছে।`, 'warning');
+      }
+      localStorage.setItem(BLOCKED_KEY, JSON.stringify([...next]));
+      return next;
+    });
+  }, [notify]);
+
+  const unreadNotifCount = useMemo(
+    () => notifications.filter((n) => !n.read).length,
+    [notifications]
+  );
+
+  const value: AppContextValue = {
+    user,
+    profile,
+    authReady,
+    logout,
+    refreshProfile,
+    view,
+    activeStoryId,
+    activeSeriesKey,
+    activeAuthor,
+    editingStoryId,
+    activeDmPeer,
+    navigate,
+    stories,
+    storiesLoading,
+    storiesError,
+    refreshStories,
+    settings,
+    refreshSettings,
+    ads,
+    bookmarks,
+    following,
+    history,
+    notifications,
+    unreadNotifCount,
+    refreshNotifications,
+    favorites,
+    toggleFavorite,
+    blockedUsers,
+    toggleBlockUser,
+    handleLikeStory,
+    handleBookmarkStory,
+    handleFollowWriter,
+    handleShareStory,
+    recordProgress,
+    theme,
+    cycleTheme,
+    setTheme: applyTheme,
+    toasts,
+    notify,
+    dismissToast,
+    confirmState,
+    askConfirm,
+    askPrompt,
+    authModal,
+    openAuthModal: (mode = 'login') => setAuthModal(mode),
+    closeAuthModal: () => setAuthModal(null),
+    staffModalOpen,
+    openStaffModal: () => setStaffModalOpen(true),
+    closeStaffModal: () => setStaffModalOpen(false),
+    profileModalOpen,
+    openProfileModal: () => setProfileModalOpen(true),
+    closeProfileModal: () => setProfileModalOpen(false),
+    supportModalOpen,
+    openSupportModal: () => setSupportModalOpen(true),
+    closeSupportModal: () => setSupportModalOpen(false),
+    reportTarget,
+    openReportModal: (target) => setReportTarget(target),
+    closeReportModal: () => setReportTarget(null),
+    donateTarget,
+    openDonateModal: (target) => setDonateTarget(target),
+    closeDonateModal: () => setDonateTarget(null),
+    swUpdateReady,
+    applyUpdate: applyServiceWorkerUpdate,
+    requireAuth,
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+export function useApp(): AppContextValue {
+  const ctx = useContext(AppContext);
+  if (!ctx) throw new Error('useApp must be used inside AppProvider');
+  return ctx;
+}

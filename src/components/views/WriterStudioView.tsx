@@ -1,0 +1,808 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  BarChart3,
+  PenTool,
+  BadgeCheck,
+  Wallet,
+  Eye,
+  Heart,
+  BookOpen,
+  ImagePlus,
+  Bold,
+  Italic,
+  Heading2,
+  Quote,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import {
+  fetchMyStories,
+  fetchStoryById,
+  saveStoryDoc,
+  submitVerificationRequest,
+  submitWithdrawalRequest,
+  uploadImageAsset,
+} from '../../firebase/service';
+import type { Story, StoryStatus } from '../../types';
+import {
+  canPublishRole,
+  estimateReadingTime,
+  isPartEligible,
+  seriesSlug,
+  STORY_CATEGORIES,
+  STORY_LANGUAGES,
+  validateStoryPayload,
+} from '../../utils/storyUtils';
+import { friendlyFirebaseError } from '../../firebase/config';
+
+type StudioTab = 'dashboard' | 'editor' | 'stories' | 'verification' | 'earnings';
+
+const AUTOSAVE_KEY = 'gg_writer_draft_autosave_v2';
+
+export const WriterStudioView: React.FC = () => {
+  const { user, profile, editingStoryId, openAuthModal, notify, navigate, refreshStories } = useApp();
+  const [tab, setTab] = useState<StudioTab>(editingStoryId ? 'editor' : 'dashboard');
+  const [myStories, setMyStories] = useState<Story[]>([]);
+  const [loading, setLoading] = useState(false);
+
+  // Editor state
+  const [editId, setEditId] = useState<string | null>(editingStoryId);
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState('ছোটগল্প');
+  const [lang, setLang] = useState('বাংলা');
+  const [topic, setTopic] = useState('');
+  const [tags, setTags] = useState('');
+  const [summary, setSummary] = useState('');
+  const [body, setBody] = useState('');
+  const [coverUrl, setCoverUrl] = useState('');
+  const [isEpisode, setIsEpisode] = useState(false);
+  const [seriesTitle, setSeriesTitle] = useState('');
+  const [episodeNumber, setEpisodeNumber] = useState<string>('1');
+  const [episodeTitle, setEpisodeTitle] = useState('');
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [uploadingCover, setUploadingCover] = useState(false);
+
+  // Verification state
+  const [verStatement, setVerStatement] = useState('');
+  const [verPortfolio, setVerPortfolio] = useState('');
+
+  // Withdrawal state
+  const [wdMethod, setWdMethod] = useState<'bkash' | 'nagad' | 'bank'>('bkash');
+  const [wdAccount, setWdAccount] = useState('');
+  const [wdAmount, setWdAmount] = useState('');
+
+  const loadMine = async () => {
+    if (!user) return;
+    setLoading(true);
+    try {
+      setMyStories(await fetchMyStories(user.uid));
+    } catch {
+      // Keep current list
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadMine();
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!editingStoryId) return;
+    setTab('editor');
+    setEditId(editingStoryId);
+    fetchStoryById(editingStoryId).then((st) => {
+      if (!st) return;
+      setTitle(st.title || '');
+      setCategory(st.category || 'ছোটগল্প');
+      setLang(st.lang || 'বাংলা');
+      setTopic(st.topic || '');
+      setTags((st.tags || []).join(', '));
+      setSummary(st.summary || '');
+      setBody(st.body || '');
+      setCoverUrl(st.coverUrl || '');
+      setIsEpisode(!!st.seriesKey);
+      setSeriesTitle(st.seriesTitle || '');
+      setEpisodeNumber(st.episodeNumber ? String(st.episodeNumber) : '1');
+      setEpisodeTitle(st.episodeTitle || '');
+    }).catch(() => {});
+  }, [editingStoryId]);
+
+  // Restore local draft when creating new story
+  useEffect(() => {
+    if (editId) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(AUTOSAVE_KEY) || 'null');
+      if (saved && (saved.title || saved.body) && !title && !body) {
+        setTitle(saved.title || '');
+        setSummary(saved.summary || '');
+        setBody(saved.body || '');
+        setCategory(saved.category || 'ছোটগল্প');
+      }
+    } catch {
+      // Ignore
+    }
+  }, [editId]);
+
+  // Debounced auto-save to localStorage
+  useEffect(() => {
+    if (editId || (!title && !body)) return;
+    const t = window.setTimeout(() => {
+      try {
+        localStorage.setItem(AUTOSAVE_KEY, JSON.stringify({ title, summary, body, category, savedAt: Date.now() }));
+      } catch {
+        // Ignore
+      }
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [editId, title, summary, body, category]);
+
+  const stats = useMemo(() => {
+    const published = myStories.filter((s) => s.status === 'published');
+    const episodes = myStories.filter((s) => !!s.seriesKey);
+    const totalReads = myStories.reduce((sum, s) => sum + (s.reads || 0), 0);
+    const totalLikes = myStories.reduce((sum, s) => sum + (s.likes || 0), 0);
+    const pending = myStories.filter((s) => s.status === 'pending');
+    return { published: published.length, episodes: episodes.length, totalReads, totalLikes, pending: pending.length };
+  }, [myStories]);
+
+  const resetEditor = () => {
+    setEditId(null);
+    setTitle('');
+    setSummary('');
+    setBody('');
+    setTopic('');
+    setTags('');
+    setCoverUrl('');
+    setIsEpisode(false);
+    setSeriesTitle('');
+    setEpisodeNumber('1');
+    setEpisodeTitle('');
+    setScheduledAt('');
+    localStorage.removeItem(AUTOSAVE_KEY);
+  };
+
+  const applyFormat = (prefix: string, suffix = '') => {
+    setBody((prev) => `${prev}${prev.endsWith('\n') || !prev ? '' : ' '}${prefix}শিরোনাম বা টেক্সট${suffix}`);
+  };
+
+  const handleCoverUpload = async (file: File | undefined) => {
+    if (!file || !user) return;
+    setUploadingCover(true);
+    try {
+      const url = await uploadImageAsset(`covers/${user.uid}`, file);
+      setCoverUrl(url);
+      notify('কভার ছবি আপলোড হয়েছে।', 'success');
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
+  const handleSaveStory = async (status: StoryStatus) => {
+    if (!user || !profile) return openAuthModal('login');
+    if (!canPublishRole(profile.role)) {
+      notify('গল্প প্রকাশ করতে Writer অ্যাকাউন্ট প্রয়োজন। অ্যাডমিনকে রিকোয়েস্ট করুন।', 'warning');
+      return;
+    }
+    const epNum = isEpisode ? Number(episodeNumber) : null;
+    const err = validateStoryPayload({
+      title,
+      body,
+      category,
+      topic,
+      isEpisode,
+      seriesTitle,
+      episodeNumber: epNum,
+      episodeTitle,
+    });
+    if (err) {
+      notify(err, 'warning');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const savedId = await saveStoryDoc(
+        {
+          title: title.trim(),
+          body: body.trim(),
+          summary: summary.trim(),
+          category,
+          lang,
+          topic: category === 'অন্যান্য' ? topic.trim() : null,
+          seriesTitle: isEpisode && isPartEligible(category) ? seriesTitle.trim() : null,
+          seriesKey:
+            isEpisode && isPartEligible(category) ? `${user.uid}__${seriesSlug(seriesTitle)}` : null,
+          episodeNumber: isEpisode && isPartEligible(category) ? epNum : null,
+          episodeTitle: isEpisode && isPartEligible(category) ? episodeTitle.trim() : null,
+          author: profile.name,
+          authorId: user.uid,
+          authorVerified: !!profile.verified,
+          status,
+        },
+        editId
+      );
+      localStorage.removeItem(AUTOSAVE_KEY);
+      notify(
+        status === 'draft'
+          ? 'ড্রাফট সংরক্ষিত হয়েছে।'
+          : 'রিভিউ-এর জন্য জমা দেওয়া হয়েছে। অ্যাডমিন অনুমোদনের পর প্রকাশিত হবে।',
+        'success'
+      );
+      setEditId(savedId);
+      await loadMine();
+      void refreshStories();
+      setTab('stories');
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSubmitVerification = async () => {
+    if (!user || !profile) return;
+    if (!verStatement.trim()) return notify('কেন ভেরিফিকেশন চান তা লিখুন।', 'warning');
+    try {
+      await submitVerificationRequest({
+        uid: user.uid,
+        name: profile.name,
+        email: profile.email,
+        statement: verStatement.trim(),
+        portfolioUrl: verPortfolio.trim(),
+      });
+      setVerStatement('');
+      setVerPortfolio('');
+      notify('ভেরিফিকেশন আবেদন জমা হয়েছে।', 'success');
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    }
+  };
+
+  const handleWithdrawal = async () => {
+    if (!user || !profile) return;
+    const amt = Number(wdAmount);
+    if (!wdAccount.trim() || !Number.isFinite(amt) || amt < 100) {
+      return notify('সঠিক অ্যাকাউন্ট তথ্য ও ন্যূনতম ১০০ টাকা পরিমাণ লিখুন।', 'warning');
+    }
+    const masked =
+      wdAccount.length > 4
+        ? `${'*'.repeat(wdAccount.length - 4)}${wdAccount.slice(-4)}`
+        : wdAccount;
+    try {
+      await submitWithdrawalRequest({
+        writerId: user.uid,
+        writerName: profile.name,
+        method: wdMethod,
+        accountMasked: masked,
+        amount: amt,
+      });
+      setWdAccount('');
+      setWdAmount('');
+      notify('উইথড্র আবেদন জমা হয়েছে। যাচাইয়ের পর অ্যাডমিন অনুমোদন করবেন।', 'success');
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    }
+  };
+
+  if (!user) {
+    return (
+      <div className="max-w-xl mx-auto py-14 text-center rounded-3xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-8 space-y-4">
+        <PenTool className="w-10 h-10 mx-auto text-[var(--gg-brand)]" />
+        <h1 className="font-literary text-3xl font-bold">রাইটার স্টুডিও</h1>
+        <p className="text-sm text-[var(--gg-muted)]">
+          গল্প লেখা, ধারাবাহিক পর্ব পরিচালনা, বিশ্লেষণ দেখা এবং ভেরিফিকেশন আবেদনের জন্য লগইন করুন।
+        </p>
+        <button
+          type="button"
+          onClick={() => openAuthModal('login')}
+          className="px-6 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+        >
+          লগইন / রেজিস্ট্রেশন
+        </button>
+      </div>
+    );
+  }
+
+  const eligible = isPartEligible(category);
+  const { words, minutes } = estimateReadingTime(body);
+
+  return (
+    <div className="space-y-6 pb-10">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">Writer Studio 2.0</p>
+          <h1 className="font-literary text-3xl font-bold flex items-center gap-2">
+            লেখক ড্যাশবোর্ড
+            {profile?.verified && <BadgeCheck className="w-6 h-6 text-[var(--gg-info)]" />}
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => { resetEditor(); setTab('editor'); }}
+          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold whitespace-nowrap"
+        >
+          <PenTool className="w-4 h-4" /> নতুন লেখা
+        </button>
+      </div>
+
+      {!canPublishRole(profile?.role) && (
+        <div className="rounded-xl border border-[var(--gg-gold)]/40 bg-[var(--gg-gold-soft)] p-4 text-sm text-[var(--gg-ink)]">
+          আপনার বর্তমান অ্যাকাউন্টের ধরন: <strong>{profile?.role || 'reader'}</strong>। গল্প প্রকাশ করতে Writer অ্যাকাউন্ট প্রয়োজন—সাহায্য বা প্রোফাইল থেকে অ্যাডমিনকে অনুরোধ পাঠান।
+        </div>
+      )}
+
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {(
+          [
+            { id: 'dashboard', label: 'ড্যাশবোর্ড', icon: BarChart3 },
+            { id: 'editor', label: editId ? 'লেখা সম্পাদনা' : 'নতুন লেখা', icon: PenTool },
+            { id: 'stories', label: `আমার লেখা (${myStories.length})`, icon: BookOpen },
+            { id: 'verification', label: 'ভেরিফিকেশন', icon: BadgeCheck },
+            { id: 'earnings', label: 'আয় ও উত্তোলন', icon: Wallet },
+          ] as const
+        ).map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                tab === t.id
+                  ? 'bg-[var(--gg-brand)] text-white'
+                  : 'bg-[var(--gg-brand-soft)] text-[var(--gg-ink-soft)]'
+              }`}
+            >
+              <Icon className="w-4 h-4" /> {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === 'dashboard' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+            <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5">
+              <p className="text-xs text-[var(--gg-muted)]">প্রকাশিত গল্প</p>
+              <p className="text-3xl font-bold text-[var(--gg-brand)] mt-1">{stats.published}</p>
+            </div>
+            <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5">
+              <p className="text-xs text-[var(--gg-muted)]">মোট পর্ব (Episodes)</p>
+              <p className="text-3xl font-bold text-[var(--gg-ink)] mt-1">{stats.episodes}</p>
+            </div>
+            <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5">
+              <p className="text-xs text-[var(--gg-muted)] flex items-center gap-1">
+                <Eye className="w-3.5 h-3.5" /> মোট পাঠ
+              </p>
+              <p className="text-3xl font-bold text-[var(--gg-ink)] mt-1">{stats.totalReads}</p>
+            </div>
+            <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5">
+              <p className="text-xs text-[var(--gg-muted)] flex items-center gap-1">
+                <Heart className="w-3.5 h-3.5" /> মোট লাইক
+              </p>
+              <p className="text-3xl font-bold text-[var(--gg-gold)] mt-1">{stats.totalLikes}</p>
+            </div>
+          </div>
+
+          <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 md:p-6">
+            <h2 className="font-literary text-xl font-bold mb-4">গল্পভিত্তিক পারফরম্যান্স</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left">
+                <thead className="border-b border-[var(--gg-line)] text-xs text-[var(--gg-muted)]">
+                  <tr>
+                    <th className="py-2.5 pr-4">শিরোনাম</th>
+                    <th className="py-2.5 pr-4">ধরন</th>
+                    <th className="py-2.5 pr-4">স্ট্যাটাস</th>
+                    <th className="py-2.5 pr-4 text-right">পাঠ</th>
+                    <th className="py-2.5 text-right">লাইক</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--gg-line)] tabular-nums">
+                  {myStories.map((s) => (
+                    <tr key={s.id}>
+                      <td className="py-3 pr-4 font-medium">{s.title}</td>
+                      <td className="py-3 pr-4 text-[var(--gg-muted)]">{s.category}</td>
+                      <td className="py-3 pr-4">{s.status}</td>
+                      <td className="py-3 pr-4 text-right">{s.reads || 0}</td>
+                      <td className="py-3 text-right">{s.likes || 0}</td>
+                    </tr>
+                  ))}
+                  {!loading && myStories.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-8 text-center text-[var(--gg-muted)]">
+                        এখনো কোনো লেখা তৈরি করেননি।
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {tab === 'editor' && (
+        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 md:p-7 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[var(--gg-line)]">
+            <h2 className="font-literary text-xl font-bold">{editId ? 'লেখা সম্পাদনা করুন' : 'নতুন লেখা লিখুন'}</h2>
+            <div className="flex items-center gap-3 text-xs text-[var(--gg-muted)] tabular-nums">
+              <span>{words} শব্দ · {minutes} মি. পাঠ</span>
+              <button
+                type="button"
+                onClick={() => setPreviewOpen((v) => !v)}
+                className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] font-semibold"
+              >
+                {previewOpen ? 'এডিটর দেখুন' : 'প্রিভিউ'}
+              </button>
+            </div>
+          </div>
+
+          {previewOpen ? (
+            <article className="max-w-2xl mx-auto py-4 space-y-4">
+              <p className="text-xs text-[var(--gg-gold)] font-semibold">{category} · {lang}</p>
+              <h1 className="font-literary text-3xl font-bold">{title || 'শিরোনামহীন লেখা'}</h1>
+              {summary && <p className="text-sm italic text-[var(--gg-muted)]">{summary}</p>}
+              <div className="font-literary text-lg leading-loose whitespace-pre-wrap pt-4 border-t border-[var(--gg-line)]">
+                {body || 'আপনার গল্প এখানে দেখা যাবে…'}
+              </div>
+            </article>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid md:grid-cols-2 gap-4">
+                <label className="block">
+                  <span className="text-xs font-semibold block mb-1.5">শিরোনাম *</span>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="গল্প বা পর্বের শিরোনাম"
+                    className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+                  />
+                </label>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <label className="block">
+                    <span className="text-xs font-semibold block mb-1.5">ধরন (Category)</span>
+                    <select
+                      value={category}
+                      onChange={(e) => {
+                        setCategory(e.target.value);
+                        if (!isPartEligible(e.target.value)) setIsEpisode(false);
+                      }}
+                      className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2.5 text-sm"
+                    >
+                      {STORY_CATEGORIES.slice(1).map((c) => (
+                        <option key={c} value={c}>{c}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block">
+                    <span className="text-xs font-semibold block mb-1.5">ভাষা</span>
+                    <select
+                      value={lang}
+                      onChange={(e) => setLang(e.target.value)}
+                      className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2.5 text-sm"
+                    >
+                      {STORY_LANGUAGES.map((l) => (
+                        <option key={l} value={l}>{l}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+              </div>
+
+              {category === 'অন্যান্য' && (
+                <label className="block">
+                  <span className="text-xs font-semibold block mb-1.5">বিষয় (অন্যান্য ক্যাটাগরির জন্য আবশ্যক) *</span>
+                  <input
+                    type="text"
+                    value={topic}
+                    onChange={(e) => setTopic(e.target.value)}
+                    placeholder="যেমন: ইতিহাস, সামাজিক ঘটনা, সায়েন্স ফিকশন"
+                    className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+                  />
+                </label>
+              )}
+
+              {eligible && (
+                <div className="p-4 rounded-xl bg-[var(--gg-brand-soft)] space-y-3">
+                  <label className="flex items-center gap-2.5 text-sm font-semibold cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isEpisode}
+                      onChange={(e) => setIsEpisode(e.target.checked)}
+                      className="w-4 h-4 accent-[var(--gg-brand)]"
+                    />
+                    এটি একটি ধারাবাহিক সিরিজ / পর্ব আকারে প্রকাশ করুন
+                  </label>
+                  {isEpisode && (
+                    <div className="grid sm:grid-cols-3 gap-3 pt-1">
+                      <input
+                        type="text"
+                        value={seriesTitle}
+                        onChange={(e) => setSeriesTitle(e.target.value)}
+                        placeholder="সিরিজের নাম"
+                        className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface)] px-3 py-2 text-sm"
+                      />
+                      <input
+                        type="number"
+                        min={1}
+                        step={1}
+                        value={episodeNumber}
+                        onChange={(e) => setEpisodeNumber(e.target.value)}
+                        placeholder="পর্ব নম্বর (যেমন 1)"
+                        className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface)] px-3 py-2 text-sm"
+                      />
+                      <input
+                        type="text"
+                        value={episodeTitle}
+                        onChange={(e) => setEpisodeTitle(e.target.value)}
+                        placeholder="পর্বের নাম"
+                        className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface)] px-3 py-2 text-sm"
+                      />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="grid md:grid-cols-2 gap-4">
+                <label className="block">
+                  <span className="text-xs font-semibold block mb-1.5">কীওয়ার্ড / ট্যাগ (কমা দিয়ে)</span>
+                  <input
+                    type="text"
+                    value={tags}
+                    onChange={(e) => setTags(e.target.value)}
+                    placeholder="রহস্য, গ্রামবাংলা, ভালোবাসা"
+                    className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+                  />
+                </label>
+
+                <div className="flex items-end gap-3">
+                  <label className="flex-1 block">
+                    <span className="text-xs font-semibold block mb-1.5">কভার ছবি (ঐচ্ছিক, সর্বোচ্চ 2MB)</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      disabled={uploadingCover}
+                      onChange={(e) => handleCoverUpload(e.target.files?.[0])}
+                      className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-xs"
+                    />
+                  </label>
+                  {coverUrl && (
+                    <span className="text-xs text-[var(--gg-brand)] font-semibold pb-2 inline-flex items-center gap-1">
+                      <ImagePlus className="w-4 h-4" /> যুক্ত
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <label className="block">
+                <span className="text-xs font-semibold block mb-1.5">সংক্ষিপ্ত পরিচিতি (Summary)</span>
+                <textarea
+                  rows={2}
+                  value={summary}
+                  onChange={(e) => setSummary(e.target.value)}
+                  placeholder="পাঠকের আগ্রহ জাগাতে ২ লাইনের সারাংশ লিখুন"
+                  className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+                />
+              </label>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-xs font-semibold">সম্পূর্ণ লেখা *</span>
+                  <div className="flex items-center gap-1">
+                    <button type="button" onClick={() => applyFormat('অধ্যায় ১: ')} className="p-1.5 rounded hover:bg-[var(--gg-brand-soft)]" title="Heading" aria-label="Insert chapter heading">
+                      <Heading2 className="w-4 h-4" />
+                    </button>
+                    <button type="button" onClick={() => applyFormat('**', '**')} className="p-1.5 rounded hover:bg-[var(--gg-brand-soft)]" title="Bold" aria-label="Insert bold text">
+                      <Bold className="w-4 h-4" />
+                    </button>
+                    <button type="button" onClick={() => applyFormat('_', '_')} className="p-1.5 rounded hover:bg-[var(--gg-brand-soft)]" title="Italic" aria-label="Insert italic text">
+                      <Italic className="w-4 h-4" />
+                    </button>
+                    <button type="button" onClick={() => applyFormat('“', '”')} className="p-1.5 rounded hover:bg-[var(--gg-brand-soft)]" title="Quote" aria-label="Insert quote">
+                      <Quote className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  rows={14}
+                  value={body}
+                  onChange={(e) => setBody(e.target.value)}
+                  placeholder="আপনার গল্প লেখা শুরু করুন… (ড্রাফট স্বয়ংক্রিয়ভাবে ব্রাউজারে সেভ হয়)"
+                  className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-4 py-3 text-base font-literary leading-relaxed"
+                />
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-4 items-end">
+                <label className="block">
+                  <span className="text-xs font-semibold block mb-1.5">প্রকাশের সময়সূচি (ঐচ্ছিক)</span>
+                  <input
+                    type="datetime-local"
+                    value={scheduledAt}
+                    onChange={(e) => setScheduledAt(e.target.value)}
+                    className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                  />
+                </label>
+                <p className="text-xs text-[var(--gg-muted)] pb-2">
+                  সিডিউলড পাবলিকেশনের জন্য Cloud Functions সক্রিয় থাকতে হবে।
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-3 border-t border-[var(--gg-line)]">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSaveStory('draft')}
+                  className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-sm font-semibold disabled:opacity-50"
+                >
+                  ড্রাফট রাখুন
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleSaveStory('pending')}
+                  className="px-6 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-50"
+                >
+                  {saving ? 'জমা হচ্ছে…' : 'রিভিউ-এর জন্য জমা দিন'}
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {tab === 'stories' && (
+        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 md:p-6 divide-y divide-[var(--gg-line)]">
+          {myStories.map((s) => (
+            <div key={s.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="font-literary font-bold text-lg">{s.title}</p>
+                <p className="text-xs text-[var(--gg-muted)] mt-0.5 tabular-nums">
+                  {s.category} · {s.status} · {s.reads || 0} পাঠ · {s.likes || 0} লাইক
+                  {s.seriesKey ? ` · ${s.seriesTitle} / পর্ব ${s.episodeNumber}` : ''}
+                </p>
+                {s.status === 'rejected' && s.adminNote && (
+                  <p className="text-xs text-[var(--gg-danger)] mt-1">অ্যাডমিন নোট: {s.adminNote}</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {s.status === 'published' && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('reader', { storyId: s.id })}
+                    className="px-3.5 py-1.5 rounded-lg border border-[var(--gg-line)] text-xs font-semibold"
+                  >
+                    দেখুন
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditId(s.id);
+                    setTitle(s.title);
+                    setCategory(s.category);
+                    setLang(s.lang);
+                    setTopic(s.topic || '');
+                    setSummary(s.summary || '');
+                    setBody(s.body);
+                    setIsEpisode(!!s.seriesKey);
+                    setSeriesTitle(s.seriesTitle || '');
+                    setEpisodeNumber(s.episodeNumber ? String(s.episodeNumber) : '1');
+                    setEpisodeTitle(s.episodeTitle || '');
+                    setTab('editor');
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold"
+                >
+                  সম্পাদনা
+                </button>
+              </div>
+            </div>
+          ))}
+          {myStories.length === 0 && (
+            <p className="text-sm text-[var(--gg-muted)] py-8 text-center">কোনো লেখা পাওয়া যায়নি।</p>
+          )}
+        </section>
+      )}
+
+      {tab === 'verification' && (
+        <section className="max-w-xl rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 space-y-4">
+          <h2 className="font-literary text-xl font-bold">লেখক ভেরিফিকেশন</h2>
+          {profile?.verified ? (
+            <p className="text-sm text-[var(--gg-brand)] font-semibold flex items-center gap-2">
+              <BadgeCheck className="w-5 h-5 text-[var(--gg-info)]" />
+              আপনার অ্যাকাউন্টটি Verified Writer হিসেবে স্বীকৃত।
+            </p>
+          ) : (
+            <>
+              <p className="text-sm text-[var(--gg-muted)]">
+                অ্যাডমিন রিভিউ-এর মাধ্যমে ভেরিফায়েড লেখক ব্যাজ পেতে আপনার পরিচিতি ও লেখালেখির তথ্য দিন।
+              </p>
+              <label className="block">
+                <span className="text-xs font-semibold block mb-1.5">কেন ভেরিফিকেশন চান? *</span>
+                <textarea
+                  rows={3}
+                  value={verStatement}
+                  onChange={(e) => setVerStatement(e.target.value)}
+                  className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+                />
+              </label>
+              <label className="block">
+                <span className="text-xs font-semibold block mb-1.5">পোর্টফোলিও বা সোশ্যাল লিংক (ঐচ্ছিক)</span>
+                <input
+                  type="url"
+                  value={verPortfolio}
+                  onChange={(e) => setVerPortfolio(e.target.value)}
+                  placeholder="https://"
+                  className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleSubmitVerification}
+                className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+              >
+                আবেদন জমা দিন
+              </button>
+            </>
+          )}
+        </section>
+      )}
+
+      {tab === 'earnings' && (
+        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 space-y-5">
+          <h2 className="font-literary text-xl font-bold">লেখক আয় ও উত্তোলন</h2>
+          <div className="p-4 rounded-xl border border-[var(--gg-gold)]/40 bg-[var(--gg-gold-soft)] text-sm">
+            <strong>স্বচ্ছতা বিজ্ঞপ্তি:</strong> প্রকৃত আয় শুধুমাত্র সার্ভার-ভেরিফায়েড মনিটাইজেশন ও পেমেন্ট গেটওয়ে (bKash/Nagad/Card) চালু হলেই হিসাব করা হবে। কোনো অনুমানভিত্তিক বা নকল ব্যালেন্স দেখানো হচ্ছে না।
+          </div>
+          <div className="grid sm:grid-cols-3 gap-4 max-w-2xl">
+            <label className="block">
+              <span className="text-xs font-semibold block mb-1.5">মাধ্যম</span>
+              <select
+                value={wdMethod}
+                onChange={(e) => setWdMethod(e.target.value as 'bkash' | 'nagad' | 'bank')}
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
+              >
+                <option value="bkash">bKash</option>
+                <option value="nagad">Nagad</option>
+                <option value="bank">Bank Transfer</option>
+              </select>
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold block mb-1.5">নম্বর / অ্যাকাউন্ট (PIN নয়)</span>
+              <input
+                type="text"
+                value={wdAccount}
+                onChange={(e) => setWdAccount(e.target.value)}
+                placeholder="01XXXXXXXXX"
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
+              />
+            </label>
+            <label className="block">
+              <span className="text-xs font-semibold block mb-1.5">পরিমাণ (BDT)</span>
+              <input
+                type="number"
+                min={100}
+                value={wdAmount}
+                onChange={(e) => setWdAmount(e.target.value)}
+                placeholder="500"
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
+              />
+            </label>
+          </div>
+          <button
+            type="button"
+            onClick={handleWithdrawal}
+            className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+          >
+            উইথড্র আবেদন পাঠান
+          </button>
+        </section>
+      )}
+    </div>
+  );
+};

@@ -1,0 +1,46 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['admin', 'super_admin']
+        && firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.banned != true;
+    }
+
+    function validImage() {
+      return request.resource != null
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp)');
+    }
+
+    // App branding assets (logo/banners) — Admin only write
+    match /app/{fileName} {
+      allow read: if true;
+      allow write: if isAdmin() && validImage();
+    }
+
+    // Writer story cover uploads — Owner only write
+    match /covers/{uid}/{fileName} {
+      allow read: if true;
+      allow write: if signedIn() && request.auth.uid == uid && validImage();
+      allow delete: if signedIn() && (request.auth.uid == uid || isAdmin());
+    }
+
+    // User profile avatars & covers — Owner only write
+    match /avatars/{uid}/{fileName} {
+      allow read: if true;
+      allow write: if signedIn() && request.auth.uid == uid && validImage();
+      allow delete: if signedIn() && (request.auth.uid == uid || isAdmin());
+    }
+
+    // Default deny
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,173 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildDirectThreadId,
+  buildRecommendations,
+  canPublishRole,
+  dedupeStoriesBySeries,
+  estimateReadingTime,
+  filterAndSortStories,
+  groupSeriesAndStandalone,
+  isPartEligible,
+  isSafeHttpUrl,
+  isStaffRole,
+  paginate,
+  seriesSlug,
+  validateStoryPayload,
+} from './storyUtils';
+import type { Story } from '../types';
+
+const sampleStories: Story[] = [
+  {
+    id: 's1',
+    title: 'বর্ষার রাত',
+    body: 'একটা গল্প যেখানে বৃষ্টি পড়ে সারারাত। '.repeat(20),
+    category: 'ছোটগল্প',
+    lang: 'বাংলা',
+    author: 'রাহুল',
+    authorId: 'u1',
+    status: 'published',
+    likes: 12,
+    reads: 250,
+    hiddenByAdmin: false,
+    averageRating: 4.8,
+    createdAt: { seconds: 1000 },
+  },
+  {
+    id: 's2',
+    title: 'নদীর ওপারে',
+    body: 'দ্বিতীয় পর্ব শুরু হচ্ছে এখানে।',
+    category: 'উপন্যাস',
+    lang: 'বাংলা',
+    seriesKey: 'u2__নদী',
+    seriesTitle: 'নদী',
+    episodeNumber: 2,
+    episodeTitle: 'দ্বিতীয় যাত্রা',
+    author: 'তানিয়া',
+    authorId: 'u2',
+    authorVerified: true,
+    status: 'published',
+    likes: 35,
+    reads: 500,
+    hiddenByAdmin: false,
+    averageRating: 4.5,
+    createdAt: { seconds: 2000 },
+  },
+  {
+    id: 's3',
+    title: 'নদীর শুরু',
+    body: 'প্রথম পর্ব।',
+    category: 'উপন্যাস',
+    lang: 'বাংলা',
+    seriesKey: 'u2__নদী',
+    seriesTitle: 'নদী',
+    episodeNumber: 1,
+    episodeTitle: 'প্রথম দেখা',
+    author: 'তানিয়া',
+    authorId: 'u2',
+    status: 'published',
+    likes: 20,
+    reads: 600,
+    hiddenByAdmin: false,
+    averageRating: 4.9,
+    createdAt: { seconds: 1500 },
+  },
+];
+
+test('isPartEligible excludes short stories and poems', () => {
+  assert.equal(isPartEligible('ছোটগল্প'), false);
+  assert.equal(isPartEligible('কবিতা'), false);
+  assert.equal(isPartEligible('উপন্যাস'), true);
+  assert.equal(isPartEligible('Thriller'), true);
+});
+
+test('estimateReadingTime computes words and positive reading minutes', () => {
+  assert.deepEqual(estimateReadingTime(''), { words: 0, minutes: 0 });
+  const r = estimateReadingTime('word '.repeat(360));
+  assert.equal(r.words, 360);
+  assert.equal(r.minutes, 2);
+});
+
+test('filterAndSortStories filters by category/search and sorts properly', () => {
+  const byCat = filterAndSortStories(sampleStories, { category: 'উপন্যাস', sort: 'popular' });
+  assert.equal(byCat.length, 2);
+  assert.equal(byCat[0].id, 's3');
+
+  const bySearch = filterAndSortStories(sampleStories, { search: 'বর্ষার' });
+  assert.equal(bySearch.length, 1);
+  assert.equal(bySearch[0].id, 's1');
+
+  const byRating = filterAndSortStories(sampleStories, { sort: 'rated' });
+  assert.equal(byRating[0].id, 's3');
+});
+
+test('groupSeriesAndStandalone sorts episodes ascending by episodeNumber', () => {
+  const grouped = groupSeriesAndStandalone(sampleStories);
+  assert.equal(grouped.standalone.length, 1);
+  assert.equal(grouped.series.length, 1);
+  assert.equal(grouped.series[0].episodes[0].episodeNumber, 1);
+  assert.equal(grouped.series[0].episodes[1].episodeNumber, 2);
+  assert.equal(grouped.series[0].authorVerified, true);
+});
+
+test('buildRecommendations excludes completed stories and boosts followed authors', () => {
+  const recs = buildRecommendations(
+    sampleStories,
+    { s3: { storyId: 's3', title: 'নদীর শুরু', author: 'তানিয়া', scrollPct: 100, completed: true, lastReadAt: 1 } },
+    new Set(['u2'])
+  );
+  assert.equal(recs.some((r) => r.id === 's3'), false);
+  assert.equal(recs[0].id, 's2');
+});
+
+test('RBAC helpers distinguish staff and publishing roles', () => {
+  assert.equal(isStaffRole('reader'), false);
+  assert.equal(isStaffRole('author'), false);
+  assert.equal(isStaffRole('moderator'), true);
+  assert.equal(isStaffRole('super_admin'), true);
+  assert.equal(canPublishRole('reader'), false);
+  assert.equal(canPublishRole('author'), true);
+  assert.equal(canPublishRole('writer'), true);
+});
+
+test('URL safety and thread ID symmetry', () => {
+  assert.equal(isSafeHttpUrl('https://golpoghor.app'), true);
+  assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
+  assert.equal(buildDirectThreadId('b', 'a'), buildDirectThreadId('a', 'b'));
+  assert.equal(seriesSlug('My Novel 1'), 'my-novel-1');
+});
+
+test('validateStoryPayload catches missing required fields', () => {
+  assert.ok(validateStoryPayload({ title: '', body: 'text', category: 'ছোটগল্প' }));
+  assert.ok(validateStoryPayload({ title: 'Title', body: 'text', category: 'অন্যান্য', topic: '' }));
+  assert.ok(
+    validateStoryPayload({
+      title: 'T',
+      body: 'B',
+      category: 'উপন্যাস',
+      isEpisode: true,
+      seriesTitle: 'Series',
+      episodeNumber: 0,
+      episodeTitle: 'Ep 1',
+    })
+  );
+  assert.equal(validateStoryPayload({ title: 'Valid', body: 'Body', category: 'ছোটগল্প' }), null);
+});
+
+test('paginate slices items safely across boundaries', () => {
+  const res = paginate([1, 2, 3, 4, 5], 2, 2);
+  assert.deepEqual(res.items, [3, 4]);
+  assert.equal(res.totalPages, 3);
+  assert.equal(res.safePage, 2);
+  assert.equal(paginate([1, 2], 9, 2).safePage, 1);
+});
+
+test('dedupeStoriesBySeries keeps one entry per series while preserving standalone stories', () => {
+  const firstSeen = dedupeStoriesBySeries(sampleStories, 'first_seen');
+  assert.equal(firstSeen.length, 2);
+  assert.deepEqual(firstSeen.map((s) => s.id), ['s1', 's2']);
+
+  const firstEp = dedupeStoriesBySeries(sampleStories, 'first_episode');
+  assert.equal(firstEp.length, 2);
+  assert.deepEqual(firstEp.map((s) => s.id), ['s1', 's3']);
+});

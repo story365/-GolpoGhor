@@ -1,0 +1,983 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ShieldCheck,
+  Users,
+  BookOpen,
+  CreditCard,
+  Megaphone,
+  Bell,
+  Flag,
+  MessageCircle,
+  History,
+  Settings,
+  LogOut,
+  BadgeCheck,
+  Star,
+  Download,
+} from 'lucide-react';
+import { useApp } from '../../contexts/AppContext';
+import {
+  deleteAdPlacementAdmin,
+  deleteStoryAdmin,
+  deleteSupportMessageAdmin,
+  fetchAllAdminData,
+  moderateStoryAdmin,
+  replySupportMessageAdmin,
+  saveAdPlacementAdmin,
+  saveAppSettings,
+  sendBroadcastNotification,
+  toggleUserBanAdmin,
+  updateReportStatusAdmin,
+  updateStoryFlagsAdmin,
+  updateUserRoleAdmin,
+  updateWithdrawalAdmin,
+  uploadImageAsset,
+  verifyWriterAdmin,
+} from '../../firebase/service';
+import type {
+  AdPlacement,
+  AuditLog,
+  ContentReport,
+  PaymentTransaction,
+  Story,
+  SupportMessage,
+  UserProfile,
+  UserRole,
+  VerificationRequest,
+  WithdrawalRequest,
+} from '../../types';
+import {
+  canManageSupport,
+  canModerateRole,
+  formatStoryDate,
+  isAdminRole,
+  isStaffRole,
+  sanitizeCsvCell,
+} from '../../utils/storyUtils';
+import { APP_VERSION, friendlyFirebaseError } from '../../firebase/config';
+
+type AdminTab =
+  | 'overview'
+  | 'pending'
+  | 'stories'
+  | 'users'
+  | 'payments'
+  | 'ads'
+  | 'notify'
+  | 'reports'
+  | 'support'
+  | 'audit'
+  | 'settings';
+
+export const AdminPanelView: React.FC = () => {
+  const { profile, settings, refreshSettings, logout, notify, askConfirm, askPrompt } = useApp();
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [loading, setLoading] = useState(true);
+
+  const [stories, setStories] = useState<Story[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [supportMsgs, setSupportMsgs] = useState<SupportMessage[]>([]);
+  const [reports, setReports] = useState<ContentReport[]>([]);
+  const [verRequests, setVerRequests] = useState<VerificationRequest[]>([]);
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRequest[]>([]);
+  const [transactions, setTransactions] = useState<PaymentTransaction[]>([]);
+  const [ads, setAds] = useState<AdPlacement[]>([]);
+  const [auditLogs, setAuditLogs] = useState<AuditLog[]>([]);
+
+  // Search filters
+  const [storySearch, setStorySearch] = useState('');
+  const [userSearch, setUserSearch] = useState('');
+
+  // Support reply drafts
+  const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+
+  // Ad creation state
+  const [adTitle, setAdTitle] = useState('');
+  const [adPlacement, setAdPlacement] = useState<AdPlacement['placement']>('home_banner');
+  const [adUrl, setAdUrl] = useState('');
+
+  // Broadcast & Notices state
+  const [noticeTitle, setNoticeTitle] = useState(settings.noticeTitle || '');
+  const [noticeBody, setNoticeBody] = useState(settings.noticeBody || '');
+  const [noticeActive, setNoticeActive] = useState(!!settings.noticeActive);
+  const [bannerText, setBannerText] = useState(settings.topBannerText || '');
+  const [bannerActive, setBannerActive] = useState(!!settings.topBannerActive);
+  const [latestVer, setLatestVer] = useState(settings.latestVersion || APP_VERSION);
+  const [updateNotes, setUpdateNotes] = useState(settings.updateNotes || '');
+  const [updateUrl, setUpdateUrl] = useState(settings.updateUrl || '');
+  const [shareBase, setShareBase] = useState(settings.shareBaseUrl || '');
+  const [maintMode, setMaintMode] = useState(!!settings.maintenanceMode);
+  const [bcTitle, setBcTitle] = useState('');
+  const [bcBody, setBcBody] = useState('');
+  const [bcAudience, setBcAudience] = useState<'all' | 'writers'>('all');
+
+  useEffect(() => {
+    setNoticeTitle(settings.noticeTitle || '');
+    setNoticeBody(settings.noticeBody || '');
+    setNoticeActive(!!settings.noticeActive);
+    setBannerText(settings.topBannerText || '');
+    setBannerActive(!!settings.topBannerActive);
+    setLatestVer(settings.latestVersion || APP_VERSION);
+    setUpdateNotes(settings.updateNotes || '');
+    setUpdateUrl(settings.updateUrl || '');
+    setShareBase(settings.shareBaseUrl || '');
+    setMaintMode(!!settings.maintenanceMode);
+  }, [settings]);
+
+  const loadAll = async () => {
+    setLoading(true);
+    try {
+      const data = await fetchAllAdminData();
+      setStories(data.stories);
+      setUsers(data.users);
+      setSupportMsgs(data.supportMessages);
+      setReports(data.reports);
+      setVerRequests(data.verificationRequests);
+      setWithdrawals(data.withdrawals);
+      setTransactions(data.transactions);
+      setAds(data.ads);
+      setAuditLogs(data.auditLogs);
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isStaffRole(profile?.role)) {
+      void loadAll();
+    }
+  }, [profile?.role]);
+
+  const kpis = useMemo(() => {
+    const published = stories.filter((s) => s.status === 'published').length;
+    const pending = stories.filter((s) => s.status === 'pending').length;
+    const writers = users.filter((u) => ['author', 'writer'].includes(u.role)).length;
+    const verifiedWriters = users.filter((u) => u.verified).length;
+    const totalReads = stories.reduce((a, b) => a + (b.reads || 0), 0);
+    const verifiedRevenue = transactions
+      .filter((t) => t.status === 'verified')
+      .reduce((a, b) => a + (b.amount || 0), 0);
+    return { published, pending, writers, verifiedWriters, totalReads, verifiedRevenue };
+  }, [stories, users, transactions]);
+
+  if (!profile || !isStaffRole(profile.role)) {
+    return (
+      <div className="max-w-lg mx-auto py-16 text-center rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-8">
+        <ShieldCheck className="w-10 h-10 mx-auto text-[var(--gg-danger)] mb-3" />
+        <h1 className="font-literary text-2xl font-bold mb-2">প্রবেশাধিকার সংরক্ষিত</h1>
+        <p className="text-sm text-[var(--gg-muted)]">
+          এই প্যানেলটি শুধুমাত্র অনুমোদিত অ্যাডমিন, মডারেটর ও সাপোর্ট টিমের জন্য।
+        </p>
+      </div>
+    );
+  }
+
+  const isFullAdmin = isAdminRole(profile.role);
+  const canMod = canModerateRole(profile.role);
+  const canSup = canManageSupport(profile.role);
+
+  const exportAuditCsv = () => {
+    const header = ['Time', 'Actor', 'Role', 'Action', 'TargetType', 'TargetId', 'Details'].join(',');
+    const rows = auditLogs.map((l) =>
+      [formatStoryDate(l.createdAt, 'en'), l.actorName, l.actorRole, l.action, l.targetType, l.targetId, l.details]
+        .map(sanitizeCsvCell)
+        .join(',')
+    );
+    const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `golpoghor-audit-${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const filteredStories = stories.filter((s) => {
+    if (tab === 'pending' && s.status !== 'pending') return false;
+    const q = storySearch.trim().toLowerCase();
+    if (!q) return true;
+    return [s.title, s.author, s.authorId, s.category].some((v) =>
+      String(v || '').toLowerCase().includes(q)
+    );
+  });
+
+  const filteredUsers = users.filter((u) => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return true;
+    return [u.uid, u.name, u.email, u.role].some((v) =>
+      String(v || '').toLowerCase().includes(q)
+    );
+  });
+
+  const tabs: { id: AdminTab; label: string; show: boolean; icon: React.ComponentType<{ className?: string }> }[] = [
+    { id: 'overview', label: 'ড্যাশবোর্ড', show: true, icon: ShieldCheck },
+    { id: 'pending', label: `কিউ (${kpis.pending})`, show: canMod, icon: BookOpen },
+    { id: 'stories', label: 'সব লেখা', show: canMod, icon: BookOpen },
+    { id: 'users', label: 'ব্যবহারকারী', show: isFullAdmin, icon: Users },
+    { id: 'payments', label: 'পেমেন্ট', show: isFullAdmin, icon: CreditCard },
+    { id: 'ads', label: 'বিজ্ঞাপন', show: isFullAdmin, icon: Megaphone },
+    { id: 'notify', label: 'নোটিশ ও আপডেট', show: isFullAdmin, icon: Bell },
+    { id: 'reports', label: `রিপোর্ট (${reports.filter((r) => r.status === 'pending').length})`, show: canMod, icon: Flag },
+    { id: 'support', label: `সাপোর্ট (${supportMsgs.filter((m) => m.status === 'unread').length})`, show: canSup, icon: MessageCircle },
+    { id: 'audit', label: 'অডিট লগ', show: isFullAdmin, icon: History },
+    { id: 'settings', label: 'সেটিংস', show: isFullAdmin, icon: Settings },
+  ];
+
+  return (
+    <div className="space-y-6 pb-12">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">
+            Admin Panel 2.0 · Role: {profile.role}
+          </p>
+          <h1 className="font-literary text-3xl font-bold">প্ল্যাটফর্ম কন্ট্রোল সেন্টার</h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => logout()}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-sm font-semibold"
+        >
+          <LogOut className="w-4 h-4" /> লগআউট
+        </button>
+      </div>
+
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+        {tabs.filter((t) => t.show).map((t) => {
+          const Icon = t.icon;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium whitespace-nowrap shrink-0 transition-colors ${
+                tab === t.id
+                  ? 'bg-[var(--gg-brand)] text-white'
+                  : 'bg-[var(--gg-brand-soft)] text-[var(--gg-ink-soft)]'
+              }`}
+            >
+              <Icon className="w-4 h-4" /> {t.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {loading && (
+        <div className="p-8 rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] text-center text-sm text-[var(--gg-muted)]">
+          ডেটা লোড হচ্ছে…
+        </div>
+      )}
+
+      {!loading && tab === 'overview' && (
+        <div className="space-y-6">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
+            <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5">
+              <p className="text-xs text-[var(--gg-muted)]">মোট ব্যবহারকারী</p>
+              <p className="text-3xl font-bold text-[var(--gg-brand)] mt-1">{users.length}</p>
+              <p className="text-xs text-[var(--gg-muted)] mt-1">{kpis.writers} লেখক · {kpis.verifiedWriters} ভেরিফায়েড</p>
+            </div>
+            <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5">
+              <p className="text-xs text-[var(--gg-muted)]">মোট লেখা</p>
+              <p className="text-3xl font-bold mt-1">{stories.length}</p>
+              <p className="text-xs text-[var(--gg-muted)] mt-1">{kpis.published} প্রকাশিত · {kpis.pending} অপেক্ষমাণ</p>
+            </div>
+            <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5">
+              <p className="text-xs text-[var(--gg-muted)]">মোট পাঠ</p>
+              <p className="text-3xl font-bold mt-1">{kpis.totalReads}</p>
+            </div>
+            <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5">
+              <p className="text-xs text-[var(--gg-muted)]">ভেরিফায়েড রেভিনিউ</p>
+              <p className="text-3xl font-bold text-[var(--gg-gold)] mt-1">৳{kpis.verifiedRevenue}</p>
+              <p className="text-xs text-[var(--gg-muted)] mt-1">{transactions.length} মোট ট্রানজেকশন</p>
+            </div>
+          </div>
+
+          {verRequests.length > 0 && isFullAdmin && (
+            <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
+              <h2 className="font-literary text-xl font-bold">ভেরিফিকেশন আবেদন ({verRequests.filter((v) => v.status === 'pending').length})</h2>
+              <div className="divide-y divide-[var(--gg-line)]">
+                {verRequests.map((v) => (
+                  <div key={v.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-sm">{v.name} ({v.email})</p>
+                      <p className="text-xs text-[var(--gg-ink-soft)] mt-0.5">{v.statement}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await verifyWriterAdmin(v.uid, true, profile);
+                        notify(`${v.name} ভেরিফায়েড হয়েছেন।`, 'success');
+                        void loadAll();
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold shrink-0"
+                    >
+                      অনুমোদন করুন
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+
+      {!loading && (tab === 'pending' || tab === 'stories') && (
+        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="font-literary text-xl font-bold">
+              {tab === 'pending' ? 'অনুমোদনের অপেক্ষায় থাকা লেখা' : 'সকল লেখা ও পর্ব নিয়ন্ত্রণ'}
+            </h2>
+            <input
+              type="search"
+              value={storySearch}
+              onChange={(e) => setStorySearch(e.target.value)}
+              placeholder="শিরোনাম, লেখক বা UID খুঁজুন…"
+              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm sm:w-72"
+            />
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="border-b border-[var(--gg-line)] text-xs text-[var(--gg-muted)]">
+                <tr>
+                  <th className="py-2.5 pr-4">শিরোনাম</th>
+                  <th className="py-2.5 pr-4">লেখক</th>
+                  <th className="py-2.5 pr-4">স্ট্যাটাস</th>
+                  <th className="py-2.5 pr-4">পাঠ/লাইক</th>
+                  <th className="py-2.5">অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--gg-line)] tabular-nums">
+                {filteredStories.map((s) => (
+                  <tr key={s.id}>
+                    <td className="py-3 pr-4">
+                      <p className="font-semibold">{s.title}</p>
+                      <p className="text-xs text-[var(--gg-muted)]">{s.category} · {s.lang}</p>
+                    </td>
+                    <td className="py-3 pr-4">
+                      <p>{s.author}</p>
+                      <p className="text-[11px] font-mono-num text-[var(--gg-muted)]">{s.authorId.slice(0, 12)}…</p>
+                    </td>
+                    <td className="py-3 pr-4">
+                      {s.status}
+                      {s.hiddenByAdmin && ' (Hidden)'}
+                      {s.featured && ' · Featured'}
+                    </td>
+                    <td className="py-3 pr-4">{s.reads || 0} / {s.likes || 0}</td>
+                    <td className="py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {s.status === 'pending' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await moderateStoryAdmin(s.id, 'published', '', profile);
+                                notify('গল্পটি প্রকাশিত হয়েছে।', 'success');
+                                void loadAll();
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const note = await askPrompt({
+                                  title: 'রিজেক্ট করার কারণ',
+                                  message: `"${s.title}" কেন রিজেক্ট করছেন তা লিখুন।`,
+                                  confirmText: 'Reject',
+                                  destructive: true,
+                                  inputLabel: 'লেখকের জন্য নোট',
+                                });
+                                if (note === null) return;
+                                await moderateStoryAdmin(s.id, 'rejected', note, profile);
+                                notify('গল্পটি রিজেক্ট করা হয়েছে।', 'info');
+                                void loadAll();
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold"
+                            >
+                              Reject
+                            </button>
+                          </>
+                        )}
+                        {s.status === 'published' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await updateStoryFlagsAdmin(s.id, { featured: !s.featured }, profile);
+                                void loadAll();
+                              }}
+                              className="p-1.5 rounded-lg bg-[var(--gg-gold-soft)] text-[var(--gg-gold)]"
+                              title="Toggle Featured"
+                              aria-label="Toggle Featured"
+                            >
+                              <Star className="w-3.5 h-3.5" fill={s.featured ? 'currentColor' : 'none'} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await updateStoryFlagsAdmin(s.id, { hiddenByAdmin: !s.hiddenByAdmin }, profile);
+                                void loadAll();
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-surface-alt)] text-xs font-semibold"
+                            >
+                              {s.hiddenByAdmin ? 'Unhide' : 'Hide'}
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const ok = await askConfirm({
+                              title: 'স্থায়ীভাবে মুছে ফেলবেন?',
+                              message: `"${s.title}" মুছে ফেললে আর ফিরিয়ে আনা যাবে না।`,
+                              confirmText: 'Delete',
+                              destructive: true,
+                            });
+                            if (!ok) return;
+                            await deleteStoryAdmin(s.id, profile);
+                            void loadAll();
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {filteredStories.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="py-8 text-center text-[var(--gg-muted)]">কোনো রেকর্ড নেই।</td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {!loading && tab === 'users' && isFullAdmin && (
+        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <h2 className="font-literary text-xl font-bold">ব্যবহারকারী ও রোল ব্যবস্থাপনা</h2>
+            <input
+              type="search"
+              value={userSearch}
+              onChange={(e) => setUserSearch(e.target.value)}
+              placeholder="UID, নাম বা ইমেইল খুঁজুন…"
+              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm sm:w-72"
+            />
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="border-b border-[var(--gg-line)] text-xs text-[var(--gg-muted)]">
+                <tr>
+                  <th className="py-2.5 pr-4">নাম ও ID</th>
+                  <th className="py-2.5 pr-4">ইমেইল</th>
+                  <th className="py-2.5 pr-4">Role</th>
+                  <th className="py-2.5 pr-4">অবস্থা</th>
+                  <th className="py-2.5">অ্যাকশন</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--gg-line)]">
+                {filteredUsers.map((u) => (
+                  <tr key={u.uid}>
+                    <td className="py-3 pr-4">
+                      <p className="font-semibold flex items-center gap-1">
+                        {u.name}
+                        {u.verified && <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" />}
+                      </p>
+                      <p className="text-[11px] font-mono-num text-[var(--gg-muted)]">{u.uid}</p>
+                    </td>
+                    <td className="py-3 pr-4 text-xs">{u.email}</td>
+                    <td className="py-3 pr-4">
+                      <select
+                        value={u.role}
+                        aria-label={`Change role for ${u.name}`}
+                        onChange={async (e) => {
+                          await updateUserRoleAdmin(u.uid, e.target.value as UserRole, profile);
+                          notify(`${u.name}-এর রোল আপডেট হয়েছে।`, 'success');
+                          void loadAll();
+                        }}
+                        className="rounded-lg border border-[var(--gg-line)] bg-[var(--gg-paper)] px-2 py-1 text-xs"
+                      >
+                        {(['reader', 'author', 'writer', 'support', 'moderator', 'admin', 'super_admin'] as const).map((r) => (
+                          <option key={r} value={r}>{r}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-3 pr-4 text-xs">
+                      {u.banned ? <span className="text-[var(--gg-danger)] font-bold">Banned</span> : 'Active'}
+                    </td>
+                    <td className="py-3">
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await verifyWriterAdmin(u.uid, !u.verified, profile);
+                            void loadAll();
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold"
+                        >
+                          {u.verified ? 'Unverify' : 'Verify'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await toggleUserBanAdmin(u.uid, !u.banned, profile);
+                            void loadAll();
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
+                            u.banned ? 'bg-[var(--gg-surface-alt)]' : 'bg-[var(--gg-danger-soft)] text-[var(--gg-danger)]'
+                          }`}
+                        >
+                          {u.banned ? 'Unban' : 'Ban'}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {!loading && tab === 'payments' && isFullAdmin && (
+        <div className="space-y-6">
+          <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
+            <h2 className="font-literary text-xl font-bold">ট্রানজেকশন ({transactions.length})</h2>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left tabular-nums">
+                <thead className="border-b border-[var(--gg-line)] text-xs text-[var(--gg-muted)]">
+                  <tr>
+                    <th className="py-2 pr-4">ব্যবহারকারী</th>
+                    <th className="py-2 pr-4">ধরন / মাধ্যম</th>
+                    <th className="py-2 pr-4">পরিমাণ</th>
+                    <th className="py-2">স্ট্যাটাস</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--gg-line)]">
+                  {transactions.map((tx) => (
+                    <tr key={tx.id}>
+                      <td className="py-2.5 pr-4">{tx.userName || tx.userId}</td>
+                      <td className="py-2.5 pr-4 text-xs">{tx.type} · {tx.provider}</td>
+                      <td className="py-2.5 pr-4">৳{tx.amount}</td>
+                      <td className="py-2.5 text-xs">{tx.status}</td>
+                    </tr>
+                  ))}
+                  {transactions.length === 0 && (
+                    <tr><td colSpan={4} className="py-6 text-center text-[var(--gg-muted)]">কোনো ট্রানজেকশন নেই।</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
+            <h2 className="font-literary text-xl font-bold">উইথড্র আবেদন ({withdrawals.length})</h2>
+            <div className="divide-y divide-[var(--gg-line)]">
+              {withdrawals.map((w) => (
+                <div key={w.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-sm">{w.writerName} — ৳{w.amount}</p>
+                    <p className="text-xs text-[var(--gg-muted)]">{w.method} · {w.accountMasked} · {w.status}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await updateWithdrawalAdmin(w.id, 'approved', 'Approved by admin', profile);
+                        void loadAll();
+                      }}
+                      className="px-3 py-1 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await updateWithdrawalAdmin(w.id, 'rejected', 'Rejected by admin', profile);
+                        void loadAll();
+                      }}
+                      className="px-3 py-1 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold"
+                    >
+                      Reject
+                    </button>
+                  </div>
+                </div>
+              ))}
+              {withdrawals.length === 0 && (
+                <p className="py-6 text-center text-sm text-[var(--gg-muted)]">কোনো উইথড্র আবেদন নেই।</p>
+              )}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {!loading && tab === 'ads' && isFullAdmin && (
+        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-5">
+          <h2 className="font-literary text-xl font-bold">বিজ্ঞাপন ব্যবস্থাপনা</h2>
+          <div className="grid sm:grid-cols-3 gap-3">
+            <input
+              type="text"
+              value={adTitle}
+              onChange={(e) => setAdTitle(e.target.value)}
+              placeholder="বিজ্ঞাপনের শিরোনাম"
+              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+            />
+            <select
+              value={adPlacement}
+              onChange={(e) => setAdPlacement(e.target.value as AdPlacement['placement'])}
+              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
+            >
+              <option value="home_banner">Homepage Banner</option>
+              <option value="story_inline">Story Inline</option>
+              <option value="sidebar">Sidebar</option>
+            </select>
+            <input
+              type="url"
+              value={adUrl}
+              onChange={(e) => setAdUrl(e.target.value)}
+              placeholder="https://target-link.com"
+              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={async () => {
+              if (!adTitle.trim() || !adUrl.trim()) return notify('শিরোনাম ও লিংক দিন।', 'warning');
+              await saveAdPlacementAdmin({ title: adTitle.trim(), placement: adPlacement, targetUrl: adUrl.trim(), active: true });
+              setAdTitle('');
+              setAdUrl('');
+              notify('বিজ্ঞাপন যুক্ত হয়েছে।', 'success');
+              void loadAll();
+            }}
+            className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+          >
+            নতুন বিজ্ঞাপন যোগ করুন
+          </button>
+
+          <div className="divide-y divide-[var(--gg-line)] pt-2">
+            {ads.map((a) => (
+              <div key={a.id} className="py-3 flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-semibold text-sm">{a.title}</p>
+                  <p className="text-xs text-[var(--gg-muted)]">{a.placement} · {a.active ? 'Active' : 'Paused'}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteAdPlacementAdmin(a.id);
+                    void loadAll();
+                  }}
+                  className="px-3 py-1 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold"
+                >
+                  Delete
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!loading && tab === 'notify' && isFullAdmin && (
+        <div className="space-y-6 max-w-3xl">
+          <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
+            <h2 className="font-literary text-xl font-bold">ব্যবহারকারীদের ইন-অ্যাপ নোটিফিকেশন পাঠান</h2>
+            <select
+              value={bcAudience}
+              onChange={(e) => setBcAudience(e.target.value as 'all' | 'writers')}
+              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
+            >
+              <option value="all">সকল ব্যবহারকারী ({users.length})</option>
+              <option value="writers">শুধুমাত্র লেখক ({kpis.writers})</option>
+            </select>
+            <input
+              type="text"
+              value={bcTitle}
+              onChange={(e) => setBcTitle(e.target.value)}
+              placeholder="নোটিফিকেশনের শিরোনাম"
+              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+            />
+            <textarea
+              rows={2}
+              value={bcBody}
+              onChange={(e) => setBcBody(e.target.value)}
+              placeholder="বিস্তারিত বার্তা…"
+              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                if (!bcTitle.trim() || !bcBody.trim()) return notify('শিরোনাম ও বার্তা লিখুন।', 'warning');
+                const recipients = users
+                  .filter((u) => bcAudience === 'all' || ['author', 'writer'].includes(u.role))
+                  .map((u) => u.uid);
+                await sendBroadcastNotification(recipients, {
+                  type: 'announcement',
+                  title: bcTitle.trim(),
+                  body: bcBody.trim(),
+                });
+                setBcTitle('');
+                setBcBody('');
+                notify(`${recipients.length} জন ব্যবহারকারীর কাছে নোটিফিকেশন পাঠানো হয়েছে।`, 'success');
+              }}
+              className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+            >
+              পাঠান
+            </button>
+          </section>
+
+          <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
+            <h2 className="font-literary text-xl font-bold">হোমপেজ ব্যানার ও অ্যাপ ভার্সন</h2>
+            <input
+              type="text"
+              value={bannerText}
+              onChange={(e) => setBannerText(e.target.value)}
+              placeholder="হোমপেজ ঘোষণা বার্তা"
+              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+            />
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={bannerActive} onChange={(e) => setBannerActive(e.target.checked)} />
+              হোমপেজ ব্যানার চালু রাখুন
+            </label>
+            <div className="grid sm:grid-cols-2 gap-3 pt-2">
+              <input
+                type="text"
+                value={latestVer}
+                onChange={(e) => setLatestVer(e.target.value)}
+                placeholder="Latest version (e.g. 2.0.0)"
+                className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+              />
+              <input
+                type="url"
+                value={updateUrl}
+                onChange={(e) => setUpdateUrl(e.target.value)}
+                placeholder="Update download URL (optional)"
+                className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+              />
+            </div>
+            <textarea
+              rows={2}
+              value={updateNotes}
+              onChange={(e) => setUpdateNotes(e.target.value)}
+              placeholder="আপডেট নোট…"
+              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                await saveAppSettings(
+                  {
+                    topBannerText: bannerText.trim(),
+                    topBannerActive: bannerActive,
+                    latestVersion: latestVer.trim(),
+                    updateNotes: updateNotes.trim(),
+                    updateUrl: updateUrl.trim(),
+                    noticeTitle: noticeTitle.trim(),
+                    noticeBody: noticeBody.trim(),
+                    noticeActive,
+                    noticeId: `notice_${Date.now()}`,
+                  },
+                  profile.uid
+                );
+                await refreshSettings();
+                notify('নোটিশ ও ভার্সন সেটিংস সংরক্ষিত হয়েছে।', 'success');
+              }}
+              className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+            >
+              সংরক্ষণ করুন
+            </button>
+          </section>
+        </div>
+      )}
+
+      {!loading && tab === 'reports' && canMod && (
+        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 divide-y divide-[var(--gg-line)]">
+          {reports.map((r) => (
+            <div key={r.id} className="py-3.5 flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="font-semibold text-sm">
+                  {r.targetType} · {r.reason} <span className="text-[var(--gg-muted)]">({r.status})</span>
+                </p>
+                <p className="text-xs text-[var(--gg-ink-soft)] mt-0.5">{r.details}</p>
+                <p className="text-xs text-[var(--gg-muted)]">রিপোর্টার: {r.reporterName}</p>
+              </div>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updateReportStatusAdmin(r.id, 'resolved', profile);
+                    void loadAll();
+                  }}
+                  className="px-3 py-1 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold"
+                >
+                  Resolve
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await updateReportStatusAdmin(r.id, 'dismissed', profile);
+                    void loadAll();
+                  }}
+                  className="px-3 py-1 rounded-lg bg-[var(--gg-surface-alt)] text-xs font-semibold"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          ))}
+          {reports.length === 0 && (
+            <p className="py-8 text-center text-sm text-[var(--gg-muted)]">কোনো রিপোর্ট নেই।</p>
+          )}
+        </section>
+      )}
+
+      {!loading && tab === 'support' && canSup && (
+        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-4">
+          {supportMsgs.map((m) => (
+            <div key={m.id} className="p-4 rounded-xl border border-[var(--gg-line)] space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="font-bold text-sm">{m.userName}</span>
+                <span className="text-[var(--gg-muted)]">{m.userEmail}</span>
+              </div>
+              <p className="text-sm">{m.message}</p>
+              <input
+                type="text"
+                value={replyDrafts[m.id] ?? m.reply ?? ''}
+                onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [m.id]: e.target.value }))}
+                placeholder="উত্তর লিখুন…"
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const txt = (replyDrafts[m.id] ?? m.reply ?? '').trim();
+                    if (!txt) return notify('রিপ্লাই লিখুন।', 'warning');
+                    await replySupportMessageAdmin(m.id, txt);
+                    notify('রিপ্লাই পাঠানো হয়েছে।', 'success');
+                    void loadAll();
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold"
+                >
+                  রিপ্লাই পাঠান
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await deleteSupportMessageAdmin(m.id);
+                    void loadAll();
+                  }}
+                  className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold"
+                >
+                  মুছুন
+                </button>
+              </div>
+            </div>
+          ))}
+          {supportMsgs.length === 0 && (
+            <p className="py-8 text-center text-sm text-[var(--gg-muted)]">কোনো সাপোর্ট মেসেজ নেই।</p>
+          )}
+        </section>
+      )}
+
+      {!loading && tab === 'audit' && isFullAdmin && (
+        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <h2 className="font-literary text-xl font-bold">অ্যাডমিন অ্যাক্টিভিটি লগ</h2>
+            <button
+              type="button"
+              onClick={exportAuditCsv}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-[var(--gg-line)] text-xs font-semibold"
+            >
+              <Download className="w-3.5 h-3.5" /> CSV এক্সপোর্ট
+            </button>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead className="border-b border-[var(--gg-line)] text-[var(--gg-muted)]">
+                <tr>
+                  <th className="py-2 pr-4">Actor</th>
+                  <th className="py-2 pr-4">Action</th>
+                  <th className="py-2 pr-4">Target</th>
+                  <th className="py-2">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--gg-line)]">
+                {auditLogs.map((l) => (
+                  <tr key={l.id}>
+                    <td className="py-2 pr-4 font-medium">{l.actorName} ({l.actorRole})</td>
+                    <td className="py-2 pr-4 font-mono-num">{l.action}</td>
+                    <td className="py-2 pr-4">{l.targetType}:{l.targetId.slice(0, 8)}</td>
+                    <td className="py-2">{l.details}</td>
+                  </tr>
+                ))}
+                {auditLogs.length === 0 && (
+                  <tr><td colSpan={4} className="py-6 text-center text-[var(--gg-muted)]">কোনো লগ নেই।</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {!loading && tab === 'settings' && isFullAdmin && (
+        <section className="max-w-2xl rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 space-y-5">
+          <div>
+            <h2 className="font-literary text-xl font-bold mb-1">অ্যাপ লোগো আপলোড</h2>
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                try {
+                  const url = await uploadImageAsset('app', file);
+                  await saveAppSettings({ logoUrl: url }, profile.uid);
+                  await refreshSettings();
+                  notify('লোগো আপডেট হয়েছে।', 'success');
+                } catch (err) {
+                  notify(friendlyFirebaseError(err), 'error');
+                }
+              }}
+              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm mt-2"
+            />
+          </div>
+
+          <label className="block">
+            <span className="text-sm font-semibold block mb-1">গল্প শেয়ার বেস URL</span>
+            <input
+              type="url"
+              value={shareBase}
+              onChange={(e) => setShareBase(e.target.value)}
+              placeholder="https://your-domain.web.app"
+              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+            />
+          </label>
+
+          <label className="flex items-center gap-2.5 text-sm font-semibold cursor-pointer">
+            <input type="checkbox" checked={maintMode} onChange={(e) => setMaintMode(e.target.checked)} className="w-4 h-4 accent-[var(--gg-brand)]" />
+            মেইনটেন্যান্স মোড সক্রিয় রাখুন
+          </label>
+
+          <button
+            type="button"
+            onClick={async () => {
+              await saveAppSettings({ shareBaseUrl: shareBase.trim(), maintenanceMode: maintMode }, profile.uid);
+              await refreshSettings();
+              notify('অ্যাপ সেটিংস সংরক্ষিত হয়েছে।', 'success');
+            }}
+            className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+          >
+            সেটিংস সেভ করুন
+          </button>
+        </section>
+      )}
+    </div>
+  );
+};

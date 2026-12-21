@@ -1,0 +1,68 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Private user account and RBAC role document (preserved from v1).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "maxLength": 150 },
+        "role": { "type": "string", "enum": ["reader", "author", "writer", "support", "moderator", "admin", "super_admin"] },
+        "verified": { "type": "boolean" },
+        "banned": { "type": "boolean" },
+        "membershipTier": { "type": "string", "enum": ["free", "premium"] },
+        "membershipExpiry": { "type": "string" }
+      },
+      "required": ["uid", "name", "email", "role", "verified", "banned"]
+    },
+    "Story": {
+      "title": "Story",
+      "description": "Published or draft story/episode document (preserved from v1).",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 100000 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "maxLength": 60 },
+        "lang": { "type": "string", "maxLength": 40 },
+        "author": { "type": "string", "maxLength": 80 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["draft", "pending", "approved", "rejected", "published", "scheduled"] },
+        "likes": { "type": "number" },
+        "reads": { "type": "number" },
+        "hiddenByAdmin": { "type": "boolean" }
+      },
+      "required": ["title", "body", "author", "authorId", "status", "hiddenByAdmin"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Payment intent verified strictly via server-side Cloud Functions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "type": { "type": "string", "enum": ["subscription", "story_purchase", "donation", "promotion"] },
+        "provider": { "type": "string", "enum": ["bkash", "nagad", "card", "bank"] },
+        "amount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending_gateway", "verified", "failed", "refunded"] }
+      },
+      "required": ["userId", "type", "provider", "amount", "status"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": { "schema": { "$ref": "#/entities/User" }, "description": "Private user account records" },
+    "/publicProfiles/{uid}": { "schema": "PublicProfile", "description": "Public writer profiles" },
+    "/stories/{storyId}": { "schema": { "$ref": "#/entities/Story" }, "description": "Stories and series episodes" },
+    "/communityPosts/{postId}": { "schema": "CommunityPost", "description": "Community feed discussions" },
+    "/readingClubs/{clubId}": { "schema": "ReadingClub", "description": "Reader clubs and challenges" },
+    "/directThreads/{threadId}": { "schema": "DirectThread", "description": "Private user messaging threads" },
+    "/reports/{reportId}": { "schema": "ContentReport", "description": "Moderation reports" },
+    "/notifications/{notifId}": { "schema": "AppNotification", "description": "In-app notifications" },
+    "/transactions/{txId}": { "schema": { "$ref": "#/entities/Transaction" }, "description": "Payment ledger" },
+    "/withdrawals/{withdrawalId}": { "schema": "WithdrawalRequest", "description": "Writer payout requests" },
+    "/ads/{adId}": { "schema": "AdPlacement", "description": "Ad placements" },
+    "/auditLogs/{logId}": { "schema": "AuditLog", "description": "Immutable admin audit trail" },
+    "/supportMessages/{messageId}": { "schema": "SupportMessage", "description": "User support tickets" },
+    "/settings/{settingId}": { "schema": "AppSettings", "description": "Public app configuration" }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "GolpoGhor — গল্পঘর",
+  "description": "GolpoGhor Version 2.0 — Complete commercial story publishing, reading, writer studio, and literary community platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

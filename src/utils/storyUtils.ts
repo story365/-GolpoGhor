@@ -1,0 +1,331 @@
+import type { ReadingProgress, Story, UserRole } from '../types';
+
+export const STORY_CATEGORIES = [
+  'সব',
+  'ছোটগল্প',
+  'উপন্যাস',
+  'কবিতা',
+  'প্রেম',
+  'Mystery',
+  'Thriller',
+  'সায়েন্স ফিকশন',
+  'ইতিহাস',
+  'অন্যান্য',
+] as const;
+
+export const STORY_LANGUAGES = ['বাংলা', 'English', 'हिन्दी', 'العربية', 'Other'] as const;
+
+export type SortMode = 'latest' | 'popular' | 'liked' | 'rated';
+
+export function isPartEligible(category: string): boolean {
+  return !['ছোটগল্প', 'কবিতা'].includes(category);
+}
+
+export function seriesSlug(value: string): string {
+  return String(value || '')
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/\s+/g, '-')
+    .replace(/[^\p{L}\p{N}\-_]/gu, '');
+}
+
+export function estimateReadingTime(text: string): { words: number; minutes: number } {
+  const cleaned = String(text || '').trim();
+  if (!cleaned) return { words: 0, minutes: 0 };
+  const words = cleaned.split(/\s+/).filter(Boolean).length;
+  // Bengali/English mixed average comfortable reading speed ~180 wpm
+  const minutes = Math.max(1, Math.ceil(words / 180));
+  return { words, minutes };
+}
+
+export function getTimestampSeconds(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'number') return value > 1e12 ? Math.floor(value / 1000) : value;
+  if (typeof value === 'object' && value !== null) {
+    const obj = value as { seconds?: number; toMillis?: () => number };
+    if (typeof obj.seconds === 'number') return obj.seconds;
+    if (typeof obj.toMillis === 'function') return Math.floor(obj.toMillis() / 1000);
+  }
+  return 0;
+}
+
+export function formatStoryDate(value: unknown, locale: 'bn' | 'en' = 'bn'): string {
+  const secs = getTimestampSeconds(value);
+  if (!secs) return '';
+  try {
+    return new Date(secs * 1000).toLocaleDateString(locale === 'bn' ? 'bn-BD' : 'en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+    });
+  } catch {
+    return '';
+  }
+}
+
+export function isSafeHttpUrl(url: string | undefined | null): boolean {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function filterAndSortStories(
+  stories: Story[],
+  opts: {
+    search?: string;
+    category?: string;
+    lang?: string;
+    sort?: SortMode;
+    onlyPremium?: boolean;
+    onlyFree?: boolean;
+  }
+): Story[] {
+  const q = (opts.search || '').trim().toLowerCase();
+  const cat = opts.category || 'সব';
+  const lang = opts.lang || 'সব';
+  const sort = opts.sort || 'latest';
+
+  const filtered = stories.filter((s) => {
+    if (cat !== 'সব' && s.category !== cat) return false;
+    if (lang !== 'সব' && s.lang !== lang) return false;
+    if (opts.onlyPremium && !s.isPremium) return false;
+    if (opts.onlyFree && s.isPremium) return false;
+    if (!q) return true;
+    const haystack = [
+      s.title,
+      s.author,
+      s.category,
+      s.lang,
+      s.topic,
+      s.summary,
+      s.seriesTitle,
+      ...(Array.isArray(s.tags) ? s.tags : []),
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
+  });
+
+  const arr = [...filtered];
+  if (sort === 'popular') {
+    return arr.sort((a, b) => (b.reads || 0) - (a.reads || 0));
+  }
+  if (sort === 'liked') {
+    return arr.sort((a, b) => (b.likes || 0) - (a.likes || 0));
+  }
+  if (sort === 'rated') {
+    return arr.sort((a, b) => (b.averageRating || 0) - (a.averageRating || 0));
+  }
+  return arr.sort((a, b) => getTimestampSeconds(b.createdAt) - getTimestampSeconds(a.createdAt));
+}
+
+export interface SeriesGroup {
+  key: string;
+  title: string;
+  author: string;
+  authorId: string;
+  authorVerified?: boolean;
+  category: string;
+  topic?: string | null;
+  lang: string;
+  coverUrl?: string | null;
+  episodes: Story[];
+  totalReads: number;
+  totalLikes: number;
+  latestUpdated: number;
+}
+
+export function groupSeriesAndStandalone(stories: Story[]): {
+  series: SeriesGroup[];
+  standalone: Story[];
+} {
+  const standalone: Story[] = [];
+  const groups = new Map<string, Story[]>();
+
+  for (const s of stories) {
+    if (s.seriesKey) {
+      const list = groups.get(s.seriesKey) || [];
+      list.push(s);
+      groups.set(s.seriesKey, list);
+    } else {
+      standalone.push(s);
+    }
+  }
+
+  const series: SeriesGroup[] = [];
+  for (const [key, eps] of groups.entries()) {
+    eps.sort((a, b) => (Number(a.episodeNumber) || 0) - (Number(b.episodeNumber) || 0));
+    const first = eps[0];
+    series.push({
+      key,
+      title: first.seriesTitle || first.title,
+      author: first.author,
+      authorId: first.authorId,
+      authorVerified: eps.some((e) => e.authorVerified),
+      category: first.category,
+      topic: first.topic,
+      lang: first.lang,
+      coverUrl: eps.find((e) => e.coverUrl)?.coverUrl || null,
+      episodes: eps,
+      totalReads: eps.reduce((acc, e) => acc + (e.reads || 0), 0),
+      totalLikes: eps.reduce((acc, e) => acc + (e.likes || 0), 0),
+      latestUpdated: Math.max(...eps.map((e) => getTimestampSeconds(e.updatedAt || e.createdAt))),
+    });
+  }
+
+  return { series, standalone };
+}
+
+export function dedupeStoriesBySeries(
+  stories: Story[],
+  prefer: 'first_seen' | 'first_episode' = 'first_seen'
+): Story[] {
+  const bestEpisode = new Map<string, Story>();
+  if (prefer === 'first_episode') {
+    for (const s of stories) {
+      if (!s.seriesKey) continue;
+      const cur = bestEpisode.get(s.seriesKey);
+      if (!cur || (Number(s.episodeNumber) || Infinity) < (Number(cur.episodeNumber) || Infinity)) {
+        bestEpisode.set(s.seriesKey, s);
+      }
+    }
+  }
+
+  const seen = new Set<string>();
+  const result: Story[] = [];
+  for (const s of stories) {
+    const key = s.seriesKey ? `series:${s.seriesKey}` : `story:${s.id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(s.seriesKey && prefer === 'first_episode' ? bestEpisode.get(s.seriesKey) || s : s);
+  }
+  return result;
+}
+
+export function buildRecommendations(
+  stories: Story[],
+  history: Record<string, ReadingProgress>,
+  followedAuthorIds: Set<string>,
+  limit = 6
+): Story[] {
+  const completedIds = new Set(
+    Object.values(history)
+      .filter((h) => h.completed)
+      .map((h) => h.storyId)
+  );
+  const readStoryIds = new Set(Object.keys(history));
+  const preferredCategories = new Map<string, number>();
+
+  for (const s of stories) {
+    if (readStoryIds.has(s.id)) {
+      preferredCategories.set(s.category, (preferredCategories.get(s.category) || 0) + 1);
+    }
+  }
+
+  const scored = stories
+    .filter((s) => !completedIds.has(s.id))
+    .map((s) => {
+      let score = 0;
+      score += (preferredCategories.get(s.category) || 0) * 10;
+      if (followedAuthorIds.has(s.authorId)) score += 15;
+      if (s.featured || s.editorsChoice) score += 8;
+      score += Math.min(20, (s.reads || 0) / 50);
+      score += Math.min(15, (s.likes || 0) / 10);
+      score += (s.averageRating || 0) * 2;
+      if (readStoryIds.has(s.id)) score -= 6;
+      return { story: s, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  return scored.slice(0, limit).map((x) => x.story);
+}
+
+export function paginate<T>(items: T[], page: number, pageSize: number): {
+  items: T[];
+  totalPages: number;
+  safePage: number;
+} {
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * pageSize;
+  return {
+    items: items.slice(start, start + pageSize),
+    totalPages,
+    safePage,
+  };
+}
+
+export function isStaffRole(role?: UserRole | null): boolean {
+  return !!role && ['super_admin', 'admin', 'moderator', 'support'].includes(role);
+}
+
+export function isAdminRole(role?: UserRole | null): boolean {
+  return !!role && ['super_admin', 'admin'].includes(role);
+}
+
+export function canPublishRole(role?: UserRole | null): boolean {
+  return !!role && ['author', 'writer', 'admin', 'super_admin'].includes(role);
+}
+
+export function canModerateRole(role?: UserRole | null): boolean {
+  return !!role && ['super_admin', 'admin', 'moderator'].includes(role);
+}
+
+export function canManageSupport(role?: UserRole | null): boolean {
+  return !!role && ['super_admin', 'admin', 'support'].includes(role);
+}
+
+export function buildDirectThreadId(uidA: string, uidB: string): string {
+  return [uidA, uidB].sort().join('__');
+}
+
+export function sanitizeCsvCell(value: unknown): string {
+  const str = String(value ?? '');
+  const trimmed = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  return `"${trimmed.replace(/"/g, '""')}"`;
+}
+
+export function validateStoryPayload(input: {
+  title: string;
+  body: string;
+  category: string;
+  topic?: string;
+  isEpisode?: boolean;
+  seriesTitle?: string;
+  episodeNumber?: number | null;
+  episodeTitle?: string;
+}): string | null {
+  if (!input.title.trim()) return 'শিরোনাম লিখুন। (Title is required.)';
+  if (input.title.trim().length > 200) return 'শিরোনাম ২০০ অক্ষরের মধ্যে হতে হবে।';
+  if (!input.body.trim()) return 'সম্পূর্ণ লেখা লিখুন। (Story content is required.)';
+  if (input.body.trim().length > 100000) return 'লেখার দৈর্ঘ্য সীমা অতিক্রম করেছে।';
+  if (input.category === 'অন্যান্য' && !(input.topic || '').trim()) {
+    return 'অন্যান্য ক্যাটাগরির জন্য বিষয় লিখুন।';
+  }
+  if (input.isEpisode && isPartEligible(input.category)) {
+    if (!(input.seriesTitle || '').trim()) return 'সিরিজের নাম লিখুন।';
+    if (!Number.isInteger(input.episodeNumber) || (input.episodeNumber || 0) < 1) {
+      return 'সঠিক পর্ব নম্বর দিন (১ বা তার বেশি)।';
+    }
+    if (!(input.episodeTitle || '').trim()) return 'পর্বের নাম লিখুন।';
+  }
+  return null;
+}
+
+export function getTableOfContents(body: string): { label: string; index: number }[] {
+  const lines = String(body || '').split('\n');
+  const toc: { label: string; index: number }[] = [];
+  lines.forEach((raw, idx) => {
+    const line = raw.trim();
+    if (!line) return;
+    if (/^(#{1,3}\s+|অধ্যায়\s+|পরিচ্ছেদ\s+|Chapter\s+|Part\s+)/i.test(line)) {
+      toc.push({ label: line.replace(/^#{1,3}\s+/, '').slice(0, 60), index: idx });
+    }
+  });
+  return toc;
+}

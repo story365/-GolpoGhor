@@ -1,0 +1,25 @@
+{
+  "name": "গল্পঘর — GolpoGhor",
+  "short_name": "গল্পঘর",
+  "description": "পড়ুন, লিখুন, নিজের কল্পনা ও অনুভূতি সবার সঙ্গে ভাগ করে নিন।",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8f6ef",
+  "theme_color": "#164b3b",
+  "orientation": "portrait-primary",
+  "lang": "bn",
+  "icons": [
+    {
+      "src": "./logo.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

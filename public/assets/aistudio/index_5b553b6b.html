@@ -1,0 +1,2086 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#164b3b">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>গল্পঘর — GolpoGhor</title>
+  <link rel="manifest" href="./manifest.json">
+  <style>
+    :root{--g:#164b3b;--g2:#23634e;--gold:#c49a52;--paper:#f8f6ef;--ink:#1e2924;--muted:#748078;--line:#e8e5dc;--white:#fff;--red:#b94b48;--reader-bg:#ffffff;--reader-ink:#1e2924}
+    body.theme-sepia{--paper:#f4ecd8;--white:#fbf6e9;--ink:#3a2e1f;--muted:#7d6b53;--line:#e3d6b8;--g:#2c5e48}
+    body.theme-dark{--paper:#101714;--white:#17211d;--ink:#e7efe9;--muted:#98a89f;--line:#26352e;--g:#2f8569;--g2:#3ba180}
+    *{-webkit-tap-highlight-color:transparent;box-sizing:border-box}
+    html,body{overscroll-behavior-y:contain}
+    body{margin:0;padding-bottom:env(safe-area-inset-bottom);background:var(--paper);color:var(--ink);font-family:system-ui,"Noto Sans Bengali",sans-serif;transition:background .2s,color .2s}
+    button,input,textarea,select{font:inherit}
+    button{cursor:pointer;border:0;user-select:none}
+    button:disabled{opacity:.55;cursor:not-allowed}
+    a{color:inherit;text-decoration:none}
+    .wrap{max-width:1160px;margin:auto;padding:0 20px}
+    .hidden{display:none!important}
+    .muted{color:var(--muted)}
+    .small{font-size:12px}
+    header{background:var(--white);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:10;padding-top:env(safe-area-inset-top)}
+    .nav{height:72px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+    .brand{display:flex;align-items:center;gap:10px;font-weight:900;font-size:23px;color:var(--g);user-select:none}
+    .brandmark{width:40px;height:40px;border-radius:13px;background:var(--g);color:#fff;display:grid;place-items:center;overflow:hidden;cursor:pointer}
+    .brandmark img{width:100%;height:100%;object-fit:cover}
+    .navlinks{display:flex;gap:7px;align-items:center;flex-wrap:wrap}
+    .navlinks button,.ghost{background:transparent;color:var(--g);padding:9px 12px;border-radius:10px}
+    .primary{background:var(--g);color:white;padding:10px 15px;border-radius:11px;font-weight:700}
+    .soft{background:rgba(22,75,59,.1);color:var(--g);padding:8px 12px;border-radius:10px;font-weight:650}
+    .danger{background:#fff0ef;color:var(--red);padding:8px 12px;border-radius:10px}
+    .goldbtn{background:var(--gold);color:#fff;padding:9px 12px;border-radius:10px;font-weight:700}
+    .hero{margin:28px auto;background:linear-gradient(115deg,#123e31,#28664f);color:#fff;border-radius:24px;padding:40px;display:grid;grid-template-columns:1.4fr .6fr;gap:20px}
+    .hero h1{font-size:clamp(30px,5vw,46px);line-height:1.2;margin:10px 0}
+    .hero p{color:#d8e6dd;max-width:560px}
+    .heroart{text-align:center;font-size:100px;align-self:center}
+    .eyebrow{color:var(--gold);font-size:12px;font-weight:800;letter-spacing:1px}
+    .sectionhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:26px 0 14px}
+    .sectionhead h2{margin:0}
+    .toolbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    .field{width:100%;border:1px solid var(--line);background:var(--white);border-radius:10px;padding:11px;color:var(--ink)}
+    label{display:block;font-size:13px;font-weight:700;margin:13px 0 6px}
+    .grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px}
+    .story{background:var(--white);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;justify-content:space-between}
+    .story h3{margin:8px 0}
+    .tag{font-size:11px;color:#87642b;background:#f7f0e2;padding:5px 8px;border-radius:20px;display:inline-block}
+    body.theme-dark .tag{background:#2a2518;color:#e7c582}
+    .panel{background:var(--white);border:1px solid var(--line);border-radius:17px;padding:20px;margin:18px 0}
+    .formgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:15px 0}
+    .tabs button{padding:9px 12px;border-radius:9px;background:rgba(22,75,59,.08);color:var(--ink)}
+    .tabs button.active{background:var(--g);color:#fff}
+    .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+    .stat{background:rgba(22,75,59,.06);border-radius:12px;padding:15px}
+    .stat strong{display:block;font-size:24px;color:var(--g)}
+    table{width:100%;border-collapse:collapse;font-size:13px}
+    td,th{text-align:left;padding:10px;border-bottom:1px solid var(--line)}
+    th{color:var(--muted)}
+    .reader{max-width:820px;margin:25px auto;background:var(--reader-bg);color:var(--reader-ink);border:1px solid var(--line);padding:clamp(20px,5vw,48px);border-radius:18px;position:relative;overflow:hidden}
+    .reader.mode-sepia{--reader-bg:#fbf5e4;--reader-ink:#3b2d1d}
+    .reader.mode-dark{--reader-bg:#141d19;--reader-ink:#e9f1ec}
+    .readerbody{white-space:pre-wrap;line-height:1.9;font-size:17px;margin-top:22px;color:var(--reader-ink)}
+    .progress-wrap{position:sticky;top:72px;left:0;right:0;height:4px;background:rgba(0,0,0,.08);z-index:9}
+    .progress-bar{height:100%;width:0%;background:var(--gold);transition:width .12s linear}
+    .overlay{position:fixed;inset:0;background:#0b2018a8;z-index:30;display:grid;place-items:center;padding:18px}
+    .modal{background:var(--white);color:var(--ink);border-radius:18px;padding:25px;width:min(460px,100%);position:relative;max-height:90vh;overflow:auto}
+    .close{position:absolute;right:15px;top:12px;background:transparent;color:var(--ink);font-size:25px}
+    .empty{padding:25px;color:var(--muted);background:var(--white);border-radius:14px;border:1px solid var(--line)}
+    .verified{color:#1682ce;font-weight:900;cursor:pointer}
+    .author-link{cursor:pointer;text-decoration:underline;text-decoration-color:rgba(22,75,59,.35)}
+    .comment-box{padding:10px 12px;border-radius:10px;background:rgba(22,75,59,.05);margin-bottom:8px}
+    .audio-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:10px 12px;border-radius:12px;background:rgba(22,75,59,.08);margin:14px 0}
+    .msg-item{padding:10px 12px;border-radius:10px;border:1px solid var(--line);margin-bottom:8px;background:var(--paper)}
+    .msg-item.admin-reply{border-left:4px solid var(--g)}
+    .banner-alert{padding:10px 14px;border-radius:12px;background:#fff5e0;color:#7a5412;border:1px solid #ecd39c;margin-bottom:16px;font-size:13px}
+    body.theme-dark .banner-alert{background:#2c2310;color:#f3cf87;border-color:#53421d}
+    footer{text-align:center;padding:30px 15px;color:var(--muted);font-size:13px;margin-top:45px;border-top:1px solid var(--line)}
+    @media(max-width:760px){
+      .grid{grid-template-columns:1fr}
+      .hero{grid-template-columns:1fr;padding:26px}
+      .heroart{display:none}
+      .stats{grid-template-columns:1fr 1fr}
+      .formgrid{grid-template-columns:1fr}
+      .nav{height:auto;min-height:68px;padding:10px 0}
+      .navlinks{justify-content:flex-end}
+      .navlinks button{padding:7px}
+      .brand{font-size:19px}
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap nav">
+      <a class="brand" href="#" id="homeLink">
+        <span class="brandmark" id="brandMark">
+          <img src="./logo.png" alt="গল্পঘর লোগো" onerror="this.replaceWith(document.createTextNode('গ'))">
+        </span>
+        <span>গল্পঘর</span>
+      </a>
+      <nav class="navlinks">
+        <button id="exploreBtn">গল্প খুঁজুন</button>
+        <button id="writeBtn">লিখুন</button>
+        <button id="libraryBtn">লাইব্রেরি</button>
+        <button id="supportBtn" class="soft">💬 সাহায্য</button>
+        <button id="themeToggleBtn" class="soft" title="থিম পরিবর্তন">🌓 থিম</button>
+        <button id="installAppBtn" class="goldbtn">📲 অ্যাপ ইনস্টল</button>
+        <button class="primary" id="accountBtn">লগইন</button>
+      </nav>
+    </div>
+  </header>
+
+  <div class="progress-wrap hidden" id="readProgressWrap">
+    <div class="progress-bar" id="readProgressBar"></div>
+  </div>
+
+  <main class="wrap" id="app">
+    <div class="empty" id="loadingState">গল্পঘর চালু হচ্ছে…</div>
+  </main>
+
+  <footer>
+    © <span id="year"></span> গল্পঘর · Write. Read. Share. Inspire. · <span id="appVerLabel">v0.0.1</span><br>
+    Developed by <strong>MD SAMIUL ISLAM SHAON</strong>
+  </footer>
+
+  <div id="modalRoot"></div>
+  <div id="popupRoot"></div>
+
+  <script>
+    window.APP_VERSION = "0.0.2";
+    window.DEFAULT_LOGO_PATH = "./logo.png";
+    window.__APP_READY = false;
+    window.__SW_REG = null;
+
+    if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js").then(function (reg) {
+          window.__SW_REG = reg;
+          reg.addEventListener("updatefound", function () {
+            const newWorker = reg.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener("statechange", function () {
+              if (newWorker.state === "installed" && navigator.serviceWorker.controller) {
+                window.dispatchEvent(new CustomEvent("swUpdateReady"));
+              }
+            });
+          });
+        }).catch(function (err) {
+          console.warn("Service worker registration failed:", err);
+        });
+      });
+    }
+
+    (function () {
+      var shown = false;
+      function showStartupError(message) {
+        if (shown || window.__APP_READY) return;
+        shown = true;
+        var app = document.getElementById("app");
+        if (!app) return;
+        var safe = String(message || "Unknown startup error").replace(/[&<>"]/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c];
+        });
+        app.innerHTML =
+          '<section class="panel" style="margin-top:28px"><h2>অ্যাপ চালু করা যাচ্ছে না</h2><p>প্রয়োজনীয় স্ক্রিপ্ট বা নেটওয়ার্ক সংযোগে সাময়িক সমস্যা হয়েছে।</p><p class="small muted" style="word-break:break-word">' +
+          safe +
+          '</p><h3>সমাধান</h3><ol><li>ফাইলটি সরাসরি লোকাল ফাইল হিসেবে না খুলে ওয়েব হোস্টিং বা লোকাল সার্ভার দিয়ে খুলুন।</li><li>ইন্টারনেট সংযোগ পরীক্ষা করে পেজটি রিলোড করুন।</li></ol><button class="primary" onclick="location.reload()">আবার চেষ্টা করুন</button></section>';
+      }
+      window.addEventListener("error", function (e) {
+        if (!window.__APP_READY && e && (e.filename || e.message)) {
+          showStartupError(e.message || "Resource failed to load.");
+        }
+      });
+      window.addEventListener("unhandledrejection", function (e) {
+        if (!window.__APP_READY) {
+          var r = e && e.reason;
+          showStartupError((r && (r.message || String(r))) || "Startup initialization failed.");
+        }
+      });
+      window.setTimeout(function () {
+        if (window.__APP_READY) return;
+        var a = document.getElementById("app");
+        if (a && a.textContent.indexOf("চালু হচ্ছে") !== -1) {
+          showStartupError("App did not finish starting in time. Please check network and reload.");
+        }
+      }, 15000);
+    })();
+  </script>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-app.js";
+    import { getAnalytics, isSupported } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-analytics.js";
+    import {
+      getAuth,
+      createUserWithEmailAndPassword,
+      signInWithEmailAndPassword,
+      signOut,
+      onAuthStateChanged,
+      updateProfile
+    } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-auth.js";
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+      updateDoc,
+      addDoc,
+      collection,
+      getDocs,
+      query,
+      where,
+      orderBy,
+      serverTimestamp,
+      increment,
+      runTransaction,
+      deleteDoc
+    } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-firestore.js";
+    import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/10.12.5/firebase-storage.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyBeqc-VgR3rdzlUXdpIfvCLP1Z6s-5sZF0",
+      authDomain: "golpoghor-95109.firebaseapp.com",
+      projectId: "golpoghor-95109",
+      storageBucket: "golpoghor-95109.firebasestorage.app",
+      messagingSenderId: "818586925500",
+      appId: "1:818586925500:web:6d6d12689e6f071e1a13b9",
+      measurementId: "G-MC6TPRKCEG"
+    };
+
+    const appFirebase = initializeApp(firebaseConfig);
+    const auth = getAuth(appFirebase);
+    const db = getFirestore(appFirebase);
+    const storage = getStorage(appFirebase);
+    isSupported().then(ok => { if (ok) getAnalytics(appFirebase); }).catch(() => {});
+
+    const $ = id => document.getElementById(id);
+    const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    }[c]));
+
+    let currentUser = null;
+    let profile = null;
+    let stories = [];
+    let bookmarks = new Set();
+    let activeStory = null;
+    let activeFilter = "সব";
+    let activeSort = "latest";
+    let searchTerm = "";
+    let signupProfile = null;
+    let deferredInstallPrompt = null;
+    let appSettingsCache = {};
+    let secretTapCount = 0;
+    let secretTapTimer = null;
+    let readerFontSize = Number(localStorage.getItem("gg_reader_font") || 17);
+    let readerMode = localStorage.getItem("gg_reader_mode") || "default";
+    let siteTheme = localStorage.getItem("gg_site_theme") || "light";
+    let cachedVoices = [];
+
+    const categories = ["সব", "ছোটগল্প", "উপন্যাস", "কবিতা", "প্রেম", "Mystery", "Thriller", "অন্যান্য"];
+
+    const fail = e => {
+      console.error(e);
+      alert(friendlyError(e));
+    };
+
+    function friendlyError(e) {
+      const c = e?.code || "";
+      return ({
+        "auth/email-already-in-use": "এই ইমেইলে অ্যাকাউন্ট আছে।",
+        "auth/invalid-email": "সঠিক ইমেইল লিখুন।",
+        "auth/weak-password": "পাসওয়ার্ড অন্তত ৬ অক্ষরের দিন।",
+        "auth/invalid-credential": "ইমেইল অথবা পাসওয়ার্ড সঠিক নয়।",
+        "permission-denied": "এই কাজের অনুমতি নেই।",
+        "storage/unauthorized": "ফাইল আপলোডের অনুমতি নেই।"
+      }[c] || e?.message || "কাজটি সম্পন্ন হয়নি। আবার চেষ্টা করুন।");
+    }
+
+    function setBusy(el, busy) {
+      if (!el) return;
+      el.disabled = busy;
+      if (busy) {
+        if (!el.dataset.oldText) el.dataset.oldText = el.textContent;
+        el.textContent = "অপেক্ষা করুন…";
+      } else if (el.dataset.oldText) {
+        el.textContent = el.dataset.oldText;
+        delete el.dataset.oldText;
+      }
+    }
+
+    function ensureNotBanned() {
+      if (profile?.banned) {
+        alert("আপনার অ্যাকাউন্ট সাময়িকভাবে স্থগিত করা হয়েছে।");
+        return false;
+      }
+      return true;
+    }
+
+    function isMaintenanceBlocked() {
+      return !!(appSettingsCache?.maintenanceMode && profile?.role !== "admin");
+    }
+
+    function renderMaintenanceScreen() {
+      hideProgressBar();
+      stopAudioStory();
+      $("app").innerHTML = `
+        <section class="panel" style="margin-top:28px;text-align:center;padding:40px 20px">
+          <div class="eyebrow">MAINTENANCE MODE</div>
+          <h2 style="margin:10px 0">গল্পঘর সাময়িকভাবে মেইনটেন্যান্সে আছে</h2>
+          <p class="muted" style="max-width:520px;margin:0 auto">অ্যাপের উন্নয়ন ও রক্ষণাবেক্ষণের কাজ চলছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।</p>
+        </section>`;
+    }
+
+    /* ====== GLOBAL THEME ====== */
+    function applySiteTheme(theme) {
+      siteTheme = theme;
+      localStorage.setItem("gg_site_theme", theme);
+      document.body.classList.remove("theme-dark", "theme-sepia");
+      if (theme === "dark") document.body.classList.add("theme-dark");
+      if (theme === "sepia") document.body.classList.add("theme-sepia");
+    }
+    applySiteTheme(siteTheme);
+    $("themeToggleBtn").onclick = () => {
+      const next = siteTheme === "light" ? "sepia" : (siteTheme === "sepia" ? "dark" : "light");
+      applySiteTheme(next);
+    };
+
+    /* ====== OFFLINE STORY CACHE ====== */
+    const OFFLINE_KEY = "gg_offline_stories_v1";
+    function getOfflineMap() {
+      try { return JSON.parse(localStorage.getItem(OFFLINE_KEY) || "{}"); }
+      catch (e) { return {}; }
+    }
+    function saveStoryOffline(storyObj) {
+      if (!storyObj?.id) return;
+      const map = getOfflineMap();
+      map[storyObj.id] = { ...storyObj, savedAt: Date.now() };
+      try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(map)); }
+      catch (e) { console.warn("Offline cache full", e); }
+    }
+    function removeStoryOffline(id) {
+      const map = getOfflineMap();
+      delete map[id];
+      try { localStorage.setItem(OFFLINE_KEY, JSON.stringify(map)); } catch (e) {}
+    }
+
+    /* ====== PWA INSTALL BUTTON & PROMPT HANDLING ====== */
+    const isStandalone = window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+    if (isStandalone) {
+      $("installAppBtn").classList.add("hidden");
+    } else {
+      $("installAppBtn").classList.remove("hidden");
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      if (!isStandalone) $("installAppBtn").classList.remove("hidden");
+    });
+    window.addEventListener("appinstalled", () => {
+      deferredInstallPrompt = null;
+      $("installAppBtn").classList.add("hidden");
+    });
+    $("installAppBtn").onclick = async () => {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const { outcome } = await deferredInstallPrompt.userChoice;
+        if (outcome === "accepted") {
+          deferredInstallPrompt = null;
+          $("installAppBtn").classList.add("hidden");
+        }
+      } else {
+        showPopupModal({
+          eyebrow: "INSTALL APP",
+          title: "গল্পঘর অ্যাপ হিসেবে ইনস্টল করুন",
+          body: "আপনার ব্রাউজারের মেনু (⋮ অথবা নিচের Share আইকন) থেকে 'Add to Home Screen' বা 'Install App' অপশনে ক্লিক করে সরাসরি অ্যাপ হিসেবে ইনস্টল করতে পারবেন।",
+          primaryText: "বুঝেছি"
+        });
+      }
+    };
+
+    /* ====== POPUP SYSTEM ====== */
+    function showPopupModal({ eyebrow, title, body, primaryText = "ঠিক আছে", secondaryText = null, onPrimary = null }) {
+      $("popupRoot").innerHTML = `
+        <div class="overlay" id="sysPopupOverlay">
+          <div class="modal">
+            <button class="close" id="closeSysPopup">×</button>
+            <div class="eyebrow">${esc(eyebrow || "NOTICE")}</div>
+            <h2 style="margin:8px 0 10px">${esc(title)}</h2>
+            <p style="line-height:1.65;white-space:pre-wrap;color:var(--ink)">${esc(body)}</p>
+            <div class="toolbar" style="margin-top:18px;justify-content:flex-end">
+              ${secondaryText ? `<button class="soft" id="secSysPopup">${esc(secondaryText)}</button>` : ""}
+              <button class="primary" id="priSysPopup">${esc(primaryText)}</button>
+            </div>
+          </div>
+        </div>`;
+      const closeFn = () => { $("popupRoot").innerHTML = ""; };
+      $("closeSysPopup").onclick = closeFn;
+      if ($("secSysPopup")) $("secSysPopup").onclick = closeFn;
+      $("priSysPopup").onclick = () => {
+        closeFn();
+        if (typeof onPrimary === "function") onPrimary();
+      };
+    }
+
+    function forceAppRefresh() {
+      if (window.__SW_REG?.waiting) {
+        try { window.__SW_REG.waiting.postMessage({ type: "SKIP_WAITING" }); } catch (e) {}
+      }
+      if ("caches" in window) {
+        caches.keys().then(keys => Promise.all(keys.map(k => caches.delete(k)))).finally(() => {
+          window.location.reload();
+        });
+      } else {
+        window.location.reload();
+      }
+    }
+
+    window.addEventListener("swUpdateReady", () => {
+      showPopupModal({
+        eyebrow: "NEW UPDATE AVAILABLE",
+        title: "অ্যাপের নতুন আপডেট প্রস্তুত!",
+        body: "গল্পঘর অ্যাপের নতুন ভার্সন পাওয়া গেছে। নতুন ফিচার ব্যবহার করতে এখনই আপডেট করুন।",
+        primaryText: "এখনই আপডেট করুন",
+        secondaryText: "পরে",
+        onPrimary: forceAppRefresh
+      });
+    });
+
+    function checkVersionAndNotices(settingsData) {
+      const localVer = window.APP_VERSION;
+      const seenVer = localStorage.getItem("gg_seen_version");
+      const remoteVer = (settingsData?.latestVersion || "").trim();
+      if (remoteVer && remoteVer !== localVer) {
+        const updateUrl = (settingsData?.updateUrl || "").trim();
+        showPopupModal({
+          eyebrow: "NEW UPDATE AVAILABLE · v" + remoteVer,
+          title: "নতুন ভার্সন আপডেট এসেছে!",
+          body: settingsData.updateNotes || `গল্পঘর অ্যাপের নতুন ভার্সন (v${remoteVer}) প্রকাশিত হয়েছে। নতুন ফিচার ও উন্নত অভিজ্ঞতা পেতে এখনই আপডেট করুন।`,
+          primaryText: updateUrl ? "ডাউনলোড / আপডেট করুন" : "এখনই আপডেট করুন",
+          secondaryText: "পরে",
+          onPrimary: () => {
+            if (updateUrl) window.open(updateUrl, "_blank", "noopener");
+            else forceAppRefresh();
+          }
+        });
+        return;
+      }
+      if (seenVer && seenVer !== localVer) {
+        localStorage.setItem("gg_seen_version", localVer);
+        showPopupModal({
+          eyebrow: "APP UPDATED · v" + localVer,
+          title: "অ্যাপটি নতুন ভার্সনে আপডেট হয়েছে!",
+          body: "গল্পঘর অ্যাপে নতুন ফিচার ও উন্নতি যুক্ত করা হয়েছে। নতুন অভিজ্ঞতা উপভোগ করুন!",
+          primaryText: "দারুণ!"
+        });
+        return;
+      }
+      localStorage.setItem("gg_seen_version", localVer);
+      if (settingsData?.noticeActive && settingsData?.noticeId && settingsData?.noticeBody) {
+        const seenNoticeId = localStorage.getItem("gg_seen_notice_id");
+        if (seenNoticeId !== settingsData.noticeId) {
+          showPopupModal({
+            eyebrow: "গল্পঘর নোটিশ",
+            title: settingsData.noticeTitle || "গুরুত্বপূর্ণ ঘোষণা",
+            body: settingsData.noticeBody,
+            primaryText: "ঠিক আছে",
+            onPrimary: () => {
+              localStorage.setItem("gg_seen_notice_id", settingsData.noticeId);
+            }
+          });
+        }
+      }
+    }
+
+    async function loadProfile(user) {
+      const snap = await getDoc(doc(db, "users", user.uid));
+      if (snap.exists()) return { uid: user.uid, ...snap.data() };
+      if (signupProfile && signupProfile.uid === user.uid) return signupProfile;
+      const fallback = {
+        uid: user.uid,
+        name: user.displayName || "Reader",
+        email: user.email || "",
+        role: "reader",
+        verified: false,
+        banned: false
+      };
+      await setDoc(doc(db, "users", user.uid), { ...fallback, createdAt: serverTimestamp() }, { merge: true });
+      return fallback;
+    }
+
+    async function refreshStories() {
+      try {
+        const q = query(collection(db, "stories"), where("status", "==", "published"), where("hiddenByAdmin", "==", false));
+        const snap = await getDocs(q);
+        stories = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(s => !s.hiddenByAdmin);
+        const offlineMap = getOfflineMap();
+        stories.slice(0, 20).forEach(s => { if (offlineMap[s.id]) saveStoryOffline(s); });
+      } catch (e) {
+        const offlineMap = getOfflineMap();
+        const cachedList = Object.values(offlineMap).filter(s => s.status === "published" && !s.hiddenByAdmin);
+        if (cachedList.length) {
+          stories = cachedList;
+        } else {
+          throw e;
+        }
+      }
+    }
+
+    async function loadBookmarks() {
+      bookmarks.clear();
+      if (!currentUser) return;
+      try {
+        const snap = await getDocs(collection(db, "users", currentUser.uid, "bookmarks"));
+        snap.forEach(d => bookmarks.add(d.id));
+      } catch (e) {
+        console.warn("Bookmarks load skipped:", e);
+      }
+    }
+
+    function setLogo(url) {
+      const logoSrc = (url || "").trim() || window.DEFAULT_LOGO_PATH;
+      $("brandMark").innerHTML = `<img src="${esc(logoSrc)}" alt="গল্পঘর লোগো" onerror="this.replaceWith(document.createTextNode('গ'))">`;
+    }
+
+    async function loadSettings() {
+      setLogo(window.DEFAULT_LOGO_PATH);
+      try {
+        const s = await getDoc(doc(db, "settings", "app"));
+        if (s.exists()) {
+          appSettingsCache = s.data();
+          setLogo(appSettingsCache.logoUrl || window.DEFAULT_LOGO_PATH);
+          checkVersionAndNotices(appSettingsCache);
+        } else {
+          checkVersionAndNotices({});
+        }
+      } catch (e) {
+        console.warn("Settings load skipped:", e);
+      }
+    }
+
+    function hideProgressBar() {
+      $("readProgressWrap").classList.add("hidden");
+      if ($("readProgressBar")) $("readProgressBar").style.width = "0%";
+    }
+
+    function goHome(forceRefresh = true) {
+      stopAudioStory();
+      activeStory = null;
+      hideProgressBar();
+      renderHome(forceRefresh);
+    }
+
+    function isPartEligible(category) {
+      return !["ছোটগল্প", "কবিতা"].includes(category);
+    }
+
+    function seriesSlug(value) {
+      return String(value || "").trim().toLocaleLowerCase().replace(/\s+/g, "-");
+    }
+
+    function shareStoryLink(storyId, title) {
+      const base = (appSettingsCache?.shareBaseUrl || "").trim();
+      const isPublicHttp = location.protocol.startsWith("http") && location.hostname !== "localhost" && location.hostname !== "127.0.0.1";
+      const url = base
+        ? `${base.replace(/\/+$/, "")}/?story=${encodeURIComponent(storyId)}`
+        : (isPublicHttp ? `${location.origin}${location.pathname}?story=${encodeURIComponent(storyId)}` : "");
+      const shareText = url
+        ? `"${title || "গল্পঘর"}" গল্পটি পড়ুন গল্পঘর অ্যাপে:\n${url}`
+        : `"${title || "গল্পঘর"}" গল্পটি গল্পঘর অ্যাপে পড়ুন!`;
+
+      if (navigator.share) {
+        navigator.share({ title: title || "গল্পঘর", text: shareText, ...(url ? { url } : {}) }).catch(() => {});
+      } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(url || shareText)
+          .then(() => alert(url ? "গল্পের লিংক কপি করা হয়েছে!" : "গল্পের তথ্য কপি করা হয়েছে!"))
+          .catch(() => prompt("কপি করুন:", url || shareText));
+      } else {
+        prompt("কপি করুন:", url || shareText);
+      }
+    }
+
+    function sortStoriesList(list) {
+      const arr = [...list];
+      if (activeSort === "popular") return arr.sort((a, b) => (b.reads || 0) - (a.reads || 0));
+      if (activeSort === "liked") return arr.sort((a, b) => (b.likes || 0) - (a.likes || 0));
+      return arr.sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+    }
+
+    /* ====== AUDIO STORY PLAYER (APK + Browser Support) ====== */
+    let ttsState = "stopped";
+    let audioChunks = [];
+    let audioChunkIndex = 0;
+
+    function loadVoices() {
+      if ("speechSynthesis" in window) {
+        cachedVoices = window.speechSynthesis.getVoices() || [];
+      }
+    }
+    if ("speechSynthesis" in window) {
+      loadVoices();
+      window.speechSynthesis.addEventListener?.("voiceschanged", loadVoices);
+    }
+
+    function splitIntoChunks(text) {
+      const parts = String(text || "").match(/[^।.?!\n]+[।.?!\n]*/g) || [];
+      return parts.map(t => t.trim()).filter(Boolean);
+    }
+
+    function stopAudioStory() {
+      ttsState = "stopped";
+      audioChunks = [];
+      audioChunkIndex = 0;
+      if (window.Capacitor?.Plugins?.TextToSpeech) {
+        window.Capacitor.Plugins.TextToSpeech.stop().catch(() => {});
+      }
+      if (window.AndroidTTS?.stop) {
+        try { window.AndroidTTS.stop(); } catch (e) {}
+      }
+      if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+      updateAudioUi();
+    }
+
+    function pauseAudioStory() {
+      if (ttsState !== "playing") return;
+      ttsState = "paused";
+      if (window.Capacitor?.Plugins?.TextToSpeech) {
+        window.Capacitor.Plugins.TextToSpeech.stop().catch(() => {});
+      }
+      if (window.AndroidTTS?.stop) {
+        try { window.AndroidTTS.stop(); } catch (e) {}
+      }
+      if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+      updateAudioUi();
+    }
+
+    function updateAudioUi() {
+      const statusEl = $("audioStatus");
+      const playBtn = $("audioPlayBtn");
+      const pauseBtn = $("audioPauseBtn");
+      const stopBtn = $("audioStopBtn");
+      if (!statusEl || !playBtn || !pauseBtn || !stopBtn) return;
+      if (ttsState === "playing") {
+        statusEl.textContent = "🔊 অডিও চলছে…";
+        playBtn.disabled = true;
+        pauseBtn.disabled = false;
+        stopBtn.disabled = false;
+      } else if (ttsState === "paused") {
+        statusEl.textContent = "⏸ বিরতি দেওয়া হয়েছে";
+        playBtn.disabled = false;
+        pauseBtn.disabled = true;
+        stopBtn.disabled = false;
+      } else {
+        statusEl.textContent = "🎧 গল্প অডিওতে শুনুন";
+        playBtn.disabled = false;
+        pauseBtn.disabled = true;
+        stopBtn.disabled = true;
+      }
+    }
+
+    async function speakNextChunk(langCode, rate) {
+      if (ttsState !== "playing") return;
+      if (audioChunkIndex >= audioChunks.length) {
+        ttsState = "stopped";
+        audioChunkIndex = 0;
+        updateAudioUi();
+        return;
+      }
+
+      const chunk = audioChunks[audioChunkIndex];
+      const capTTS = window.Capacitor?.Plugins?.TextToSpeech;
+
+      // ১) Capacitor APK Plugin হলে
+      if (capTTS) {
+        try {
+          await capTTS.speak({
+            text: chunk,
+            lang: langCode,
+            rate: rate,
+            pitch: 1.0,
+            volume: 1.0
+          });
+          if (ttsState === "playing") {
+            audioChunkIndex++;
+            speakNextChunk(langCode, rate);
+          }
+        } catch (e) {
+          ttsState = "stopped";
+          updateAudioUi();
+        }
+        return;
+      }
+
+      // ২) Android Studio WebView Bridge হলে
+      if (window.AndroidTTS?.speak) {
+        window.__onAndroidTTSEnd = () => {
+          if (ttsState === "playing") {
+            audioChunkIndex++;
+            speakNextChunk(langCode, rate);
+          }
+        };
+        window.AndroidTTS.speak(chunk, langCode, rate);
+        return;
+      }
+
+      // ৩) সাধারণ ব্রাউজার হলে
+      if ("speechSynthesis" in window) {
+        loadVoices();
+        const utter = new SpeechSynthesisUtterance(chunk);
+        const bnVoice = cachedVoices.find(v => (v.lang || "").toLowerCase().startsWith("bn"));
+        if (langCode === "bn-BD" && bnVoice) utter.voice = bnVoice;
+        utter.lang = langCode;
+        utter.rate = rate;
+        utter.onend = () => {
+          if (ttsState === "playing") {
+            audioChunkIndex++;
+            speakNextChunk(langCode, rate);
+          }
+        };
+        utter.onerror = () => {
+          ttsState = "stopped";
+          updateAudioUi();
+        };
+        window.speechSynthesis.speak(utter);
+      }
+    }
+
+    function startAudioStory(storyObj) {
+      const hasCap = !!window.Capacitor?.Plugins?.TextToSpeech;
+      const hasAndroid = !!window.AndroidTTS?.speak;
+      const hasWeb = "speechSynthesis" in window;
+
+      if (!hasCap && !hasAndroid && !hasWeb) {
+        return alert("আপনার ডিভাইসে অডিও রিডার সাপোর্ট করছে না।");
+      }
+
+      const langCode = storyObj.lang === "English" ? "en-US" : "bn-BD";
+      const rate = Number($("audioRateSelect")?.value || 1);
+
+      if (ttsState === "paused" && audioChunks.length > 0) {
+        ttsState = "playing";
+        updateAudioUi();
+        speakNextChunk(langCode, rate);
+        return;
+      }
+
+      stopAudioStory();
+      const fullText = `${storyObj.title || ""}। লেখক ${storyObj.author || ""}। ${storyObj.body || ""}`;
+      audioChunks = splitIntoChunks(fullText);
+      audioChunkIndex = 0;
+      ttsState = "playing";
+      updateAudioUi();
+      speakNextChunk(langCode, rate);
+    }
+
+    /* ====== USER -> ADMIN MESSAGES ====== */
+    async function openUserMessagesModal() {
+      if (!await requireLogin()) return;
+      if (!ensureNotBanned()) return;
+      let msgs = [];
+      try {
+        const qMsgs = query(collection(db, "supportMessages"), where("userId", "==", currentUser.uid));
+        const snap = await getDocs(qMsgs);
+        msgs = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.createdAt?.seconds || 0) - (b.createdAt?.seconds || 0));
+      } catch (e) { console.warn(e); }
+
+      $("modalRoot").innerHTML = `
+        <div class="overlay" id="msgOverlay">
+          <div class="modal" style="width:min(540px,100%)">
+            <button class="close" id="closeMsgModal">×</button>
+            <div class="eyebrow">SUPPORT & FEEDBACK</div>
+            <h2 style="margin:6px 0 12px">অ্যাডমিনকে মেসেজ পাঠান</h2>
+            <div id="userMsgThread" style="max-height:280px;overflow:auto;margin-bottom:12px">
+              ${msgs.map(m => `
+                <div class="msg-item ${m.reply ? 'admin-reply' : ''}">
+                  <div class="small muted">${m.createdAt?.toDate ? m.createdAt.toDate().toLocaleString("bn-BD") : ""}</div>
+                  <p style="margin:4px 0"><b>আপনি:</b> ${esc(m.message)}</p>
+                  ${m.reply ? `<p style="margin:6px 0 0;color:var(--g)"><b>অ্যাডমিন রিপ্লাই:</b> ${esc(m.reply)}</p>` : `<span class="small muted">উত্তরের অপেক্ষায়…</span>`}
+                </div>
+              `).join("") || '<p class="muted small">এখনো কোনো মেসেজ পাঠাননি।</p>'}
+            </div>
+            <textarea id="supportMsgInput" class="field" rows="3" placeholder="আপনার প্রশ্ন, মতামত বা সমস্যা লিখুন…"></textarea>
+            <button class="primary" id="sendSupportMsgBtn" style="width:100%;margin-top:10px">মেসেজ পাঠান</button>
+          </div>
+        </div>`;
+      $("closeMsgModal").onclick = closeModal;
+      $("msgOverlay").onclick = e => { if (e.target.id === "msgOverlay") closeModal(); };
+      $("sendSupportMsgBtn").onclick = async () => {
+        const btn = $("sendSupportMsgBtn");
+        const txt = ($("supportMsgInput").value || "").trim();
+        if (!txt) return alert("মেসেজ লিখুন।");
+        setBusy(btn, true);
+        try {
+          await addDoc(collection(db, "supportMessages"), {
+            userId: currentUser.uid,
+            userName: profile?.name || "User",
+            userEmail: profile?.email || currentUser.email || "",
+            message: txt,
+            reply: "",
+            status: "unread",
+            createdAt: serverTimestamp()
+          });
+          alert("মেসেজ অ্যাডমিনের কাছে পাঠানো হয়েছে!");
+          openUserMessagesModal();
+        } catch (e) { fail(e); }
+        finally { setBusy(btn, false); }
+      };
+    }
+
+    function renderStoryCard(s) {
+      const isSaved = bookmarks.has(s.id);
+      return `
+        <article class="story">
+          <div>
+            <span class="tag">${esc(s.category || "অন্যান্য")} · ${esc(s.lang || "বাংলা")}</span>
+            ${s.seriesKey ? `<p class="small muted">📚 ${esc(s.seriesTitle)} · পর্ব ${esc(s.episodeNumber)}</p>` : ""}
+            ${s.topic ? `<p class="small muted">বিষয়: ${esc(s.topic)}</p>` : ""}
+            <h3>${esc(s.title)}</h3>
+            <p class="muted small">
+              লেখক: <span class="author-link" data-author="${esc(s.authorId)}" data-authorname="${esc(s.author)}">${esc(s.author)}</span>
+              ${s.authorVerified ? `<span class="verified" title="Verified writer" data-author="${esc(s.authorId)}" data-authorname="${esc(s.author)}">✓</span>` : ""}
+              · 👁 ${s.reads || 0}
+            </p>
+            <p>${esc(s.summary || "")}</p>
+          </div>
+          <div class="toolbar" style="margin-top:12px">
+            <button class="soft" data-read="${s.id}">পড়ুন</button>
+            <button class="soft" data-like="${s.id}">♡ ${s.likes || 0}</button>
+            <button class="soft" data-bookmark="${s.id}">${isSaved ? "★ সংরক্ষিত" : "☆ সংরক্ষণ"}</button>
+            <button class="soft" data-share="${s.id}" data-sharetitle="${esc(s.title)}" title="শেয়ার">🔗</button>
+          </div>
+        </article>`;
+    }
+
+    function bindStoryActions(rootEl) {
+      rootEl.querySelectorAll("[data-read]").forEach(b => b.onclick = () => readStory(b.dataset.read));
+      rootEl.querySelectorAll("[data-like]").forEach(b => b.onclick = () => likeStory(b.dataset.like));
+      rootEl.querySelectorAll("[data-bookmark]").forEach(b => b.onclick = () => bookmarkStory(b.dataset.bookmark));
+      rootEl.querySelectorAll("[data-share]").forEach(b => b.onclick = () => shareStoryLink(b.dataset.share, b.dataset.sharetitle));
+      rootEl.querySelectorAll("[data-series]").forEach(b => b.onclick = () => renderSeries(b.dataset.series));
+      rootEl.querySelectorAll("[data-author]").forEach(el => el.onclick = () => openAuthorProfile(el.dataset.author, el.dataset.authorname));
+    }
+
+    function renderHomeGrid() {
+      const qLower = searchTerm.trim().toLowerCase();
+      const filtered = stories.filter(s =>
+        (activeFilter === "সব" || s.category === activeFilter || s.lang === activeFilter) &&
+        (!qLower || (
+          String(s.title || "") + " " +
+          String(s.author || "") + " " +
+          String(s.category || "") + " " +
+          String(s.lang || "") + " " +
+          String(s.topic || "") + " " +
+          String(s.seriesTitle || "")
+        ).toLowerCase().includes(qLower))
+      );
+
+      const list = sortStoriesList(filtered);
+      const standalone = list.filter(s => !s.seriesKey);
+      const groups = new Map();
+      list.filter(s => s.seriesKey).forEach(s => {
+        if (!groups.has(s.seriesKey)) groups.set(s.seriesKey, []);
+        groups.get(s.seriesKey).push(s);
+      });
+
+      const seriesCards = [...groups.entries()].map(([key, eps]) => {
+        eps.sort((a, b) => (Number(a.episodeNumber) || 0) - (Number(b.episodeNumber) || 0));
+        const first = eps[0];
+        return `
+          <article class="story">
+            <div>
+              <span class="tag">সিরিজ · ${esc(first.category || "অন্যান্য")}</span>
+              <h3>${esc(first.seriesTitle || first.title)}</h3>
+              <p class="muted small">
+                লেখক: <span class="author-link" data-author="${esc(first.authorId)}" data-authorname="${esc(first.author)}">${esc(first.author)}</span>
+                ${first.authorVerified ? '<span class="verified">✓</span>' : ""}
+              </p>
+              ${first.topic ? `<p class="small muted">বিষয়: ${esc(first.topic)}</p>` : ""}
+              <p>${eps.length}টি প্রকাশিত পর্ব</p>
+            </div>
+            <div class="toolbar" style="margin-top:12px">
+              <button class="primary" data-series="${esc(key)}">সব পর্ব দেখুন →</button>
+            </div>
+          </article>`;
+      });
+
+      const statsEl = $("homeStatsCount");
+      if (statsEl) statsEl.textContent = `${list.length}টি লেখা · ${groups.size}টি সিরিজ`;
+
+      const gridEl = $("homeGridWrap");
+      if (gridEl) {
+        gridEl.innerHTML = [...seriesCards, ...standalone.map(renderStoryCard)].join("") ||
+          '<div class="empty">এখনো কোনো প্রকাশিত লেখা নেই।</div>';
+        bindStoryActions(gridEl);
+      }
+    }
+
+    async function renderHome(forceRefresh = true) {
+      try {
+        if (isMaintenanceBlocked()) return renderMaintenanceScreen();
+        hideProgressBar();
+        if (forceRefresh || !stories.length) {
+          await refreshStories();
+        }
+        if (currentUser) await loadBookmarks();
+
+        const announcementHtml = appSettingsCache?.topBannerActive && appSettingsCache?.topBannerText
+          ? `<div class="banner-alert">📢 <strong>${esc(appSettingsCache.topBannerText)}</strong></div>`
+          : "";
+
+        $("app").innerHTML = `
+          ${announcementHtml}
+          <section class="hero">
+            <div>
+              <div class="eyebrow">A HOME FOR EVERY STORY</div>
+              <h1>প্রতিটি গল্পের<br>আছে নিজস্ব এক পৃথিবী।</h1>
+              <p>পড়ুন, লিখুন, নিজের কল্পনা ও অনুভূতি সবার সঙ্গে ভাগ করে নিন।</p>
+              <div class="toolbar">
+                <button class="primary" id="heroExplore">গল্প পড়ুন →</button>
+                <button class="soft" id="heroWrite">আপনার গল্প লিখুন</button>
+              </div>
+            </div>
+            <div class="heroart">📚</div>
+          </section>
+          <div class="sectionhead">
+            <h2>প্রকাশিত গল্প ও সিরিজ</h2>
+            <span class="muted small" id="homeStatsCount"></span>
+          </div>
+          <div class="toolbar" style="justify-content:space-between;margin-bottom:10px">
+            <input class="field" id="searchBox" style="max-width:420px" placeholder="গল্প, লেখক বা বিষয় খুঁজুন…" value="${esc(searchTerm)}">
+            <select id="sortSelect" class="field" style="max-width:210px">
+              <option value="latest" ${activeSort === "latest" ? "selected" : ""}>🕒 সাম্প্রতিক প্রকাশিত</option>
+              <option value="popular" ${activeSort === "popular" ? "selected" : ""}>🔥 সবচেয়ে বেশি পঠিত</option>
+              <option value="liked" ${activeSort === "liked" ? "selected" : ""}>❤️ সবচেয়ে বেশি লাইক</option>
+            </select>
+          </div>
+          <div class="tabs" id="categoryTabs">
+            ${categories.map(c => `<button class="${activeFilter === c ? 'active' : ''}" data-filter="${esc(c)}">${esc(c)}</button>`).join("")}
+          </div>
+          <div class="grid" id="homeGridWrap"></div>`;
+
+        renderHomeGrid();
+
+        $("searchBox").addEventListener("input", e => {
+          searchTerm = e.target.value;
+          renderHomeGrid();
+        });
+        $("sortSelect").onchange = e => {
+          activeSort = e.target.value;
+          renderHomeGrid();
+        };
+        $("categoryTabs").querySelectorAll("[data-filter]").forEach(b => b.onclick = () => {
+          activeFilter = b.dataset.filter;
+          $("categoryTabs").querySelectorAll("[data-filter]").forEach(btn =>
+            btn.classList.toggle("active", btn.dataset.filter === activeFilter)
+          );
+          renderHomeGrid();
+        });
+        $("heroExplore").onclick = () => $("searchBox").focus();
+        $("heroWrite").onclick = () => openWrite();
+      } catch (e) { fail(e); }
+    }
+
+    async function openAuthorProfile(authorId, authorName) {
+      try {
+        if (isMaintenanceBlocked()) return renderMaintenanceScreen();
+        if (!stories.length) await refreshStories();
+        const authorStories = stories.filter(s => s.authorId === authorId);
+        const totalReads = authorStories.reduce((acc, s) => acc + (s.reads || 0), 0);
+        const totalLikes = authorStories.reduce((acc, s) => acc + (s.likes || 0), 0);
+        const isVer = authorStories.some(s => s.authorVerified);
+        $("app").innerHTML = `
+          <section class="panel">
+            <button class="ghost" id="backFromAuthor">← ফিরে যান</button>
+            <div class="eyebrow">WRITER PROFILE</div>
+            <h2 style="margin:6px 0">${esc(authorName || "লেখক")} ${isVer ? '<span class="verified">✓ Verified</span>' : ""}</h2>
+            <p class="muted small">${authorStories.length}টি প্রকাশিত লেখা · ${totalReads} মোট পাঠ · ${totalLikes} মোট লাইক</p>
+            <div class="grid" id="authorStoriesGrid" style="margin-top:16px">
+              ${authorStories.map(renderStoryCard).join("") || '<div class="empty">এই লেখকের কোনো প্রকাশিত গল্প নেই।</div>'}
+            </div>
+          </section>`;
+        $("backFromAuthor").onclick = () => goHome(false);
+        bindStoryActions($("authorStoriesGrid"));
+      } catch (e) { fail(e); }
+    }
+
+    async function renderSeries(key) {
+      try {
+        if (isMaintenanceBlocked()) return renderMaintenanceScreen();
+        hideProgressBar();
+        if (!stories.length) await refreshStories();
+        const eps = stories.filter(s => s.seriesKey === key).sort((a, b) => (Number(a.episodeNumber) || 0) - (Number(b.episodeNumber) || 0));
+        if (!eps.length) return goHome(false);
+        const first = eps[0];
+        $("app").innerHTML = `
+          <section class="panel">
+            <button class="ghost" id="seriesBack">← সব গল্পে ফিরে যান</button>
+            <span class="tag">সিরিজ</span>
+            <h1>${esc(first.seriesTitle || first.title)}</h1>
+            <p class="muted">লেখক: ${esc(first.author)} · ${eps.length}টি প্রকাশিত পর্ব</p>
+            ${first.topic ? `<p>বিষয়: ${esc(first.topic)}</p>` : ""}
+            <div class="grid">
+              ${eps.map(s => `
+                <article class="story">
+                  <div>
+                    <span class="tag">Episode ${esc(s.episodeNumber)}</span>
+                    <h3>${esc(s.episodeTitle || s.title)}</h3>
+                    <p>${esc(s.summary || "")}</p>
+                  </div>
+                  <div class="toolbar" style="margin-top:12px">
+                    <button class="primary" data-read="${s.id}">পর্বটি পড়ুন →</button>
+                  </div>
+                </article>`).join("")}
+            </div>
+          </section>`;
+        $("seriesBack").onclick = () => goHome(false);
+        $("app").querySelectorAll("[data-read]").forEach(b => b.onclick = () => readStory(b.dataset.read));
+      } catch (e) { fail(e); }
+    }
+
+    function updateReaderScrollProgress() {
+      const wrap = $("readProgressWrap");
+      const bar = $("readProgressBar");
+      if (!wrap || !bar || wrap.classList.contains("hidden")) return;
+      const scrollTop = window.scrollY || document.documentElement.scrollTop;
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      const pct = docHeight > 0 ? Math.min(100, Math.max(0, Math.round((scrollTop / docHeight) * 100))) : 0;
+      bar.style.width = pct + "%";
+    }
+    window.addEventListener("scroll", updateReaderScrollProgress);
+
+    async function readStory(id, countView = true) {
+      try {
+        if (isMaintenanceBlocked()) return renderMaintenanceScreen();
+        let storyData = null;
+        try {
+          const snap = await getDoc(doc(db, "stories", id));
+          if (snap.exists()) storyData = { id, ...snap.data() };
+        } catch (netErr) {
+          const offlineMap = getOfflineMap();
+          if (offlineMap[id]) storyData = offlineMap[id];
+          else throw netErr;
+        }
+        if (!storyData) return alert("লেখাটি পাওয়া যায়নি।");
+
+        const isOwnerOrAdmin = currentUser && (currentUser.uid === storyData.authorId || profile?.role === "admin");
+        if ((storyData.hiddenByAdmin || storyData.status !== "published") && !isOwnerOrAdmin) {
+          hideProgressBar();
+          alert("এই লেখাটি বর্তমানে প্রকাশের জন্য উন্মুক্ত নয়।");
+          return renderHome(false);
+        }
+
+        if (countView) {
+          try {
+            await updateDoc(doc(db, "stories", id), { reads: increment(1) });
+            storyData.reads = (storyData.reads || 0) + 1;
+            const cachedIdx = stories.findIndex(s => s.id === id);
+            if (cachedIdx !== -1) stories[cachedIdx] = { ...stories[cachedIdx], reads: storyData.reads };
+          } catch (e) {}
+        }
+
+        activeStory = storyData;
+        saveStoryOffline(activeStory);
+
+        let commentsDocs = [];
+        try {
+          const cSnap = await getDocs(query(collection(db, "stories", id, "comments"), orderBy("createdAt", "asc")));
+          commentsDocs = cSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        } catch (e) {}
+
+        const siblings = activeStory.seriesKey
+          ? stories.filter(s => s.seriesKey === activeStory.seriesKey).sort((a, b) => (Number(a.episodeNumber) || 0) - (Number(b.episodeNumber) || 0))
+          : [];
+        const idx = siblings.findIndex(s => s.id === id);
+        const prev = idx > 0 ? siblings[idx - 1] : null;
+        const next = idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : null;
+
+        stopAudioStory();
+        $("readProgressWrap").classList.remove("hidden");
+        $("readProgressBar").style.width = "0%";
+        const modeClass = readerMode === "sepia" ? "mode-sepia" : (readerMode === "dark" ? "mode-dark" : "");
+        const canModerateComments = currentUser && (currentUser.uid === activeStory.authorId || profile?.role === "admin");
+
+        $("app").innerHTML = `
+          <article class="reader ${modeClass}" id="readerCard">
+            <div class="toolbar" style="justify-content:space-between;margin-bottom:10px">
+              <button class="ghost" id="backHome">← ফিরে যান</button>
+              <div class="toolbar">
+                <button class="soft small" id="fontDec">A-</button>
+                <span class="small muted" id="fontSizeLabel">${readerFontSize}px</span>
+                <button class="soft small" id="fontInc">A+</button>
+                <button class="soft small" id="rmDefault">Default</button>
+                <button class="soft small" id="rmSepia">Sepia</button>
+                <button class="soft small" id="rmDark">Dark</button>
+              </div>
+            </div>
+            <span class="tag">${esc(activeStory.category)} · ${esc(activeStory.lang)}</span>
+            ${activeStory.seriesKey ? `<p class="muted small">📚 ${esc(activeStory.seriesTitle)} · Episode ${esc(activeStory.episodeNumber)}${activeStory.episodeTitle ? " — " + esc(activeStory.episodeTitle) : ""}</p>` : ""}
+            ${activeStory.topic ? `<p class="muted small">বিষয়: ${esc(activeStory.topic)}</p>` : ""}
+            <h1>${esc(activeStory.title)}</h1>
+            <p class="muted">
+              লেখক: <span class="author-link" data-author="${esc(activeStory.authorId)}" data-authorname="${esc(activeStory.author)}">${esc(activeStory.author)}</span>
+              ${activeStory.authorVerified ? '<span class="verified">✓</span>' : ""} · ${activeStory.reads || 0} পাঠ
+            </p>
+            <p class="muted">${esc(activeStory.summary || "")}</p>
+            <div class="audio-bar" id="audioPlayerBar">
+              <span class="small" id="audioStatus" style="font-weight:700">🎧 গল্প অডিওতে শুনুন</span>
+              <button class="soft small" id="audioPlayBtn">▶ শুনুন</button>
+              <button class="soft small" id="audioPauseBtn" disabled>⏸ বিরতি</button>
+              <button class="soft small" id="audioStopBtn" disabled>⏹ বন্ধ</button>
+              <select id="audioRateSelect" class="field" style="width:auto;padding:5px 8px;font-size:12px">
+                <option value="0.85">0.85x</option>
+                <option value="1" selected>1.0x</option>
+                <option value="1.15">1.15x</option>
+              </select>
+            </div>
+            <div class="readerbody" id="readerBodyText" style="font-size:${readerFontSize}px">${esc(activeStory.body)}</div>
+            ${activeStory.seriesKey ? `
+              <div class="toolbar" style="justify-content:space-between;margin:24px 0">
+                <button class="soft" id="prevEpisode" ${prev ? "" : "disabled"}>← আগের পর্ব</button>
+                <button class="soft" id="allEpisodes">সব পর্ব</button>
+                <button class="primary" id="nextEpisode" ${next ? "" : "disabled"}>পরের পর্ব →</button>
+              </div>` : ""}
+            <hr>
+            <div class="toolbar">
+              <button class="soft" id="readerLike">♡ Like (${activeStory.likes || 0})</button>
+              <button class="soft" id="readerBookmark">${bookmarks.has(id) ? "★ সংরক্ষিত" : "☆ সংরক্ষণ"}</button>
+              <button class="soft" id="readerShare">🔗 শেয়ার</button>
+            </div>
+            <h3 style="margin-top:20px">মন্তব্য (${commentsDocs.length})</h3>
+            <div id="commentsList">
+              ${commentsDocs.map(c => {
+                const isOwner = currentUser && currentUser.uid === c.uid;
+                const canDel = canModerateComments || isOwner;
+                return `
+                  <div class="comment-box">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                      <b>${esc(c.name)} ${c.edited ? '<span class="small muted">(সম্পাদিত)</span>' : ""}</b>
+                      <div class="toolbar">
+                        ${isOwner ? `<button class="soft small" data-editcomment="${c.id}">এডিট</button>` : ""}
+                        ${canDel ? `<button class="danger small" data-delcomment="${c.id}">মুছুন</button>` : ""}
+                      </div>
+                    </div>
+                    <p style="margin:4px 0 0">${esc(c.text)}</p>
+                  </div>`;
+              }).join("") || '<p class="muted">এখনো কোনো মন্তব্য নেই।</p>'}
+            </div>
+            <textarea id="commentText" class="field" rows="3" placeholder="আপনার মন্তব্য লিখুন…"></textarea>
+            <button class="primary" id="sendComment" style="margin-top:8px">মন্তব্য পাঠান</button>
+          </article>`;
+
+        const applyReaderPrefs = () => {
+          localStorage.setItem("gg_reader_font", String(readerFontSize));
+          localStorage.setItem("gg_reader_mode", readerMode);
+          $("readerBodyText").style.fontSize = readerFontSize + "px";
+          $("fontSizeLabel").textContent = readerFontSize + "px";
+          $("readerCard").classList.remove("mode-sepia", "mode-dark");
+          if (readerMode === "sepia") $("readerCard").classList.add("mode-sepia");
+          if (readerMode === "dark") $("readerCard").classList.add("mode-dark");
+        };
+
+        $("fontDec").onclick = () => { readerFontSize = Math.max(14, readerFontSize - 2); applyReaderPrefs(); };
+        $("fontInc").onclick = () => { readerFontSize = Math.min(28, readerFontSize + 2); applyReaderPrefs(); };
+        $("rmDefault").onclick = () => { readerMode = "default"; applyReaderPrefs(); };
+        $("rmSepia").onclick = () => { readerMode = "sepia"; applyReaderPrefs(); };
+        $("rmDark").onclick = () => { readerMode = "dark"; applyReaderPrefs(); };
+        $("backHome").onclick = () => goHome(false);
+        $("readerLike").onclick = () => likeStory(id);
+        $("readerBookmark").onclick = () => bookmarkStory(id);
+        $("readerShare").onclick = () => shareStoryLink(id, activeStory.title);
+        $("sendComment").onclick = () => addComment(id);
+        $("app").querySelectorAll("[data-author]").forEach(el => el.onclick = () => openAuthorProfile(el.dataset.author, el.dataset.authorname));
+        $("audioPlayBtn").onclick = () => startAudioStory(activeStory);
+        $("audioPauseBtn").onclick = pauseAudioStory;
+        $("audioStopBtn").onclick = stopAudioStory;
+        $("app").querySelectorAll("[data-editcomment]").forEach(b => b.onclick = () => editComment(id, b.dataset.editcomment));
+        $("app").querySelectorAll("[data-delcomment]").forEach(b => b.onclick = () => deleteComment(id, b.dataset.delcomment));
+        if (prev) $("prevEpisode").onclick = () => readStory(prev.id);
+        if (next) $("nextEpisode").onclick = () => readStory(next.id);
+        if (activeStory.seriesKey) $("allEpisodes").onclick = () => renderSeries(activeStory.seriesKey);
+        window.scrollTo(0, 0);
+      } catch (e) { fail(e); }
+    }
+
+    async function deleteComment(storyId, commentId) {
+      if (!ensureNotBanned()) return;
+      if (!confirm("এই মন্তব্যটি মুছে ফেলবেন?")) return;
+      try {
+        await deleteDoc(doc(db, "stories", storyId, "comments", commentId));
+        readStory(storyId, false);
+      } catch (e) { fail(e); }
+    }
+
+    async function editComment(storyId, commentId) {
+      if (!currentUser || !ensureNotBanned()) return;
+      try {
+        const refDoc = doc(db, "stories", storyId, "comments", commentId);
+        const snap = await getDoc(refDoc);
+        if (!snap.exists()) return alert("মন্তব্যটি পাওয়া যায়নি।");
+        const currentText = snap.data().text || "";
+        const nextText = prompt("মন্তব্য এডিট করুন:", currentText);
+        if (nextText === null) return;
+        const trimmed = nextText.trim();
+        if (!trimmed) return alert("মন্তব্য খালি রাখা যাবে না।");
+        await updateDoc(refDoc, { text: trimmed, edited: true, updatedAt: serverTimestamp() });
+        readStory(storyId, false);
+      } catch (e) { fail(e); }
+    }
+
+    async function requireLogin() {
+      if (!currentUser) {
+        openAuth("login");
+        return false;
+      }
+      return true;
+    }
+
+    async function likeStory(id) {
+      if (!await requireLogin()) return;
+      if (!ensureNotBanned()) return;
+
+      try {
+        const storyRef = doc(db, "stories", id);
+        const likeRef = doc(db, "stories", id, "likes", currentUser.uid);
+
+        await runTransaction(db, async (transaction) => {
+          const storySnap = await transaction.get(storyRef);
+          const likeSnap = await transaction.get(likeRef);
+
+          if (!storySnap.exists()) throw new Error("গল্পটি পাওয়া যায়নি।");
+          if (likeSnap.exists()) throw new Error("আপনি ইতিমধ্যে Like দিয়েছেন।");
+
+          const story = storySnap.data();
+          if (story.status !== "published" || story.hiddenByAdmin === true) {
+            throw new Error("এই গল্পে Like দেওয়া যাচ্ছে না।");
+          }
+
+          transaction.set(likeRef, {
+            uid: currentUser.uid,
+            createdAt: serverTimestamp()
+          });
+          transaction.update(storyRef, {
+            likes: (Number(story.likes) || 0) + 1
+          });
+        });
+
+        const idx = stories.findIndex(st => st.id === id);
+        if (idx !== -1) {
+          stories[idx] = { ...stories[idx], likes: (stories[idx].likes || 0) + 1 };
+        }
+        if (activeStory?.id === id) readStory(id, false);
+        else renderHomeGrid();
+      } catch (e) {
+        if (e?.message?.includes("ইতিমধ্যে Like")) alert(e.message);
+        else fail(e);
+      }
+    }
+
+    async function bookmarkStory(id) {
+      if (!await requireLogin()) return;
+      if (!ensureNotBanned()) return;
+      try {
+        const r = doc(db, "users", currentUser.uid, "bookmarks", id);
+        const s = await getDoc(r);
+        if (s.exists()) {
+          await deleteDoc(r);
+          bookmarks.delete(id);
+          removeStoryOffline(id);
+          alert("লাইব্রেরি থেকে সরানো হয়েছে।");
+        } else {
+          await setDoc(r, { storyId: id, createdAt: serverTimestamp() });
+          bookmarks.add(id);
+          const stSnap = await getDoc(doc(db, "stories", id));
+          if (stSnap.exists()) saveStoryOffline({ id: stSnap.id, ...stSnap.data() });
+          alert("লাইব্রেরিতে সংরক্ষিত ও অফলাইনের জন্য সংরক্ষিত হয়েছে।");
+        }
+        if (activeStory?.id === id) readStory(id, false);
+        else renderHomeGrid();
+      } catch (e) { fail(e); }
+    }
+
+    async function addComment(id) {
+      if (!await requireLogin()) return;
+      if (!ensureNotBanned()) return;
+      const text = $("commentText").value.trim();
+      if (!text) return alert("মন্তব্য লিখুন।");
+      try {
+        await addDoc(collection(db, "stories", id, "comments"), {
+          uid: currentUser.uid,
+          name: profile.name,
+          text,
+          createdAt: serverTimestamp()
+        });
+        readStory(id, false);
+      } catch (e) { fail(e); }
+    }
+
+    async function openWrite(id = null) {
+      if (isMaintenanceBlocked()) return renderMaintenanceScreen();
+      if (!await requireLogin()) return;
+      if (!ensureNotBanned()) return;
+      if (!["author", "admin"].includes(profile.role)) return alert("গল্প প্রকাশ করতে Writer account প্রয়োজন।");
+
+      let s = null;
+      if (id) {
+        const snap = await getDoc(doc(db, "stories", id));
+        if (snap.exists()) {
+          s = { id, ...snap.data() };
+          if (s.authorId !== currentUser.uid && profile?.role !== "admin") {
+            alert("আপনার এই লেখাটি সম্পাদনা করার অনুমতি নেই।");
+            return goHome(false);
+          }
+        }
+      }
+
+      const selectedCategory = s?.category || "ছোটগল্প";
+      const eligible = isPartEligible(selectedCategory);
+
+      $("app").innerHTML = `
+        <div class="sectionhead">
+          <h2>${s ? "লেখা সম্পাদনা" : "নতুন লেখা"}</h2>
+          <button class="ghost" id="cancelWrite">← ফিরে যান</button>
+        </div>
+        <div class="panel">
+          <div class="formgrid">
+            <div><label>শিরোনাম</label><input id="wTitle" class="field" value="${esc(s?.title || "")}"></div>
+            <div><label>ধরন</label><select id="wCategory" class="field">${categories.slice(1).map(c => `<option value="${esc(c)}" ${selectedCategory === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+            <div><label>ভাষা</label><select id="wLang" class="field">${["বাংলা", "English", "हिन्दी", "العربية", "Other"].map(c => `<option ${s?.lang === c ? "selected" : ""}>${c}</option>`).join("")}</select></div>
+          </div>
+          <div id="topicWrap" ${selectedCategory === "অন্যান্য" ? "" : 'class="hidden"'}>
+            <label>গল্পটি কী বিষয়ে? (অন্যান্য ক্যাটাগরির জন্য আবশ্যক)</label>
+            <input id="wTopic" class="field" maxlength="120" placeholder="যেমন: রাজনীতি, ইতিহাস, সামাজিক ঘটনা, সায়েন্স ফিকশন" value="${esc(s?.topic || "")}">
+          </div>
+          <div id="episodeOptions" class="${eligible ? "" : "hidden"}" style="background:rgba(22,75,59,.06);padding:14px;border-radius:12px;margin-top:16px">
+            <label style="margin-top:0">এটি কি কোনো সিরিজ / পর্বের অংশ?</label>
+            <p class="small muted">একটি স্বতন্ত্র উপন্যাস বা গল্প হলে এটি বন্ধ রাখুন। একাধিক পর্ব থাকলেই চালু করুন। ছোটগল্প ও কবিতায় এই সুবিধা নেই।</p>
+            <label style="display:flex;align-items:center;gap:9px"><input type="checkbox" id="wIsEpisode" ${s?.seriesKey ? "checked" : ""}> পর্ব আকারে প্রকাশ করব</label>
+            <div id="episodeFields" class="${s?.seriesKey ? "" : "hidden"}">
+              <label>Series / গল্পের নাম</label>
+              <input id="wSeriesTitle" class="field" placeholder="একই সিরিজের সব পর্বে একই নাম দিন" value="${esc(s?.seriesTitle || "")}">
+              <div class="formgrid">
+                <div><label>Episode / Part নম্বর</label><input id="wEpisodeNumber" class="field" type="number" min="1" step="1" placeholder="যেমন: 1" value="${esc(s?.episodeNumber || "")}"></div>
+                <div><label>Episode-এর নাম</label><input id="wEpisodeTitle" class="field" placeholder="যেমন: প্রথম দেখা" value="${esc(s?.episodeTitle || "")}"></div>
+              </div>
+            </div>
+          </div>
+          <label>সংক্ষিপ্ত পরিচিতি</label>
+          <textarea id="wSummary" class="field" rows="2">${esc(s?.summary || "")}</textarea>
+          <label>সম্পূর্ণ লেখা</label>
+          <textarea id="wBody" class="field" rows="14">${esc(s?.body || "")}</textarea>
+          <div class="toolbar" style="margin-top:14px">
+            <button class="soft" id="saveDraft">Draft রাখুন</button>
+            <button class="primary" id="submitStory">Review-এর জন্য জমা দিন</button>
+          </div>
+        </div>`;
+
+      $("cancelWrite").onclick = () => goHome(false);
+      $("wCategory").onchange = () => {
+        const c = $("wCategory").value;
+        const show = isPartEligible(c);
+        $("episodeOptions").classList.toggle("hidden", !show);
+        $("topicWrap").classList.toggle("hidden", c !== "অন্যান্য");
+        if (!show) {
+          $("wIsEpisode").checked = false;
+          $("episodeFields").classList.add("hidden");
+        }
+      };
+      $("wIsEpisode").onchange = () => $("episodeFields").classList.toggle("hidden", !$("wIsEpisode").checked);
+      $("saveDraft").onclick = () => saveStory("draft", s);
+      $("submitStory").onclick = () => saveStory("pending", s);
+    }
+
+    async function saveStory(status, existingStory = null) {
+      if (!ensureNotBanned()) return;
+      const title = $("wTitle").value.trim();
+      const body = $("wBody").value.trim();
+      const category = $("wCategory").value;
+      if (!title || !body) return alert("শিরোনাম ও লেখা পূরণ করুন।");
+
+      const topic = category === "অন্যান্য" ? $("wTopic").value.trim() : "";
+      if (category === "অন্যান্য" && !topic) return alert("অন্যান্য ক্যাটাগরির গল্পটি কী বিষয়ে তা লিখুন।");
+
+      const isEpisode = isPartEligible(category) && $("wIsEpisode").checked;
+      const seriesTitle = isEpisode ? $("wSeriesTitle").value.trim() : "";
+      const episodeNumber = isEpisode ? Number($("wEpisodeNumber").value) : null;
+      const episodeTitle = isEpisode ? $("wEpisodeTitle").value.trim() : "";
+      if (isEpisode && (!seriesTitle || !Number.isInteger(episodeNumber) || episodeNumber < 1 || !episodeTitle)) {
+        return alert("সিরিজের নাম, সঠিক Episode নম্বর এবং Episode-এর নাম পূরণ করুন।");
+      }
+
+      const ownerId = existingStory?.authorId || currentUser.uid;
+      const ownerName = existingStory?.author || profile.name;
+      const ownerVerified = existingStory ? !!existingStory.authorVerified : !!profile.verified;
+
+      const data = {
+        title,
+        body,
+        summary: $("wSummary").value.trim(),
+        category,
+        lang: $("wLang").value,
+        topic: topic || null,
+        seriesTitle: seriesTitle || null,
+        seriesKey: isEpisode ? (ownerId + "__" + seriesSlug(seriesTitle)) : null,
+        episodeNumber: isEpisode ? episodeNumber : null,
+        episodeTitle: episodeTitle || null,
+        author: ownerName,
+        authorId: ownerId,
+        authorVerified: ownerVerified,
+        status,
+        updatedAt: serverTimestamp()
+      };
+
+      try {
+        if (existingStory?.id) {
+          await updateDoc(doc(db, "stories", existingStory.id), data);
+        } else {
+          await addDoc(collection(db, "stories"), {
+            ...data,
+            likes: 0,
+            reads: 0,
+            hiddenByAdmin: false,
+            createdAt: serverTimestamp()
+          });
+        }
+        alert(status === "draft" ? "Draft সংরক্ষিত হয়েছে।" : "Admin review-এর জন্য পাঠানো হয়েছে।");
+        goHome(true);
+      } catch (e) { fail(e); }
+    }
+
+    async function renderLibrary() {
+      if (isMaintenanceBlocked()) return renderMaintenanceScreen();
+      if (!await requireLogin()) return;
+      try {
+        hideProgressBar();
+        const mine = await getDocs(query(collection(db, "stories"), where("authorId", "==", currentUser.uid)));
+        const saved = await getDocs(collection(db, "users", currentUser.uid, "bookmarks"));
+        const savedStories = [];
+        const offlineMap = getOfflineMap();
+        for (const b of saved.docs) {
+          try {
+            const s = await getDoc(doc(db, "stories", b.id));
+            if (s.exists() && !s.data().hiddenByAdmin && s.data().status === "published") {
+              const stObj = { id: s.id, ...s.data() };
+              savedStories.push(stObj);
+              saveStoryOffline(stObj);
+            }
+          } catch (e) {
+            if (offlineMap[b.id] && !offlineMap[b.id].hiddenByAdmin) savedStories.push(offlineMap[b.id]);
+          }
+        }
+        const myStories = mine.docs.map(d => ({ id: d.id, ...d.data() }));
+        $("app").innerHTML = `
+          <div class="sectionhead">
+            <h2>আমার লাইব্রেরি</h2>
+            <button class="primary" id="newStory">+ নতুন লেখা</button>
+          </div>
+          <div class="panel">
+            <h3>আমার লেখা ও Draft</h3>
+            ${myStories.map(s => `
+              <div style="padding:10px 0;border-bottom:1px solid var(--line)">
+                <div class="toolbar" style="justify-content:space-between">
+                  <span><b>${esc(s.title)}</b> <span class="tag">${esc(s.status)}</span>${s.seriesKey ? ` · ${esc(s.seriesTitle)} / Ep ${esc(s.episodeNumber)}` : ""}${s.topic ? ` · ${esc(s.topic)}` : ""}</span>
+                  <button class="soft" data-edit="${s.id}">Edit</button>
+                </div>
+                ${s.status === "rejected" && s.adminNote ? `<p class="small" style="color:var(--red);margin:6px 0 0">অ্যাডমিন নোট: ${esc(s.adminNote)}</p>` : ""}
+              </div>`).join("") || '<p class="muted">এখনো কোনো লেখা নেই।</p>'}
+            <h3 style="margin-top:24px">সংরক্ষিত ও অফলাইন লেখা</h3>
+            <div class="grid">
+              ${savedStories.map(s => `
+                <article class="story">
+                  <div><h3>${esc(s.title)}</h3><p class="muted small">${esc(s.author)} · অফলাইনে উপলব্ধ</p></div>
+                  <div class="toolbar" style="margin-top:10px"><button class="soft" data-read="${s.id}">পড়ুন</button></div>
+                </article>`).join("") || '<p class="muted">কোনো লেখা সংরক্ষণ করেননি।</p>'}
+            </div>
+          </div>`;
+        $("newStory").onclick = () => openWrite();
+        $("app").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => openWrite(b.dataset.edit));
+        $("app").querySelectorAll("[data-read]").forEach(b => b.onclick = () => readStory(b.dataset.read));
+      } catch (e) { fail(e); }
+    }
+
+    /* ====== HIDDEN STAFF / ADMIN LOGIN ====== */
+    function openStaffPortal() {
+      if (currentUser && profile?.role === "admin") { renderAdmin(); return; }
+      if (currentUser && profile?.role !== "admin") { alert("এই অ্যাকাউন্টে প্রবেশের অনুমতি নেই।"); return; }
+      $("modalRoot").innerHTML = `
+        <div class="overlay" id="staffAuthOverlay">
+          <div class="modal">
+            <button class="close" id="closeStaffAuth">×</button>
+            <h2>অ্যাডমিন সাইন-ইন</h2>
+            <label>ইমেইল</label>
+            <input id="staffEmail" class="field" type="email" autocomplete="username" placeholder="আপনার ইমেইল">
+            <label>পাসওয়ার্ড</label>
+            <input id="staffPass" class="field" type="password" autocomplete="current-password" placeholder="আপনার পাসওয়ার্ড">
+            <button class="primary" id="staffSubmit" style="width:100%;margin-top:16px">সাইন-ইন করুন</button>
+          </div>
+        </div>`;
+      $("closeStaffAuth").onclick = closeModal;
+      $("staffAuthOverlay").onclick = e => { if (e.target.id === "staffAuthOverlay") closeModal(); };
+      $("staffSubmit").onclick = submitStaffPortal;
+    }
+
+    async function submitStaffPortal() {
+      const btn = $("staffSubmit");
+      setBusy(btn, true);
+      try {
+        const email = $("staffEmail").value.trim();
+        const password = $("staffPass").value;
+        if (!email || !password) throw new Error("ইমেইল এবং পাসওয়ার্ড পূরণ করুন।");
+
+        const credential = await signInWithEmailAndPassword(auth, email, password);
+        const snap = await getDoc(doc(db, "users", credential.user.uid));
+        if (!snap.exists() || snap.data().role !== "admin") {
+          await signOut(auth);
+          currentUser = null;
+          profile = null;
+          throw new Error("এই অ্যাকাউন্টে অ্যাডমিন অনুমতি নেই।");
+        }
+        currentUser = credential.user;
+        profile = { uid: credential.user.uid, ...snap.data() };
+        $("accountBtn").textContent = (profile.name || "Account").split(" ")[0];
+        closeModal();
+        await renderAdmin();
+      } catch (e) { fail(e); }
+      finally { setBusy(btn, false); }
+    }
+
+    function openAuth(mode = "login") {
+      $("modalRoot").innerHTML = `
+        <div class="overlay" id="authOverlay">
+          <div class="modal">
+            <button class="close" id="closeAuth">×</button>
+            <h2>গল্পঘরে স্বাগতম</h2>
+            <div class="tabs">
+              <button id="loginTab" class="${mode === "login" ? "active" : ""}">লগইন</button>
+              <button id="signupTab" class="${mode === "signup" ? "active" : ""}">রেজিস্ট্রেশন</button>
+            </div>
+            <div id="authFields"></div>
+          </div>
+        </div>`;
+      $("closeAuth").onclick = closeModal;
+      $("authOverlay").onclick = e => { if (e.target.id === "authOverlay") closeModal(); };
+      $("loginTab").onclick = () => authMode("login");
+      $("signupTab").onclick = () => authMode("signup");
+      authMode(mode);
+    }
+
+    function authMode(mode) {
+      $("loginTab").classList.toggle("active", mode === "login");
+      $("signupTab").classList.toggle("active", mode === "signup");
+      $("authFields").innerHTML = `
+        ${mode === "signup" ? '<label>নাম</label><input id="authName" class="field" placeholder="আপনার নাম">' : ''}
+        <label>ইমেইল</label><input id="authEmail" class="field" type="email" autocomplete="email">
+        <label>পাসওয়ার্ড</label><input id="authPass" class="field" type="password" minlength="6" autocomplete="${mode === "login" ? "current-password" : "new-password"}">
+        ${mode === "signup" ? '<label>অ্যাকাউন্টের ধরন</label><select id="authRole" class="field"><option value="reader">পাঠক</option><option value="author">লেখক</option></select>' : ''}
+        <button class="primary" id="authSubmit" style="width:100%;margin-top:16px">${mode === "login" ? "লগইন" : "অ্যাকাউন্ট তৈরি করুন"}</button>`;
+      $("authSubmit").onclick = () => submitAuth(mode);
+    }
+
+    async function submitAuth(mode) {
+      const btn = $("authSubmit");
+      setBusy(btn, true);
+      try {
+        const email = $("authEmail").value.trim();
+        const password = $("authPass").value;
+        if (mode === "login") {
+          await signInWithEmailAndPassword(auth, email, password);
+        } else {
+          const name = $("authName").value.trim();
+          const selectedRole = $("authRole").value;
+          const role = selectedRole === "author" ? "author" : "reader";
+          if (!name) throw new Error("আপনার নাম লিখুন।");
+          const cred = await createUserWithEmailAndPassword(auth, email, password);
+          signupProfile = { uid: cred.user.uid, name, email, role, verified: false, banned: false };
+          await updateProfile(cred.user, { displayName: name });
+          await setDoc(doc(db, "users", cred.user.uid), { ...signupProfile, createdAt: serverTimestamp() });
+          profile = signupProfile;
+          signupProfile = null;
+        }
+        closeModal();
+      } catch (e) { fail(e); }
+      finally { setBusy(btn, false); }
+    }
+
+    function closeModal() { $("modalRoot").innerHTML = ""; }
+    async function logout() {
+      closeModal();
+      await signOut(auth);
+      goHome(true);
+    }
+
+    /* ====== ADMIN DASHBOARD ====== */
+    async function renderAdmin(defaultTab = "pending") {
+      if (profile?.role !== "admin") return alert("প্রবেশের অনুমতি নেই।");
+      try {
+        hideProgressBar();
+        const [all, users, settingSnap] = await Promise.all([
+          getDocs(collection(db, "stories")),
+          getDocs(collection(db, "users")),
+          getDoc(doc(db, "settings", "app"))
+        ]);
+        if (settingSnap.exists()) appSettingsCache = settingSnap.data();
+        const records = all.docs.map(d => ({ id: d.id, ...d.data() }));
+        const people = users.docs.map(d => ({ uid: d.id, ...d.data() }));
+        const pending = records.filter(s => s.status === "pending");
+        const published = records.filter(s => s.status === "published");
+        const totalReads = records.reduce((a, b) => a + (b.reads || 0), 0);
+
+        $("app").innerHTML = `
+          <div class="sectionhead">
+            <div><span class="eyebrow">CONTROL CENTER</span><h2>Admin Dashboard</h2></div>
+            <button class="danger" id="adminLogout">Logout</button>
+          </div>
+          <div class="stats">
+            <div class="stat"><strong>${people.length}</strong><span>ব্যবহারকারী</span></div>
+            <div class="stat"><strong>${records.length}</strong><span>মোট লেখা (${totalReads} পাঠ)</span></div>
+            <div class="stat"><strong>${pending.length}</strong><span>Review Pending</span></div>
+            <div class="stat"><strong>${published.length}</strong><span>প্রকাশিত</span></div>
+          </div>
+          <div class="tabs">
+            <button class="${defaultTab === "pending" ? "active" : ""}" data-admin="pending">Review Queue</button>
+            <button class="${defaultTab === "stories" ? "active" : ""}" data-admin="stories">সব লেখা</button>
+            <button class="${defaultTab === "users" ? "active" : ""}" data-admin="users">ব্যবহারকারী</button>
+            <button class="${defaultTab === "messages" ? "active" : ""}" data-admin="messages">মেসেজ Inbox</button>
+            <button class="${defaultTab === "notify" ? "active" : ""}" data-admin="notify">Popup নোটিশ ও ভার্সন</button>
+            <button class="${defaultTab === "settings" ? "active" : ""}" data-admin="settings">App Settings</button>
+          </div>
+          <div class="panel" id="adminContent"></div>`;
+
+        $("adminLogout").onclick = logout;
+        $("app").querySelectorAll("[data-admin]").forEach(b => b.onclick = () => adminTab(b.dataset.admin, records, people));
+        adminTab(defaultTab, records, people);
+      } catch (e) { fail(e); }
+    }
+
+    function adminTab(tab, records, people) {
+      $("app").querySelectorAll("[data-admin]").forEach(b => b.classList.toggle("active", b.dataset.admin === tab));
+      const el = $("adminContent");
+
+      if (tab === "pending" || tab === "stories") {
+        el.innerHTML = `
+          <h3>${tab === "pending" ? "অনুমোদনের অপেক্ষায়" : "সকল লেখা নিয়ন্ত্রণ"}</h3>
+          <div class="formgrid" style="margin-bottom:14px">
+            <div><label style="margin-top:0">লেখা বা Writer ID দিয়ে সার্চ করুন</label><input id="adminStorySearch" class="field" placeholder="গল্পের নাম, লেখকের নাম বা Author ID…"></div>
+            <div><label style="margin-top:0">নির্দিষ্ট Writer ID ফিল্টার</label><input id="adminAuthorIdFilter" class="field" placeholder="Exact বা Partial Writer UID…"></div>
+          </div>
+          <div id="adminStoryTableWrap"></div>`;
+
+        const drawStoryRows = () => {
+          const qText = ($("adminStorySearch").value || "").trim().toLowerCase();
+          const qUid = ($("adminAuthorIdFilter").value || "").trim().toLowerCase();
+          const rows = records.filter(s => {
+            if (tab === "pending" && s.status !== "pending") return false;
+            const matchUid = !qUid || String(s.authorId || "").toLowerCase().includes(qUid);
+            const matchText = !qText || (
+              String(s.title || "").toLowerCase().includes(qText) ||
+              String(s.author || "").toLowerCase().includes(qText) ||
+              String(s.authorId || "").toLowerCase().includes(qText) ||
+              String(s.category || "").toLowerCase().includes(qText)
+            );
+            return matchUid && matchText;
+          });
+          $("adminStoryTableWrap").innerHTML = `
+            <div style="overflow:auto">
+              <table>
+                <thead><tr><th>শিরোনাম</th><th>লেখক ও ID</th><th>পাঠ/লাইক</th><th>Status</th><th>অ্যাকশন</th></tr></thead>
+                <tbody>
+                  ${rows.map(s => `
+                    <tr>
+                      <td><b>${esc(s.title)}</b><br><span class="small muted">${esc(s.category || "")}</span></td>
+                      <td>${esc(s.author)}<br><span class="small muted" style="word-break:break-all">ID: <code>${esc(s.authorId || "—")}</code></span></td>
+                      <td>👁 ${s.reads || 0} · ♡ ${s.likes || 0}</td>
+                      <td>${esc(s.status)}${s.hiddenByAdmin ? ' <span class="tag">Hidden</span>' : ""}</td>
+                      <td>
+                        <button class="soft" data-preview="${s.id}">দেখুন</button>
+                        ${s.status === "pending" ? `<button class="soft" data-approve="${s.id}">Approve</button> <button class="danger" data-reject="${s.id}">Reject</button>` : ""}
+                        ${s.status === "published" ? `<button class="soft" data-hide="${s.id}" data-hval="${!s.hiddenByAdmin}">${s.hiddenByAdmin ? "Unhide" : "Hide"}</button>` : ""}
+                        <button class="danger" data-delete="${s.id}">Delete</button>
+                      </td>
+                    </tr>`).join("") || '<tr><td colspan="5">কোনো রেকর্ড নেই।</td></tr>'}
+                </tbody>
+              </table>
+            </div>`;
+          $("adminStoryTableWrap").querySelectorAll("[data-preview]").forEach(b => b.onclick = () => previewStoryModal(records.find(r => r.id === b.dataset.preview)));
+          $("adminStoryTableWrap").querySelectorAll("[data-approve]").forEach(b => b.onclick = () => moderate(b.dataset.approve, "published", ""));
+          $("adminStoryTableWrap").querySelectorAll("[data-reject]").forEach(b => b.onclick = () => {
+            const note = prompt("লেখককে জানানোর জন্য রিজেক্ট করার কারণ লিখুন (ঐচ্ছিক):") || "";
+            moderate(b.dataset.reject, "rejected", note);
+          });
+          $("adminStoryTableWrap").querySelectorAll("[data-hide]").forEach(b => b.onclick = () => toggleHideStory(b.dataset.hide, b.dataset.hval === "true"));
+          $("adminStoryTableWrap").querySelectorAll("[data-delete]").forEach(b => b.onclick = () => deleteStory(b.dataset.delete));
+        };
+        drawStoryRows();
+        $("adminStorySearch").addEventListener("input", drawStoryRows);
+        $("adminAuthorIdFilter").addEventListener("input", drawStoryRows);
+      }
+
+      if (tab === "users") {
+        el.innerHTML = `
+          <h3>ব্যবহারকারী, Writer ID Search, Role ও Verification</h3>
+          <div style="margin-bottom:14px">
+            <label style="margin-top:0">Writer ID, নাম বা ইমেইল দিয়ে খুঁজুন</label>
+            <input id="adminUserSearch" class="field" style="max-width:460px" placeholder="UID, নাম বা ইমেইল লিখুন…">
+          </div>
+          <div id="adminUserTableWrap"></div>`;
+
+        const drawUserRows = () => {
+          const qU = ($("adminUserSearch").value || "").trim().toLowerCase();
+          const filteredPeople = people.filter(u => !qU || (
+            String(u.uid || "").toLowerCase().includes(qU) ||
+            String(u.name || "").toLowerCase().includes(qU) ||
+            String(u.email || "").toLowerCase().includes(qU) ||
+            String(u.role || "").toLowerCase().includes(qU)
+          ));
+          $("adminUserTableWrap").innerHTML = `
+            <div style="overflow:auto">
+              <table>
+                <thead><tr><th>নাম ও ID</th><th>ইমেইল</th><th>Role</th><th>অবস্থা</th><th>অ্যাকশন</th></tr></thead>
+                <tbody>
+                  ${filteredPeople.map(u => `
+                    <tr>
+                      <td>${esc(u.name)} ${u.verified ? '<span class="verified">✓</span>' : ""}<br><span class="small muted" style="word-break:break-all">ID: <code>${esc(u.uid)}</code></span></td>
+                      <td>${esc(u.email)}</td>
+                      <td>
+                        <select data-roleuid="${u.uid}" class="field" style="width:auto;padding:5px 8px">
+                          <option value="reader" ${u.role === "reader" ? "selected" : ""}>reader</option>
+                          <option value="author" ${u.role === "author" ? "selected" : ""}>author</option>
+                          <option value="admin" ${u.role === "admin" ? "selected" : ""}>admin</option>
+                        </select>
+                      </td>
+                      <td>${u.banned ? '<span style="color:var(--red);font-weight:700">Banned</span>' : '<span class="muted">Active</span>'}</td>
+                      <td>
+                        ${u.role === "author" ? `<button class="soft" data-verify="${u.uid}" data-value="${!u.verified}">${u.verified ? "টিক সরান" : "Verified ✓"}</button>` : ""}
+                        <button class="${u.banned ? "soft" : "danger"}" data-ban="${u.uid}" data-bval="${!u.banned}">${u.banned ? "Unban" : "Ban"}</button>
+                      </td>
+                    </tr>`).join("") || '<tr><td colspan="5">কোনো ব্যবহারকারী পাওয়া যায়নি।</td></tr>'}
+                </tbody>
+              </table>
+            </div>`;
+          $("adminUserTableWrap").querySelectorAll("[data-roleuid]").forEach(sel => sel.onchange = () => changeUserRole(sel.dataset.roleuid, sel.value));
+          $("adminUserTableWrap").querySelectorAll("[data-verify]").forEach(b => b.onclick = () => verifyWriter(b.dataset.verify, b.dataset.value === "true"));
+          $("adminUserTableWrap").querySelectorAll("[data-ban]").forEach(b => b.onclick = () => toggleBanUser(b.dataset.ban, b.dataset.bval === "true"));
+        };
+        drawUserRows();
+        $("adminUserSearch").addEventListener("input", drawUserRows);
+      }
+
+      if (tab === "messages") {
+        el.innerHTML = `<h3>ইউজার মেসেজ Inbox</h3><p class="small muted">ইউজারদের পাঠানো মেসেজ দেখুন ও রিপ্লাই দিন।</p><div id="adminMsgsWrap">লোড হচ্ছে…</div>`;
+        getDocs(collection(db, "supportMessages")).then(snap => {
+          const list = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.seconds || 0) - (a.createdAt?.seconds || 0));
+          $("adminMsgsWrap").innerHTML = list.map(m => `
+            <div class="msg-item ${m.reply ? 'admin-reply' : ''}">
+              <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                <b>${esc(m.userName || "User")}</b>
+                <span class="small muted">${esc(m.userEmail || "")} · ID: <code>${esc(m.userId || "")}</code></span>
+              </div>
+              <p style="margin:6px 0">${esc(m.message)}</p>
+              <input class="field" data-replyinput="${m.id}" placeholder="রিপ্লাই লিখুন…" value="${esc(m.reply || "")}">
+              <div class="toolbar" style="margin-top:8px">
+                <button class="primary small" data-sendreply="${m.id}">রিপ্লাই পাঠান</button>
+                <button class="danger small" data-delmsg="${m.id}">মুছুন</button>
+              </div>
+            </div>`).join("") || '<p class="muted">কোনো মেসেজ নেই।</p>';
+
+          $("adminMsgsWrap").querySelectorAll("[data-sendreply]").forEach(b => {
+            b.onclick = async () => {
+              const mid = b.dataset.sendreply;
+              const replyText = (document.querySelector(`[data-replyinput="${mid}"]`)?.value || "").trim();
+              if (!replyText) return alert("রিপ্লাই লিখুন।");
+              try {
+                await updateDoc(doc(db, "supportMessages", mid), { reply: replyText, status: "replied", repliedAt: serverTimestamp() });
+                alert("রিপ্লাই পাঠানো হয়েছে!");
+                adminTab("messages", records, people);
+              } catch (e) { fail(e); }
+            };
+          });
+          $("adminMsgsWrap").querySelectorAll("[data-delmsg]").forEach(b => {
+            b.onclick = async () => {
+              if (!confirm("এই মেসেজটি মুছে ফেলবেন?")) return;
+              try {
+                await deleteDoc(doc(db, "supportMessages", b.dataset.delmsg));
+                adminTab("messages", records, people);
+              } catch (e) { fail(e); }
+            };
+          });
+        }).catch(e => {
+          $("adminMsgsWrap").innerHTML = '<p class="muted">মেসেজ লোড করা যায়নি।</p>';
+          console.warn(e);
+        });
+      }
+
+      if (tab === "notify") {
+        const s = appSettingsCache || {};
+        el.innerHTML = `
+          <h3>User Panel Popup নোটিফিকেশন</h3>
+          <p class="small muted">এখান থেকে নোটিশ পাঠালে ইউজাররা অ্যাপ বা ওয়েবসাইট ওপেন করলেই পপআপ দেখতে পাবে।</p>
+          <label>নোটিশের শিরোনাম</label><input id="noticeTitleInput" class="field" placeholder="যেমন: নতুন গল্প প্রতিযোগিতা শুরু হয়েছে!" value="${esc(s.noticeTitle || "")}">
+          <label>বিস্তারিত বার্তা</label><textarea id="noticeBodyInput" class="field" rows="4" placeholder="ইউজারদের জন্য বার্তা লিখুন…">${esc(s.noticeBody || "")}</textarea>
+          <label style="display:flex;align-items:center;gap:8px;margin-top:12px"><input type="checkbox" id="noticeActiveInput" ${s.noticeActive ? "checked" : ""}> ইউজারদের জন্য পপআপ চালু রাখুন</label>
+          <div class="toolbar" style="margin-top:14px"><button class="primary" id="saveNoticeBtn">নতুন Popup নোটিশ প্রকাশ করুন</button><button class="danger" id="disableNoticeBtn">নোটিশ বন্ধ করুন</button></div>
+          <hr style="margin:24px 0;border:0;border-top:1px solid var(--line)">
+          <h3>হোমপেজ Top Announcement Banner</h3>
+          <label>ব্যানার বার্তা</label><input id="topBannerInput" class="field" placeholder="যেমন: ঈদ বিশেষ গল্প সংখ্যা চলছে!" value="${esc(s.topBannerText || "")}">
+          <label style="display:flex;align-items:center;gap:8px;margin-top:10px"><input type="checkbox" id="topBannerActiveInput" ${s.topBannerActive ? "checked" : ""}> হোমপেজে ব্যানার দেখান</label>
+          <button class="soft" id="saveBannerBtn" style="margin-top:12px">ব্যানার সেভ করুন</button>
+          <hr style="margin:24px 0;border:0;border-top:1px solid var(--line)">
+          <h3>App ভার্সন ও Update Popup নিয়ন্ত্রণ</h3>
+          <p class="small muted">বর্তমান কোডের ভার্সন: <strong>v${esc(window.APP_VERSION)}</strong>।</p>
+          <div class="formgrid">
+            <div><label>সর্বশেষ অ্যাপ ভার্সন</label><input id="latestVerInput" class="field" placeholder="যেমন: 1.0.0" value="${esc(s.latestVersion || window.APP_VERSION)}"></div>
+            <div><label>আপডেট নোট</label><input id="updateNotesInput" class="field" placeholder="কী নতুন এসেছে তা লিখুন" value="${esc(s.updateNotes || "")}"></div>
+          </div>
+          <label>আপডেট লিংক (ঐচ্ছিক — যেমন: Uptodown ডাউনলোড পেজ লিংক)</label>
+          <input id="updateUrlInput" class="field" placeholder="https://golpoghor.en.uptodown.com/android" value="${esc(s.updateUrl || "")}">
+          <button class="soft" id="saveVersionBtn" style="margin-top:14px">ভার্সন তথ্য সংরক্ষণ করুন</button>`;
+
+        $("saveNoticeBtn").onclick = async () => {
+          const title = $("noticeTitleInput").value.trim();
+          const body = $("noticeBodyInput").value.trim();
+          const active = $("noticeActiveInput").checked;
+          if (!body) return alert("নোটিশের বার্তা লিখুন।");
+          try {
+            const noticeId = "notice_" + Date.now();
+            const payload = { noticeTitle: title || "গল্পঘর নোটিশ", noticeBody: body, noticeActive: active, noticeId, updatedAt: serverTimestamp(), updatedBy: currentUser.uid };
+            await setDoc(doc(db, "settings", "app"), payload, { merge: true });
+            appSettingsCache = { ...appSettingsCache, ...payload };
+            alert("নতুন নোটিশ সেভ হয়েছে!");
+          } catch (e) { fail(e); }
+        };
+        $("disableNoticeBtn").onclick = async () => {
+          try {
+            await setDoc(doc(db, "settings", "app"), { noticeActive: false, updatedAt: serverTimestamp() }, { merge: true });
+            appSettingsCache.noticeActive = false;
+            $("noticeActiveInput").checked = false;
+            alert("নোটিশ পপআপ বন্ধ করা হয়েছে।");
+          } catch (e) { fail(e); }
+        };
+        $("saveBannerBtn").onclick = async () => {
+          const topBannerText = $("topBannerInput").value.trim();
+          const topBannerActive = $("topBannerActiveInput").checked;
+          try {
+            await setDoc(doc(db, "settings", "app"), { topBannerText, topBannerActive, updatedAt: serverTimestamp() }, { merge: true });
+            appSettingsCache = { ...appSettingsCache, topBannerText, topBannerActive };
+            alert("ব্যানার সংরক্ষিত হয়েছে!");
+          } catch (e) { fail(e); }
+        };
+        $("saveVersionBtn").onclick = async () => {
+          const latestVersion = $("latestVerInput").value.trim();
+          const updateNotes = $("updateNotesInput").value.trim();
+          const updateUrl = $("updateUrlInput").value.trim();
+          if (!latestVersion) return alert("ভার্সন নম্বর লিখুন।");
+          try {
+            const payload = { latestVersion, updateNotes, updateUrl, updatedAt: serverTimestamp() };
+            await setDoc(doc(db, "settings", "app"), payload, { merge: true });
+            appSettingsCache = { ...appSettingsCache, ...payload };
+            alert("অ্যাপ ভার্সন তথ্য সংরক্ষিত হয়েছে।");
+          } catch (e) { fail(e); }
+        };
+      }
+
+      if (tab === "settings") {
+        const maintenanceMode = !!appSettingsCache?.maintenanceMode;
+        const shareBaseUrl = appSettingsCache?.shareBaseUrl || "";
+        el.innerHTML = `
+          <h3>App Logo</h3>
+          <p class="small muted">লোগো আপলোড করলে অ্যাপের হেডারে স্বয়ংক্রিয়ভাবে যুক্ত হবে।</p>
+          <label>লোগো নির্বাচন</label><input type="file" id="logoFile" class="field" accept="image/png,image/jpeg,image/webp">
+          <button class="primary" id="uploadLogo" style="margin-top:12px">লোগো আপলোড করুন</button>
+          <hr style="margin:24px 0;border:0;border-top:1px solid var(--line)">
+          <h3>গল্প শেয়ার লিংক (ঐচ্ছিক)</h3>
+          <p class="small muted">আপনার ওয়েব ভার্সন থাকলে তার লিংক দিন (যেমন https://yoursite.com), তাহলে শেয়ার বাটনে ক্লিক করলে ওই লিংক শেয়ার হবে।</p>
+          <input type="text" id="shareBaseUrlInput" class="field" placeholder="https://example.com" value="${esc(shareBaseUrl)}">
+          <button class="soft" id="saveShareUrlBtn" style="margin-top:10px">সেভ করুন</button>
+          <hr style="margin:24px 0;border:0;border-top:1px solid var(--line)">
+          <h3>Maintenance Mode</h3>
+          <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="maintCheck" ${maintenanceMode ? "checked" : ""}> মেইনটেন্যান্স মোড সক্রিয় রাখুন</label>
+          <button class="soft" id="saveMaintBtn" style="margin-top:10px">সেভ করুন</button>`;
+
+        $("uploadLogo").onclick = uploadLogo;
+        $("saveShareUrlBtn").onclick = async () => {
+          const shareBase = $("shareBaseUrlInput").value.trim();
+          try {
+            await setDoc(doc(db, "settings", "app"), { shareBaseUrl: shareBase, updatedAt: serverTimestamp() }, { merge: true });
+            appSettingsCache.shareBaseUrl = shareBase;
+            alert("শেয়ার লিংক সেভ হয়েছে।");
+          } catch (e) { fail(e); }
+        };
+        $("saveMaintBtn").onclick = async () => {
+          const m = $("maintCheck").checked;
+          try {
+            await setDoc(doc(db, "settings", "app"), { maintenanceMode: m, updatedAt: serverTimestamp() }, { merge: true });
+            appSettingsCache.maintenanceMode = m;
+            alert("Maintenance সেটিংস আপডেট হয়েছে।");
+          } catch (e) { fail(e); }
+        };
+      }
+    }
+
+    function previewStoryModal(story) {
+      if (!story) return;
+      $("modalRoot").innerHTML = `
+        <div class="overlay" id="prevOverlay">
+          <div class="modal" style="width:min(680px,100%)">
+            <button class="close" id="closePrev">×</button>
+            <span class="tag">${esc(story.category || "")}</span>
+            <h2 style="margin:8px 0">${esc(story.title)}</h2>
+            <p class="muted small">লেখক: ${esc(story.author)} · Status: ${esc(story.status)}</p>
+            <p style="white-space:pre-wrap;line-height:1.75;margin-top:14px">${esc(story.body)}</p>
+          </div>
+        </div>`;
+      $("closePrev").onclick = closeModal;
+      $("prevOverlay").onclick = e => { if (e.target.id === "prevOverlay") closeModal(); };
+    }
+
+    async function moderate(id, status, adminNote) {
+      try {
+        await updateDoc(doc(db, "stories", id), {
+          status,
+          adminNote: adminNote || "",
+          reviewedBy: currentUser.uid,
+          reviewedAt: serverTimestamp()
+        });
+        renderAdmin("pending");
+      } catch (e) { fail(e); }
+    }
+
+    async function toggleHideStory(id, hiddenByAdmin) {
+      try {
+        await updateDoc(doc(db, "stories", id), { hiddenByAdmin, updatedAt: serverTimestamp() });
+        renderAdmin("stories");
+      } catch (e) { fail(e); }
+    }
+
+    async function deleteStory(id) {
+      if (!confirm("এই লেখা স্থায়ীভাবে মুছে ফেলবেন?")) return;
+      try {
+        await deleteDoc(doc(db, "stories", id));
+        renderAdmin("stories");
+      } catch (e) { fail(e); }
+    }
+
+    async function verifyWriter(uid, verified) {
+      try {
+        await updateDoc(doc(db, "users", uid), { verified });
+        const q = await getDocs(query(collection(db, "stories"), where("authorId", "==", uid)));
+        for (const item of q.docs) {
+          await updateDoc(doc(db, "stories", item.id), { authorVerified: verified });
+        }
+        renderAdmin("users");
+      } catch (e) { fail(e); }
+    }
+
+    async function changeUserRole(uid, role) {
+      try {
+        await updateDoc(doc(db, "users", uid), { role });
+        alert("Role আপডেট হয়েছে।");
+      } catch (e) { fail(e); }
+    }
+
+    async function toggleBanUser(uid, banned) {
+      try {
+        await updateDoc(doc(db, "users", uid), { banned });
+        renderAdmin("users");
+      } catch (e) { fail(e); }
+    }
+
+    async function uploadLogo() {
+      const file = $("logoFile").files[0];
+      if (!file) return alert("একটি লোগো ফাইল নির্বাচন করুন।");
+      if (file.size > 2 * 1024 * 1024) return alert("লোগো সর্বোচ্চ 2MB হতে পারবে।");
+      try {
+        const r = ref(storage, "app/logo-" + Date.now());
+        await uploadBytes(r, file, { contentType: file.type });
+        const url = await getDownloadURL(r);
+        await setDoc(doc(db, "settings", "app"), { logoUrl: url, updatedAt: serverTimestamp(), updatedBy: currentUser.uid }, { merge: true });
+        setLogo(url);
+        alert("অ্যাপের লোগো আপডেট হয়েছে।");
+      } catch (e) { fail(e); }
+    }
+
+    $("brandMark").addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      secretTapCount += 1;
+      clearTimeout(secretTapTimer);
+      secretTapTimer = setTimeout(() => { secretTapCount = 0; }, 1800);
+      if (secretTapCount >= 5) {
+        secretTapCount = 0;
+        openStaffPortal();
+      }
+    });
+
+    $("homeLink").onclick = e => { e.preventDefault(); goHome(false); };
+    $("exploreBtn").onclick = () => goHome(false);
+    $("writeBtn").onclick = () => openWrite();
+    $("libraryBtn").onclick = renderLibrary;
+    $("supportBtn").onclick = openUserMessagesModal;
+
+    function openUserProfileModal() {
+      $("modalRoot").innerHTML = `
+        <div class="overlay" id="profileOverlay">
+          <div class="modal">
+            <button class="close" id="profileClose">×</button>
+            <h2>${esc(profile.name)}</h2>
+            <p class="muted small">${esc(profile.email)} · ${esc(profile.role)} ${profile.verified ? '<span class="verified">✓ Verified</span>' : ""}</p>
+            <p class="small muted" style="word-break:break-all">User ID: <code>${esc(profile.uid)}</code></p>
+            <label>নাম পরিবর্তন করুন</label>
+            <input id="editProfileNameInput" class="field" value="${esc(profile.name || "")}" placeholder="আপনার নতুন নাম">
+            <div class="toolbar" style="margin-top:14px">
+              <button class="primary" id="saveProfileNameBtn">নাম সেভ করুন</button>
+              ${profile?.role === "admin" ? `<button class="goldbtn" id="profileAdminBtn">Admin Panel</button>` : ""}
+              <button class="soft" id="profileMessages">অ্যাডমিনকে মেসেজ</button>
+              <button class="soft" id="profileLibrary">আমার লাইব্রেরি</button>
+              <button class="danger" id="profileLogout">Logout</button>
+            </div>
+          </div>
+        </div>`;
+      $("profileClose").onclick = closeModal;
+      $("profileOverlay").onclick = e => { if (e.target.id === "profileOverlay") closeModal(); };
+      if ($("profileAdminBtn")) $("profileAdminBtn").onclick = () => { closeModal(); renderAdmin(); };
+      $("profileMessages").onclick = () => { closeModal(); openUserMessagesModal(); };
+      $("profileLibrary").onclick = () => { closeModal(); renderLibrary(); };
+      $("profileLogout").onclick = logout;
+      $("saveProfileNameBtn").onclick = async () => {
+        const btn = $("saveProfileNameBtn");
+        const newName = ($("editProfileNameInput").value || "").trim();
+        if (!newName) return alert("সঠিক নাম লিখুন।");
+        setBusy(btn, true);
+        try {
+          await updateProfile(currentUser, { displayName: newName });
+          await setDoc(doc(db, "users", currentUser.uid), { name: newName, updatedAt: serverTimestamp() }, { merge: true });
+          const userStories = await getDocs(query(collection(db, "stories"), where("authorId", "==", currentUser.uid)));
+          for (const item of userStories.docs) {
+            await updateDoc(doc(db, "stories", item.id), { author: newName });
+          }
+          profile.name = newName;
+          $("accountBtn").textContent = (newName.split(" ")[0] || "Account");
+          alert("আপনার নাম সফলভাবে আপডেট হয়েছে!");
+          closeModal();
+          renderHome(true);
+        } catch (e) { fail(e); }
+        finally { setBusy(btn, false); }
+      };
+    }
+
+    $("accountBtn").onclick = () => {
+      if (!currentUser) openAuth();
+      else openUserProfileModal();
+    };
+    $("year").textContent = new Date().getFullYear();
+    $("appVerLabel").textContent = "v" + window.APP_VERSION;
+
+    onAuthStateChanged(auth, async u => {
+      currentUser = u;
+      try {
+        profile = u ? await loadProfile(u) : null;
+        $("accountBtn").textContent = u ? ((profile.name || "Account").split(" ")[0] || "Account") : "লগইন";
+        await loadSettings();
+        window.__APP_READY = true;
+        const params = new URLSearchParams(location.search);
+        const sharedStoryId = params.get("story");
+        if (sharedStoryId) {
+          await refreshStories();
+          await readStory(sharedStoryId, true);
+        } else {
+          await renderHome(true);
+        }
+      } catch (e) {
+        window.__APP_READY = true;
+        fail(e);
+      }
+    });
+  </script>
+</body>
+</html>
