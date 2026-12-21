@@ -56,7 +56,7 @@ import {
   normalizeHttpUrl,
   sanitizeCsvCell,
 } from '../../utils/storyUtils';
-import { APP_VERSION, friendlyFirebaseError } from '../../firebase/config';
+import { APP_VERSION, auth, friendlyFirebaseError } from '../../firebase/config';
 
 type AdminTab =
   | 'overview'
@@ -151,10 +151,59 @@ export const AdminPanelView: React.FC = () => {
   };
 
   useEffect(() => {
-    if (isStaffRole(profile?.role)) {
+    if (auth.currentUser && isStaffRole(profile?.role)) {
       void loadAll();
     }
-  }, [profile?.role]);
+  }, [profile?.role, profile?.uid]);
+
+  const authorStoryStats = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        authorId: string;
+        name: string;
+        total: number;
+        published: number;
+        pending: number;
+        draft: number;
+        rejected: number;
+        reads: number;
+        likes: number;
+        verified: boolean;
+      }
+    >();
+    for (const s of stories) {
+      const key = s.authorId || `name:${s.author || 'unknown'}`;
+      const cur = map.get(key) || {
+        authorId: s.authorId || '',
+        name: s.author || 'অজানা লেখক',
+        total: 0,
+        published: 0,
+        pending: 0,
+        draft: 0,
+        rejected: 0,
+        reads: 0,
+        likes: 0,
+        verified: !!s.authorVerified,
+      };
+      cur.total += 1;
+      if (s.status === 'published') cur.published += 1;
+      else if (s.status === 'pending') cur.pending += 1;
+      else if (s.status === 'draft') cur.draft += 1;
+      else if (s.status === 'rejected') cur.rejected += 1;
+      cur.reads += Number(s.reads) || 0;
+      cur.likes += Number(s.likes) || 0;
+      if (s.authorVerified) cur.verified = true;
+      if (!cur.name && s.author) cur.name = s.author;
+      map.set(key, cur);
+    }
+    return map;
+  }, [stories]);
+
+  const sortedAuthorStats = useMemo(
+    () => Array.from(authorStoryStats.values()).sort((a, b) => b.total - a.total || b.reads - a.reads),
+    [authorStoryStats]
+  );
 
   const kpis = useMemo(() => {
     const published = stories.filter((s) => s.status === 'published').length;
@@ -277,11 +326,30 @@ export const AdminPanelView: React.FC = () => {
 
       {!loading && tab === 'overview' && (
         <div className="space-y-6">
+          {Object.keys(loadErrors).length > 0 && (
+            <div className="rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] px-4 py-3 text-xs text-[var(--gg-danger)] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                কিছু ডেটা লোড করতে অনুমতি সমস্যা হয়েছে:{' '}
+                <strong>{Object.entries(loadErrors).map(([k, v]) => `${k} (${v})`).join(', ')}</strong>।
+                Firebase প্রজেক্টে সর্বশেষ <strong>firestore.rules</strong> ডিপ্লয় করুন এবং আপনার অ্যাকাউন্টের <code>role</code> <strong>admin</strong> আছে কি না যাচাই করুন।
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                className="px-3 py-1 rounded-lg bg-[var(--gg-danger)] text-white font-semibold shrink-0"
+              >
+                পুনরায় চেষ্টা করুন
+              </button>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 tabular-nums">
             <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5">
               <p className="text-xs text-[var(--gg-muted)]">মোট ব্যবহারকারী</p>
               <p className="text-3xl font-bold text-[var(--gg-brand)] mt-1">{users.length}</p>
-              <p className="text-xs text-[var(--gg-muted)] mt-1">{kpis.writers} লেখক · {kpis.verifiedWriters} ভেরিফায়েড</p>
+              <p className="text-xs text-[var(--gg-muted)] mt-1">
+                {users.length > 0 ? kpis.writers : sortedAuthorStats.length} লেখক · {kpis.verifiedWriters} ভেরিফায়েড
+              </p>
             </div>
             <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5">
               <p className="text-xs text-[var(--gg-muted)]">মোট লেখা</p>
@@ -299,6 +367,74 @@ export const AdminPanelView: React.FC = () => {
             </div>
           </div>
 
+          <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="font-literary text-xl font-bold">লেখকভিত্তিক গল্পের পরিসংখ্যান ({sortedAuthorStats.length})</h2>
+              {isFullAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setTab('users')}
+                  className="text-xs font-semibold text-[var(--gg-brand)] hover:underline"
+                >
+                  সব ব্যবহারকারী দেখুন
+                </button>
+              )}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left tabular-nums">
+                <thead className="border-b border-[var(--gg-line)] text-xs text-[var(--gg-muted)]">
+                  <tr>
+                    <th className="py-2 pr-4">লেখক</th>
+                    <th className="py-2 pr-4">মোট গল্প / পর্ব</th>
+                    <th className="py-2 pr-4">বিস্তারিত</th>
+                    <th className="py-2 pr-4">পাঠ / লাইক</th>
+                    <th className="py-2">অ্যাকশন</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[var(--gg-line)]">
+                  {sortedAuthorStats.map((a) => (
+                    <tr key={a.authorId || a.name}>
+                      <td className="py-2.5 pr-4">
+                        <p className="font-semibold flex items-center gap-1">
+                          {a.name}
+                          {a.verified && <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" />}
+                        </p>
+                        {a.authorId && (
+                          <p className="text-[11px] font-mono-num text-[var(--gg-muted)]">{a.authorId.slice(0, 14)}…</p>
+                        )}
+                      </td>
+                      <td className="py-2.5 pr-4 font-bold text-[var(--gg-brand)]">{a.total}</td>
+                      <td className="py-2.5 pr-4 text-xs text-[var(--gg-muted)]">
+                        {a.published} প্রকাশিত
+                        {a.pending > 0 ? ` · ${a.pending} অপেক্ষমাণ` : ''}
+                        {a.draft > 0 ? ` · ${a.draft} ড্রাফট` : ''}
+                        {a.rejected > 0 ? ` · ${a.rejected} রিজেক্ট` : ''}
+                      </td>
+                      <td className="py-2.5 pr-4 text-xs">{a.reads} / {a.likes}</td>
+                      <td className="py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setStorySearch(a.authorId || a.name);
+                            setTab('stories');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold"
+                        >
+                          গল্প দেখুন
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {sortedAuthorStats.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-6 text-center text-xs text-[var(--gg-muted)]">কোনো গল্প পাওয়া যায়নি।</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
           {verRequests.length > 0 && isFullAdmin && (
             <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
               <h2 className="font-literary text-xl font-bold">ভেরিফিকেশন আবেদন ({verRequests.filter((v) => v.status === 'pending').length})</h2>
@@ -312,9 +448,13 @@ export const AdminPanelView: React.FC = () => {
                     <button
                       type="button"
                       onClick={async () => {
-                        await verifyWriterAdmin(v.uid, true, profile);
-                        notify(`${v.name} ভেরিফায়েড হয়েছেন।`, 'success');
-                        void loadAll();
+                        try {
+                          await verifyWriterAdmin(v.uid, true, profile);
+                          notify(`${v.name} ভেরিফায়েড হয়েছেন।`, 'success');
+                          void loadAll();
+                        } catch (err) {
+                          notify(friendlyFirebaseError(err), 'error');
+                        }
                       }}
                       className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold shrink-0"
                     >
@@ -468,7 +608,7 @@ export const AdminPanelView: React.FC = () => {
       {!loading && tab === 'users' && isFullAdmin && (
         <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <h2 className="font-literary text-xl font-bold">ব্যবহারকারী ও রোল ব্যবস্থাপনা</h2>
+            <h2 className="font-literary text-xl font-bold">ব্যবহারকারী ও রোল ব্যবস্থাপনা ({users.length})</h2>
             <input
               type="search"
               value={userSearch}
@@ -477,83 +617,240 @@ export const AdminPanelView: React.FC = () => {
               className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm sm:w-72"
             />
           </div>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="border-b border-[var(--gg-line)] text-xs text-[var(--gg-muted)]">
-                <tr>
-                  <th className="py-2.5 pr-4">নাম ও ID</th>
-                  <th className="py-2.5 pr-4">ইমেইল</th>
-                  <th className="py-2.5 pr-4">Role</th>
-                  <th className="py-2.5 pr-4">অবস্থা</th>
-                  <th className="py-2.5">অ্যাকশন</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--gg-line)]">
-                {filteredUsers.map((u) => (
-                  <tr key={u.uid}>
-                    <td className="py-3 pr-4">
-                      <p className="font-semibold flex items-center gap-1">
-                        {u.name}
-                        {u.verified && <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" />}
-                      </p>
-                      <p className="text-[11px] font-mono-num text-[var(--gg-muted)]">{u.uid}</p>
-                    </td>
-                    <td className="py-3 pr-4 text-xs">{u.email}</td>
-                    <td className="py-3 pr-4">
-                      <select
-                        value={u.role}
-                        aria-label={`Change role for ${u.name}`}
-                        onChange={async (e) => {
-                          await updateUserRoleAdmin(u.uid, e.target.value as UserRole, profile);
-                          notify(`${u.name}-এর রোল আপডেট হয়েছে।`, 'success');
-                          void loadAll();
-                        }}
-                        className="rounded-lg border border-[var(--gg-line)] bg-[var(--gg-paper)] px-2 py-1 text-xs"
-                      >
-                        {(['reader', 'author', 'writer', 'support', 'moderator', 'admin', 'super_admin'] as const).map((r) => (
-                          <option key={r} value={r}>{r}</option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="py-3 pr-4 text-xs">
-                      {u.banned ? <span className="text-[var(--gg-danger)] font-bold">Banned</span> : 'Active'}
-                    </td>
-                    <td className="py-3">
-                      <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await verifyWriterAdmin(u.uid, !u.verified, profile);
-                            void loadAll();
-                          }}
-                          className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold"
-                        >
-                          {u.verified ? 'Unverify' : 'Verify'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await toggleUserBanAdmin(u.uid, !u.banned, profile);
-                            void loadAll();
-                          }}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-semibold ${
-                            u.banned ? 'bg-[var(--gg-surface-alt)]' : 'bg-[var(--gg-danger-soft)] text-[var(--gg-danger)]'
-                          }`}
-                        >
-                          {u.banned ? 'Unban' : 'Ban'}
-                        </button>
-                      </div>
-                    </td>
+
+          {loadErrors.users && (
+            <div className="rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] px-4 py-3 text-xs text-[var(--gg-danger)] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                ব্যবহারকারী তালিকা লোড করতে সমস্যা হয়েছে (<strong>{loadErrors.users}</strong>)। সর্বশেষ <strong>firestore.rules</strong> ডিপ্লয় করুন এবং আপনার অ্যাকাউন্টের <code>role</code> <strong>admin</strong> আছে কি না যাচাই করুন।
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                className="px-3 py-1 rounded-lg bg-[var(--gg-danger)] text-white font-semibold shrink-0"
+              >
+                পুনরায় চেষ্টা করুন
+              </button>
+            </div>
+          )}
+
+          {users.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm text-left tabular-nums">
+                <thead className="border-b border-[var(--gg-line)] text-xs text-[var(--gg-muted)]">
+                  <tr>
+                    <th className="py-2.5 pr-4">নাম ও ID</th>
+                    <th className="py-2.5 pr-4">ইমেইল</th>
+                    <th className="py-2.5 pr-4">গল্প / পর্ব</th>
+                    <th className="py-2.5 pr-4">Role</th>
+                    <th className="py-2.5 pr-4">অবস্থা</th>
+                    <th className="py-2.5">অ্যাকশন</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[var(--gg-line)]">
+                  {filteredUsers.map((u) => {
+                    const stat = authorStoryStats.get(u.uid);
+                    return (
+                      <tr key={u.uid}>
+                        <td className="py-3 pr-4">
+                          <p className="font-semibold flex items-center gap-1">
+                            {u.name}
+                            {u.verified && <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" />}
+                          </p>
+                          <p className="text-[11px] font-mono-num text-[var(--gg-muted)]">{u.uid}</p>
+                        </td>
+                        <td className="py-3 pr-4 text-xs">{u.email}</td>
+                        <td className="py-3 pr-4 text-xs">
+                          {stat ? (
+                            <div className="space-y-0.5">
+                              <p className="font-bold text-[var(--gg-brand)]">{stat.total}টি লেখা</p>
+                              <p className="text-[11px] text-[var(--gg-muted)]">
+                                {stat.published} প্রকাশিত
+                                {stat.pending > 0 ? ` · ${stat.pending} অপেক্ষমাণ` : ''}
+                                {stat.draft > 0 ? ` · ${stat.draft} ড্রাফট` : ''}
+                              </p>
+                              <p className="text-[11px] text-[var(--gg-muted)]">{stat.reads} পাঠ · {stat.likes} লাইক</p>
+                            </div>
+                          ) : (
+                            <span className="text-[var(--gg-muted)]">০টি</span>
+                          )}
+                        </td>
+                        <td className="py-3 pr-4">
+                          <select
+                            value={u.role}
+                            disabled={busyKey === `role_${u.uid}`}
+                            aria-label={`Change role for ${u.name}`}
+                            onChange={async (e) => {
+                              setBusyKey(`role_${u.uid}`);
+                              try {
+                                await updateUserRoleAdmin(u.uid, e.target.value as UserRole, profile);
+                                notify(`${u.name}-এর রোল আপডেট হয়েছে।`, 'success');
+                                void loadAll();
+                              } catch (err) {
+                                notify(friendlyFirebaseError(err), 'error');
+                              } finally {
+                                setBusyKey(null);
+                              }
+                            }}
+                            className="rounded-lg border border-[var(--gg-line)] bg-[var(--gg-paper)] px-2 py-1 text-xs disabled:opacity-60"
+                          >
+                            {(['reader', 'author', 'writer', 'support', 'moderator', 'admin', 'super_admin'] as const).map((r) => (
+                              <option key={r} value={r}>{r}</option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-3 pr-4 text-xs">
+                          {u.banned ? <span className="text-[var(--gg-danger)] font-bold">Banned</span> : 'Active'}
+                        </td>
+                        <td className="py-3">
+                          <div className="flex flex-wrap gap-1.5">
+                            {stat && stat.total > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setStorySearch(u.uid);
+                                  setTab('stories');
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-[var(--gg-surface-alt)] text-xs font-semibold"
+                              >
+                                গল্প দেখুন
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busyKey === `verify_${u.uid}`}
+                              onClick={async () => {
+                                setBusyKey(`verify_${u.uid}`);
+                                try {
+                                  await verifyWriterAdmin(u.uid, !u.verified, profile);
+                                  void loadAll();
+                                } catch (err) {
+                                  notify(friendlyFirebaseError(err), 'error');
+                                } finally {
+                                  setBusyKey(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold disabled:opacity-60"
+                            >
+                              {u.verified ? 'Unverify' : 'Verify'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyKey === `ban_${u.uid}`}
+                              onClick={async () => {
+                                setBusyKey(`ban_${u.uid}`);
+                                try {
+                                  await toggleUserBanAdmin(u.uid, !u.banned, profile);
+                                  void loadAll();
+                                } catch (err) {
+                                  notify(friendlyFirebaseError(err), 'error');
+                                } finally {
+                                  setBusyKey(null);
+                                }
+                              }}
+                              className={`px-2.5 py-1 rounded-lg text-xs font-semibold disabled:opacity-60 ${
+                                u.banned ? 'bg-[var(--gg-surface-alt)]' : 'bg-[var(--gg-danger-soft)] text-[var(--gg-danger)]'
+                              }`}
+                            >
+                              {u.banned ? 'Unban' : 'Ban'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                  {filteredUsers.length === 0 && (
+                    <tr>
+                      <td colSpan={6} className="py-6 text-center text-xs text-[var(--gg-muted)]">খোঁজের সাথে মেলে এমন কোনো ব্যবহারকারী নেই।</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {users.length === 0 && sortedAuthorStats.length > 0 && (
+            <div className="space-y-2 pt-2">
+              <p className="text-xs font-semibold text-[var(--gg-muted)]">
+                গল্প থেকে প্রাপ্ত লেখক তালিকা (ব্যবহারকারী ডেটা না আসা পর্যন্ত)
+              </p>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left tabular-nums">
+                  <thead className="border-b border-[var(--gg-line)] text-xs text-[var(--gg-muted)]">
+                    <tr>
+                      <th className="py-2 pr-4">লেখক ও ID</th>
+                      <th className="py-2 pr-4">মোট গল্প / পর্ব</th>
+                      <th className="py-2 pr-4">বিস্তারিত</th>
+                      <th className="py-2 pr-4">পাঠ / লাইক</th>
+                      <th className="py-2">অ্যাকশন</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--gg-line)]">
+                    {sortedAuthorStats
+                      .filter((a) => {
+                        const q = userSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return [a.authorId, a.name].some((v) => String(v || '').toLowerCase().includes(q));
+                      })
+                      .map((a) => (
+                        <tr key={a.authorId || a.name}>
+                          <td className="py-2.5 pr-4">
+                            <p className="font-semibold flex items-center gap-1">
+                              {a.name}
+                              {a.verified && <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" />}
+                            </p>
+                            {a.authorId && (
+                              <p className="text-[11px] font-mono-num text-[var(--gg-muted)]">{a.authorId}</p>
+                            )}
+                          </td>
+                          <td className="py-2.5 pr-4 font-bold text-[var(--gg-brand)]">{a.total}</td>
+                          <td className="py-2.5 pr-4 text-xs text-[var(--gg-muted)]">
+                            {a.published} প্রকাশিত
+                            {a.pending > 0 ? ` · ${a.pending} অপেক্ষমাণ` : ''}
+                            {a.draft > 0 ? ` · ${a.draft} ড্রাফট` : ''}
+                          </td>
+                          <td className="py-2.5 pr-4 text-xs">{a.reads} / {a.likes}</td>
+                          <td className="py-2.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStorySearch(a.authorId || a.name);
+                                setTab('stories');
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold"
+                            >
+                              গল্প দেখুন
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          {users.length === 0 && sortedAuthorStats.length === 0 && !loadErrors.users && (
+            <p className="py-8 text-center text-sm text-[var(--gg-muted)]">কোনো ব্যবহারকারী পাওয়া যায়নি।</p>
+          )}
         </section>
       )}
 
       {!loading && tab === 'payments' && isFullAdmin && (
         <div className="space-y-6">
+          {(loadErrors.transactions || loadErrors.withdrawals) && (
+            <div className="rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] px-4 py-3 text-xs text-[var(--gg-danger)] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                পেমেন্ট ডেটা লোড করতে সমস্যা হয়েছে (
+                <strong>
+                  {[loadErrors.transactions && `transactions: ${loadErrors.transactions}`, loadErrors.withdrawals && `withdrawals: ${loadErrors.withdrawals}`].filter(Boolean).join(', ')}
+                </strong>
+                )। সর্বশেষ <strong>firestore.rules</strong> ডিপ্লয় আছে কি না যাচাই করুন।
+              </span>
+              <button type="button" onClick={() => void loadAll()} className="px-3 py-1 rounded-lg bg-[var(--gg-danger)] text-white font-semibold shrink-0">
+                পুনরায় চেষ্টা করুন
+              </button>
+            </div>
+          )}
           <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
             <h2 className="font-literary text-xl font-bold">ট্রানজেকশন ({transactions.length})</h2>
             <div className="overflow-x-auto">
@@ -632,8 +929,17 @@ export const AdminPanelView: React.FC = () => {
           </div>
 
           {loadErrors.ads && (
-            <div className="rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] px-4 py-3 text-xs text-[var(--gg-danger)]">
-              বিজ্ঞাপন ডেটা লোড করতে সমস্যা হয়েছে ({loadErrors.ads})। আপনার Firebase প্রজেক্টে সর্বশেষ <strong>firestore.rules</strong> ডিপ্লয় করা আছে কি না যাচাই করুন।
+            <div className="rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] px-4 py-3 text-xs text-[var(--gg-danger)] flex flex-wrap items-center justify-between gap-2">
+              <span>
+                বিজ্ঞাপন ডেটা লোড করতে সমস্যা হয়েছে (<strong>{loadErrors.ads}</strong>)। আপনার Firebase প্রজেক্টে সর্বশেষ <strong>firestore.rules</strong> ডিপ্লয় করুন এবং <code>users/{profile.uid}</code> ডকুমেন্টে <code>role: &quot;admin&quot;</code> ও <code>banned: false</code> আছে কি না যাচাই করুন।
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadAll()}
+                className="px-3 py-1 rounded-lg bg-[var(--gg-danger)] text-white font-semibold shrink-0"
+              >
+                পুনরায় চেষ্টা করুন
+              </button>
             </div>
           )}
 
@@ -948,6 +1254,12 @@ export const AdminPanelView: React.FC = () => {
 
       {!loading && tab === 'reports' && canMod && (
         <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 divide-y divide-[var(--gg-line)]">
+          {loadErrors.reports && (
+            <div className="mb-3 rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] px-4 py-3 text-xs text-[var(--gg-danger)] flex flex-wrap items-center justify-between gap-2">
+              <span>রিপোর্ট লোড করতে সমস্যা হয়েছে (<strong>{loadErrors.reports}</strong>)।</span>
+              <button type="button" onClick={() => void loadAll()} className="px-3 py-1 rounded-lg bg-[var(--gg-danger)] text-white font-semibold shrink-0">পুনরায় চেষ্টা করুন</button>
+            </div>
+          )}
           {reports.map((r) => (
             <div key={r.id} className="py-3.5 flex flex-wrap items-start justify-between gap-3">
               <div>
@@ -989,6 +1301,12 @@ export const AdminPanelView: React.FC = () => {
 
       {!loading && tab === 'support' && canSup && (
         <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-4">
+          {loadErrors.supportMessages && (
+            <div className="rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] px-4 py-3 text-xs text-[var(--gg-danger)] flex flex-wrap items-center justify-between gap-2">
+              <span>সাপোর্ট মেসেজ লোড করতে সমস্যা হয়েছে (<strong>{loadErrors.supportMessages}</strong>)।</span>
+              <button type="button" onClick={() => void loadAll()} className="px-3 py-1 rounded-lg bg-[var(--gg-danger)] text-white font-semibold shrink-0">পুনরায় চেষ্টা করুন</button>
+            </div>
+          )}
           {supportMsgs.map((m) => (
             <div key={m.id} className="p-4 rounded-xl border border-[var(--gg-line)] space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -1038,6 +1356,12 @@ export const AdminPanelView: React.FC = () => {
 
       {!loading && tab === 'audit' && isFullAdmin && (
         <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-4">
+          {loadErrors.auditLogs && (
+            <div className="rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] px-4 py-3 text-xs text-[var(--gg-danger)] flex flex-wrap items-center justify-between gap-2">
+              <span>অডিট লগ লোড করতে সমস্যা হয়েছে (<strong>{loadErrors.auditLogs}</strong>)।</span>
+              <button type="button" onClick={() => void loadAll()} className="px-3 py-1 rounded-lg bg-[var(--gg-danger)] text-white font-semibold shrink-0">পুনরায় চেষ্টা করুন</button>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-3">
             <h2 className="font-literary text-xl font-bold">অ্যাডমিন অ্যাক্টিভিটি লগ</h2>
             <button

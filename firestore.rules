@@ -29,23 +29,23 @@ service cloud.firestore {
     }
 
     function activeUser() {
-      return hasUserDoc() && me().banned != true;
+      return hasUserDoc() && me().get('banned', false) != true;
     }
 
     function isAdmin() {
-      return activeUser() && me().role in ['admin', 'super_admin'];
+      return activeUser() && me().get('role', 'reader') in ['admin', 'super_admin'];
     }
 
     function isModerator() {
-      return activeUser() && me().role in ['super_admin', 'admin', 'moderator'];
+      return activeUser() && me().get('role', 'reader') in ['super_admin', 'admin', 'moderator'];
     }
 
     function isSupport() {
-      return activeUser() && me().role in ['super_admin', 'admin', 'support'];
+      return activeUser() && me().get('role', 'reader') in ['super_admin', 'admin', 'support'];
     }
 
     function isPublisher() {
-      return activeUser() && me().role in ['author', 'writer', 'admin', 'super_admin'];
+      return activeUser() && me().get('role', 'reader') in ['author', 'writer', 'admin', 'super_admin'];
     }
 
     function changedOnly(fields) {
@@ -91,9 +91,9 @@ service cloud.firestore {
           && activeUser()
           && changedOnly(['name', 'bio', 'avatarUrl', 'coverUrl', 'notificationPrefs', 'updatedAt'])
           && validText(request.resource.data.name, 1, 80)
-          && request.resource.data.role == resource.data.role
-          && request.resource.data.verified == resource.data.verified
-          && request.resource.data.banned == resource.data.banned
+          && request.resource.data.role == resource.data.get('role', 'reader')
+          && request.resource.data.verified == resource.data.get('verified', false)
+          && request.resource.data.banned == resource.data.get('banned', false)
         )
       );
 
@@ -173,7 +173,7 @@ service cloud.firestore {
         && request.resource.data.likes == 0
         && request.resource.data.reads == 0
         && request.resource.data.hiddenByAdmin == false
-        && request.resource.data.authorVerified == (me().verified == true)
+        && request.resource.data.authorVerified == (me().get('verified', false) == true)
         && (!('isPremium' in request.resource.data) || request.resource.data.isPremium is bool)
         && (!('price' in request.resource.data) || (request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 50000))
         && request.resource.data.keys().hasOnly([
@@ -189,9 +189,9 @@ service cloud.firestore {
           activeUser()
           && resource.data.authorId == request.auth.uid
           && request.resource.data.authorId == resource.data.authorId
-          && request.resource.data.authorVerified == resource.data.authorVerified
-          && request.resource.data.likes == resource.data.likes
-          && request.resource.data.reads == resource.data.reads
+          && request.resource.data.authorVerified == resource.data.get('authorVerified', false)
+          && request.resource.data.likes == resource.data.get('likes', 0)
+          && request.resource.data.reads == resource.data.get('reads', 0)
           && request.resource.data.get('hiddenByAdmin', false) == resource.data.get('hiddenByAdmin', false)
           && request.resource.data.status in ['draft', 'pending']
           && validText(request.resource.data.title, 1, 200)
@@ -285,7 +285,7 @@ service cloud.firestore {
 
     // ---- COMMUNITY FEED ----
     match /communityPosts/{postId} {
-      allow read: if resource.data.hidden != true || isModerator();
+      allow read: if resource.data.get('hidden', false) != true || isModerator();
       allow create: if isValidId(postId)
         && activeUser()
         && request.resource.data.authorId == request.auth.uid
@@ -373,7 +373,7 @@ service cloud.firestore {
 
     // ---- NOTIFICATIONS ----
     match /notifications/{notifId} {
-      allow read: if activeUser() && resource.data.userId == request.auth.uid || isAdmin();
+      allow read: if (activeUser() && resource.data.userId == request.auth.uid) || isAdmin();
       allow create: if isAdmin();
       allow update: if isValidId(notifId)
         && activeUser()
@@ -423,7 +423,8 @@ service cloud.firestore {
 
     // ---- ADS ----
     match /ads/{adId} {
-      allow read: if resource.data.active == true || isAdmin();
+      allow get: if isAdmin() || resource.data.get('active', false) == true;
+      allow list: if isAdmin() || resource.data.active == true;
       allow create, update, delete: if isAdmin();
     }
 
