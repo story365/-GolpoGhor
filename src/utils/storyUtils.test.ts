@@ -11,6 +11,7 @@ import {
   groupSeriesAndStandalone,
   isNewerVersion,
   isPartEligible,
+  isCrossOriginHttpUrl,
   isSafeHttpUrl,
   isStaffRole,
   normalizeHttpUrl,
@@ -257,5 +258,25 @@ test('parseAdJsonInput accepts direct Adsterra <script> and HTML snippets safely
     atOptions: { key: 'abc', width: 728, height: 90 },
   });
   assert.ok(!atOptionsSrcDoc.includes('async="async"'));
+  assert.ok(atOptionsSrcDoc.includes('gg-ad-height'));
+});
+
+test('isCrossOriginHttpUrl and SafeFrame iframeSrc parsing enforce origin isolation', () => {
+  assert.equal(isCrossOriginHttpUrl('https://ads.example.com/slot.html', 'https://golpoghor.app'), true);
+  assert.equal(isCrossOriginHttpUrl('https://golpoghor.app/ad.html', 'https://golpoghor.app'), false);
+  assert.equal(isCrossOriginHttpUrl('javascript:alert(1)', 'https://golpoghor.app'), false);
+
+  const safeFrame = parseAdJsonInput(
+    JSON.stringify({
+      title: 'SafeFrame Banner',
+      placement: 'home_banner',
+      iframeSrc: 'https://ads.example.com/banner.html',
+      width: 728,
+      height: 90,
+    })
+  );
+  assert.equal(safeFrame.error, null);
+  assert.equal(safeFrame.ads[0].adType, 'iframe');
+  assert.equal(safeFrame.ads[0].iframeSrc, 'https://ads.example.com/banner.html');
 });
 

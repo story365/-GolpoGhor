@@ -1,4 +1,4 @@
-const CACHE_VERSION = "golpoghor-v2.0.0";
+const CACHE_VERSION = "golpoghor-v2.0.2";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -112,7 +112,28 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static/runtime assets: Stale-while-revalidate
+  // App code (JS/CSS): Network-first so installed PWAs pick up new releases promptly
+  const isCodeAsset =
+    request.destination === "script" ||
+    request.destination === "style" ||
+    /\.(?:js|mjs|css)$/i.test(url.pathname);
+
+  if (isCodeAsset) {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response && response.ok && response.type === "basic") {
+            const copy = response.clone();
+            caches.open(RUNTIME_CACHE).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Images/icons/other static assets: Stale-while-revalidate
   event.respondWith(
     caches.match(request).then((cached) => {
       const networkFetch = fetch(request)

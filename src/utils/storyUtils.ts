@@ -73,6 +73,15 @@ export function isSafeHttpUrl(url: string | undefined | null): boolean {
   }
 }
 
+export function isCrossOriginHttpUrl(url: string | undefined | null, currentOrigin: string): boolean {
+  if (!isSafeHttpUrl(url) || !currentOrigin) return false;
+  try {
+    return new URL(url!).origin !== currentOrigin;
+  } catch {
+    return false;
+  }
+}
+
 export function normalizeHttpUrl(raw: string | undefined | null): string {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return '';
@@ -370,10 +379,11 @@ export function escapeHtmlAttr(value: string): string {
 export interface ParsedAdInput {
   title: string;
   placement: 'home_banner' | 'story_inline' | 'sidebar';
-  adType: 'banner' | 'script' | 'html';
+  adType: 'banner' | 'script' | 'html' | 'iframe';
   targetUrl?: string;
   imageUrl?: string;
   scriptSrc?: string;
+  iframeSrc?: string;
   containerId?: string;
   atOptions?: Record<string, unknown>;
   adHtml?: string;
@@ -414,6 +424,7 @@ function parseSingleAdObject(rawObj: unknown, index: number): { ad?: ParsedAdInp
   const height = clampAdDimension(obj.height ?? (obj.atOptions as Record<string, unknown> | undefined)?.height);
 
   const scriptSrcRaw = typeof obj.scriptSrc === 'string' ? normalizeHttpUrl(obj.scriptSrc) : '';
+  const iframeSrcRaw = typeof obj.iframeSrc === 'string' ? normalizeHttpUrl(obj.iframeSrc) : '';
   const targetUrlRaw = typeof obj.targetUrl === 'string' ? normalizeHttpUrl(obj.targetUrl) : '';
   const imageUrlRaw = typeof obj.imageUrl === 'string' ? normalizeHttpUrl(obj.imageUrl) : '';
   const containerIdRaw = typeof obj.containerId === 'string' ? obj.containerId.trim() : '';
@@ -428,6 +439,9 @@ function parseSingleAdObject(rawObj: unknown, index: number): { ad?: ParsedAdInp
 
   if (scriptSrcRaw && !isSafeHttpUrl(scriptSrcRaw)) {
     return { error: `আইটেম #${index + 1}: scriptSrc একটি সঠিক http:// বা https:// URL হতে হবে।` };
+  }
+  if (iframeSrcRaw && !isSafeHttpUrl(iframeSrcRaw)) {
+    return { error: `আইটেম #${index + 1}: iframeSrc একটি সঠিক http:// বা https:// URL হতে হবে।` };
   }
   if (targetUrlRaw && !isSafeHttpUrl(targetUrlRaw)) {
     return { error: `আইটেম #${index + 1}: targetUrl একটি সঠিক http:// বা https:// URL হতে হবে।` };
@@ -448,7 +462,9 @@ function parseSingleAdObject(rawObj: unknown, index: number): { ad?: ParsedAdInp
   }
 
   let adType: ParsedAdInput['adType'];
-  if (scriptSrcRaw) {
+  if (iframeSrcRaw) {
+    adType = 'iframe';
+  } else if (scriptSrcRaw) {
     adType = 'script';
   } else if (htmlRaw) {
     if (htmlRaw.length > 15000) {
@@ -459,18 +475,19 @@ function parseSingleAdObject(rawObj: unknown, index: number): { ad?: ParsedAdInp
     adType = 'banner';
   } else {
     return {
-      error: `আইটেম #${index + 1}: scriptSrc (Adsterra), html/code অথবা targetUrl—এর মধ্যে অন্তত একটি দিন।`,
+      error: `আইটেম #${index + 1}: iframeSrc, scriptSrc (Adsterra), html/code অথবা targetUrl—এর মধ্যে অন্তত একটি দিন।`,
     };
   }
 
   const normalized: ParsedAdInput = {
-    title: (titleRaw || (adType === 'banner' ? 'Sponsored Banner' : `Adsterra Ad (${placement})`)).slice(0, 120),
+    title: (titleRaw || (adType === 'banner' ? 'Sponsored Banner' : adType === 'iframe' ? `SafeFrame Ad (${placement})` : `Adsterra Ad (${placement})`)).slice(0, 120),
     placement,
     adType,
     active,
     ...(targetUrlRaw ? { targetUrl: targetUrlRaw } : {}),
     ...(imageUrlRaw ? { imageUrl: imageUrlRaw } : {}),
     ...(scriptSrcRaw ? { scriptSrc: scriptSrcRaw } : {}),
+    ...(iframeSrcRaw ? { iframeSrc: iframeSrcRaw } : {}),
     ...(containerIdRaw ? { containerId: containerIdRaw } : {}),
     ...(atOptions ? { atOptions } : {}),
     ...(htmlRaw ? { adHtml: htmlRaw } : {}),
@@ -585,6 +602,8 @@ export function parseAdJsonInput(
   return { ads, error: null };
 }
 
+const AD_HEIGHT_REPORTER_SCRIPT = `<script>(function(){function report(){try{var root=document.getElementById('gg-ad-root');var h=root?Math.ceil(root.getBoundingClientRect().height):0;var hasMedia=!!(root&&root.querySelector('iframe,img,ins,object,embed,canvas,a,svg'));parent.postMessage({type:'gg-ad-height',height:h,hasContent:h>8||hasMedia},'*');}catch(e){}}window.addEventListener('load',function(){report();setTimeout(report,800);setTimeout(report,2200);setTimeout(report,4000);});if(typeof ResizeObserver!=='undefined'){try{new ResizeObserver(report).observe(document.documentElement);}catch(e){}}setTimeout(report,400);})();<\/script>`;
+
 export function buildSandboxedAdSrcDoc(ad: {
   scriptSrc?: string;
   containerId?: string;
@@ -607,11 +626,11 @@ export function buildSandboxedAdSrcDoc(ad: {
     } else {
       parts.push(`<script async="async" data-cfasync="false" src="${escapeHtmlAttr(ad.scriptSrc)}"><\/script>`);
     }
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="${safeStyle}">${parts.join('')}</body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="${safeStyle}"><div id="gg-ad-root" style="width:100%;display:flex;align-items:center;justify-content:center;">${parts.join('')}</div>${AD_HEIGHT_REPORTER_SCRIPT}</body></html>`;
   }
 
   if (ad.adHtml) {
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="${safeStyle}">${ad.adHtml}</body></html>`;
+    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="${safeStyle}"><div id="gg-ad-root" style="width:100%;display:flex;align-items:center;justify-content:center;">${ad.adHtml}</div>${AD_HEIGHT_REPORTER_SCRIPT}</body></html>`;
   }
 
   return '';

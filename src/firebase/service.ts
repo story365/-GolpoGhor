@@ -733,6 +733,7 @@ export async function saveAdPlacementAdmin(
   if (ad.targetUrl !== undefined) payload.targetUrl = ad.targetUrl;
   if (ad.imageUrl !== undefined) payload.imageUrl = ad.imageUrl;
   if (ad.scriptSrc !== undefined) payload.scriptSrc = ad.scriptSrc;
+  if (ad.iframeSrc !== undefined) payload.iframeSrc = ad.iframeSrc;
   if (ad.containerId !== undefined) payload.containerId = ad.containerId;
   if (ad.atOptions !== undefined) payload.atOptions = ad.atOptions;
   if (ad.adHtml !== undefined) payload.adHtml = ad.adHtml;

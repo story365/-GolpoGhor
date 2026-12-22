@@ -1,7 +1,12 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { AdPlacement } from '../../types';
-import { buildSandboxedAdSrcDoc, extractAtOptionsDimensions, isSafeHttpUrl } from '../../utils/storyUtils';
+import {
+  buildSandboxedAdSrcDoc,
+  extractAtOptionsDimensions,
+  isCrossOriginHttpUrl,
+  isSafeHttpUrl,
+} from '../../utils/storyUtils';
 
 interface AdSlotProps {
   ad: AdPlacement;
@@ -9,7 +14,12 @@ interface AdSlotProps {
 }
 
 export const AdSlot: React.FC<AdSlotProps> = ({ ad, variant }) => {
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const isCodeAd = (ad.adType === 'script' || ad.adType === 'html') && (ad.scriptSrc || ad.adHtml);
+  const isSafeFrameAd = ad.adType === 'iframe' && !!ad.iframeSrc;
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const safeCrossOriginFrameUrl =
+    isSafeFrameAd && isCrossOriginHttpUrl(ad.iframeSrc, currentOrigin) ? ad.iframeSrc! : '';
 
   const srcDoc = useMemo(() => {
     if (!isCodeAd) return '';
@@ -21,11 +31,45 @@ export const AdSlot: React.FC<AdSlotProps> = ({ ad, variant }) => {
     });
   }, [isCodeAd, ad.scriptSrc, ad.containerId, ad.atOptions, ad.adHtml]);
 
-  if (isCodeAd && srcDoc) {
-    const inferredDims = ad.adHtml ? extractAtOptionsDimensions(ad.adHtml) : {};
+  const [measuredHeight, setMeasuredHeight] = useState<number | null>(null);
+  const [adState, setAdState] = useState<'loading' | 'filled' | 'empty'>('loading');
+
+  useEffect(() => {
+    if (!isCodeAd || !srcDoc) return;
+    setMeasuredHeight(null);
+    setAdState('loading');
+
+    let settled = false;
+    const onMessage = (event: MessageEvent) => {
+      if (!iframeRef.current || event.source !== iframeRef.current.contentWindow) return;
+      const data = event.data as { type?: unknown; height?: unknown; hasContent?: unknown } | null;
+      if (!data || data.type !== 'gg-ad-height') return;
+
+      const rawHeight = Number(data.height);
+      const hasContent = Boolean(data.hasContent) && Number.isFinite(rawHeight) && rawHeight > 8;
+      if (hasContent) {
+        settled = true;
+        setMeasuredHeight(Math.min(600, Math.max(60, Math.round(rawHeight))));
+        setAdState('filled');
+      }
+    };
+
+    window.addEventListener('message', onMessage);
+    const emptyTimer = window.setTimeout(() => {
+      if (!settled) setAdState('empty');
+    }, 4500);
+
+    return () => {
+      window.removeEventListener('message', onMessage);
+      window.clearTimeout(emptyTimer);
+    };
+  }, [isCodeAd, srcDoc, ad.id]);
+
+  // Cross-origin SafeFrame host: safe to grant allow-same-origin ONLY because origin !== parent origin
+  if (safeCrossOriginFrameUrl) {
     const defaultHeight = variant === 'sidebar' ? 250 : variant === 'inline' ? 120 : 100;
-    const frameHeight = Math.min(600, Math.max(60, Number(ad.height || inferredDims.height) || defaultHeight));
-    const widthVal = Number(ad.width || inferredDims.width);
+    const frameHeight = Math.min(600, Math.max(60, Number(ad.height) || defaultHeight));
+    const widthVal = Number(ad.width);
     const frameMaxWidth = widthVal ? `${Math.min(1200, Math.max(120, widthVal))}px` : '100%';
 
     return (
@@ -39,6 +83,47 @@ export const AdSlot: React.FC<AdSlotProps> = ({ ad, variant }) => {
         </p>
         <div className="flex justify-center w-full overflow-hidden">
           <iframe
+            title={ad.title || 'Sponsored advertisement'}
+            src={safeCrossOriginFrameUrl}
+            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            referrerPolicy="strict-origin-when-cross-origin"
+            style={{ width: '100%', maxWidth: frameMaxWidth, height: `${frameHeight}px`, border: 0 }}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // Opaque-origin sandboxed srcDoc frame: NO allow-same-origin; collapses cleanly if ad returns empty
+  if (isCodeAd && srcDoc) {
+    if (adState === 'empty') {
+      return null;
+    }
+
+    const inferredDims = ad.adHtml ? extractAtOptionsDimensions(ad.adHtml) : {};
+    const defaultHeight = variant === 'sidebar' ? 250 : variant === 'inline' ? 120 : 100;
+    const declaredHeight = Number(ad.height || inferredDims.height) || defaultHeight;
+    const frameHeight = Math.min(600, Math.max(60, measuredHeight ?? declaredHeight));
+    const widthVal = Number(ad.width || inferredDims.width);
+    const frameMaxWidth = widthVal ? `${Math.min(1200, Math.max(120, widthVal))}px` : '100%';
+
+    return (
+      <div
+        className={
+          adState === 'loading'
+            ? 'h-0 overflow-hidden opacity-0 pointer-events-none'
+            : `rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface-alt)] overflow-hidden ${
+                variant === 'inline' ? 'mt-8 p-3' : variant === 'sidebar' ? 'mt-5 p-3' : 'p-3'
+              }`
+        }
+        aria-hidden={adState === 'loading'}
+      >
+        <p className="text-[11px] text-[var(--gg-muted)] font-medium mb-2 px-1">
+          বিজ্ঞাপন · Sponsored
+        </p>
+        <div className="flex justify-center w-full overflow-hidden">
+          <iframe
+            ref={iframeRef}
             title={ad.title || 'Sponsored advertisement'}
             srcDoc={srcDoc}
             sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"

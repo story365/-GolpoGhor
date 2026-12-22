@@ -1122,10 +1122,10 @@ export const AdminPanelView: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-3 rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-paper)]/60 p-4">
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <p className="text-sm font-semibold">JSON অথবা সরাসরি Adsterra &lt;script&gt; / HTML কোড দিয়ে বিজ্ঞাপন পাবলিশ করুন</p>
-                <p className="text-xs text-[var(--gg-muted)]">
-                  Adsterra থেকে পাওয়া &lt;script&gt;...&lt;/script&gt; কোড সরাসরি পেস্ট করতে পারেন অথবা JSON অবজেক্ট/অ্যারে দিতে পারেন। প্রতিটি বিজ্ঞাপন নিরাপদ স্যান্ডবক্সড ফ্রেমে লোড হবে যেন মূল সাইট ও ইউজার ডেটা সুরক্ষিত থাকে।
+                <p className="text-xs text-[var(--gg-muted)] leading-relaxed">
+                  Adsterra থেকে পাওয়া &lt;script&gt;...&lt;/script&gt; কোড সরাসরি পেস্ট করতে পারেন অথবা JSON অবজেক্ট/অ্যারে দিতে পারেন। নিরবচ্ছিন্ন লাইভ বিজ্ঞাপনের জন্য আলাদা ডোমেইনের <strong>SafeFrame URL</strong> (<code>iframeSrc</code>) অথবা <strong>সাধারণ ব্যানার / Direct Link</strong> ব্যবহার করা সবচেয়ে নির্ভরযোগ্য—কারণ কিছু বিজ্ঞাপন নেটওয়ার্ক (যেমন Adsterra) আইসোলেটেড ফ্রেমে খালি রেসপন্স দিলে ফাঁকা বক্স পাঠকদের কাছে অটোমেটিক লুকিয়ে ফেলা হয়।
                 </p>
               </div>
 
@@ -1224,6 +1224,29 @@ export const AdminPanelView: React.FC = () => {
                 >
                   নমুনা: HTML কোড
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdJsonError(null);
+                    setAdJsonText(
+                      JSON.stringify(
+                        {
+                          title: 'Adsterra SafeFrame Banner',
+                          placement: 'home_banner',
+                          iframeSrc: 'https://ads.yourdomain.com/banner-728x90.html',
+                          width: 728,
+                          height: 90,
+                          active: true,
+                        },
+                        null,
+                        2
+                      )
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-surface)] text-xs font-semibold hover:border-[var(--gg-brand)]"
+                >
+                  নমুনা: SafeFrame URL
+                </button>
               </div>
 
               <textarea
@@ -1284,9 +1307,9 @@ export const AdminPanelView: React.FC = () => {
                   <p className="font-semibold text-sm truncate">{a.title}</p>
                   <p className="text-xs text-[var(--gg-muted)] truncate">
                     {a.placement}
-                    {` · ${a.adType === 'script' ? 'JSON Script' : a.adType === 'html' ? 'HTML Code' : 'Banner'}`}
+                    {` · ${a.adType === 'iframe' ? 'SafeFrame' : a.adType === 'script' ? 'JSON Script' : a.adType === 'html' ? 'HTML Code' : 'Banner'}`}
                     {` · ${a.active ? 'চালু (Active)' : 'বন্ধ (Paused)'}`}
-                    {` · ${a.scriptSrc || a.targetUrl || 'Embedded Ad Code'}`}
+                    {` · ${a.iframeSrc || a.scriptSrc || a.targetUrl || 'Embedded Ad Code'}`}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">

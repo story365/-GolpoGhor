@@ -298,10 +298,11 @@ export interface AdPlacement {
   id: string;
   title: string;
   placement: 'home_banner' | 'story_inline' | 'sidebar';
-  adType?: 'banner' | 'script' | 'html';
+  adType?: 'banner' | 'script' | 'html' | 'iframe';
   targetUrl?: string;
   imageUrl?: string;
   scriptSrc?: string;
+  iframeSrc?: string;
   containerId?: string;
   atOptions?: Record<string, unknown>;
   adHtml?: string;
