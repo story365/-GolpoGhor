@@ -486,10 +486,20 @@ export async function sendBroadcastNotification(
 }
 
 // ---- VERIFICATION & WITHDRAWALS ----
+export async function fetchMyVerificationRequest(uid: string): Promise<VerificationRequest | null> {
+  const snap = await getDoc(doc(db, 'verificationRequests', uid));
+  return snap.exists() ? ({ id: snap.id, ...snap.data() } as VerificationRequest) : null;
+}
+
 export async function submitVerificationRequest(req: Omit<VerificationRequest, 'id' | 'status' | 'createdAt'>): Promise<void> {
   await setDoc(doc(db, 'verificationRequests', req.uid), {
-    ...req,
+    uid: req.uid,
+    name: req.name,
+    email: req.email,
+    statement: req.statement,
+    ...(req.portfolioUrl ? { portfolioUrl: req.portfolioUrl } : {}),
     status: 'pending',
+    adminNote: '',
     createdAt: serverTimestamp(),
   });
 }
@@ -634,6 +644,65 @@ export async function verifyWriterAdmin(uid: string, verified: boolean, actor: U
   qSnap.docs.forEach((d) => batch.update(doc(db, 'stories', d.id), { authorVerified: verified }));
   await batch.commit();
   await logAdminAction(actor, verified ? 'writer_verify' : 'writer_unverify', 'user', uid, `Verified=${verified}`);
+}
+
+export async function resolveVerificationRequestAdmin(
+  uid: string,
+  decision: 'approved' | 'rejected',
+  adminNote: string,
+  actor: UserProfile
+): Promise<void> {
+  const cleanNote = adminNote.trim().slice(0, 500);
+  const approved = decision === 'approved';
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'users', uid), {
+    verified: approved,
+    verificationStatus: decision,
+    verificationNote: cleanNote,
+    updatedAt: serverTimestamp(),
+  });
+  batch.set(
+    doc(db, 'verificationRequests', uid),
+    {
+      status: decision,
+      adminNote: cleanNote,
+      reviewedBy: actor.uid,
+      reviewedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+  if (approved) {
+    const qSnap = await getDocs(query(collection(db, 'stories'), where('authorId', '==', uid), limit(100)));
+    qSnap.docs.forEach((d) => batch.update(doc(db, 'stories', d.id), { authorVerified: true }));
+  }
+  await batch.commit();
+
+  // Best-effort in-app notification to the writer
+  try {
+    await addDoc(collection(db, 'notifications'), {
+      userId: uid,
+      type: 'verification',
+      title: approved ? 'ভেরিফিকেশন অনুমোদিত হয়েছে!' : 'ভেরিফিকেশন আবেদন প্রত্যাখ্যান হয়েছে',
+      body: approved
+        ? 'অভিনন্দন! আপনার অ্যাকাউন্টটি Verified Writer ব্যাজ পেয়েছে।'
+        : cleanNote
+          ? `কারণ: ${cleanNote}`
+          : 'বর্তমানে আপনার আবেদনটি অনুমোদন করা যায়নি। শর্তাবলি পূরণ করে আবার আবেদন করুন।',
+      linkView: 'studio',
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking notification
+  }
+
+  await logAdminAction(
+    actor,
+    approved ? 'verification_approve' : 'verification_reject',
+    'user',
+    uid,
+    cleanNote || `Decision=${decision}`
+  );
 }
 
 export async function replySupportMessageAdmin(id: string, reply: string): Promise<void> {

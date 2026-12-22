@@ -23,6 +23,7 @@ import {
   fetchAllAdminData,
   moderateStoryAdmin,
   replySupportMessageAdmin,
+  resolveVerificationRequestAdmin,
   saveAdPlacementAdmin,
   saveAppSettings,
   sendBroadcastNotification,
@@ -118,6 +119,7 @@ export const AdminPanelView: React.FC = () => {
   const [shareBase, setShareBase] = useState(settings.shareBaseUrl || '');
   const [maintMode, setMaintMode] = useState(!!settings.maintenanceMode);
   const [socialLinks, setSocialLinks] = useState<SiteSocialLinks>(settings.socialLinks || {});
+  const [verCriteria, setVerCriteria] = useState(settings.verificationCriteria || '');
   const [bcTitle, setBcTitle] = useState('');
   const [bcBody, setBcBody] = useState('');
   const [bcAudience, setBcAudience] = useState<'all' | 'writers'>('all');
@@ -134,6 +136,7 @@ export const AdminPanelView: React.FC = () => {
     setShareBase(settings.shareBaseUrl || '');
     setMaintMode(!!settings.maintenanceMode);
     setSocialLinks(settings.socialLinks || {});
+    setVerCriteria(settings.verificationCriteria || '');
   }, [settings]);
 
   const loadAll = async () => {
@@ -442,33 +445,99 @@ export const AdminPanelView: React.FC = () => {
             </div>
           </section>
 
-          {verRequests.length > 0 && isFullAdmin && (
+          {isFullAdmin && verRequests.some((v) => v.status === 'pending') && (
             <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
-              <h2 className="font-literary text-xl font-bold">ভেরিফিকেশন আবেদন ({verRequests.filter((v) => v.status === 'pending').length})</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-literary text-xl font-bold">
+                  ভেরিফিকেশন আবেদন ({verRequests.filter((v) => v.status === 'pending').length})
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setTab('settings')}
+                  className="text-xs font-semibold text-[var(--gg-brand)] hover:underline"
+                >
+                  ভেরিফিকেশন শর্তাবলি পরিবর্তন করুন
+                </button>
+              </div>
               <div className="divide-y divide-[var(--gg-line)]">
-                {verRequests.map((v) => (
-                  <div key={v.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div>
-                      <p className="font-bold text-sm">{v.name} ({v.email})</p>
-                      <p className="text-xs text-[var(--gg-ink-soft)] mt-0.5">{v.statement}</p>
+                {verRequests
+                  .filter((v) => v.status === 'pending')
+                  .map((v) => (
+                    <div key={v.id} className="py-3 flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                      <div className="min-w-0 space-y-1">
+                        <p className="font-bold text-sm">
+                          {v.name} <span className="font-normal text-xs text-[var(--gg-muted)]">({v.email})</span>
+                        </p>
+                        <p className="text-xs text-[var(--gg-ink-soft)] leading-relaxed whitespace-pre-line">
+                          {v.statement}
+                        </p>
+                        {v.portfolioUrl && isSafeHttpUrl(v.portfolioUrl) && (
+                          <a
+                            href={v.portfolioUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-block text-xs font-semibold text-[var(--gg-brand)] hover:underline break-all"
+                          >
+                            {v.portfolioUrl}
+                          </a>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={busyKey === `ver_${v.uid}`}
+                          onClick={async () => {
+                            setBusyKey(`ver_${v.uid}`);
+                            try {
+                              await resolveVerificationRequestAdmin(v.uid, 'approved', '', profile);
+                              setVerRequests((prev) => prev.filter((item) => item.uid !== v.uid));
+                              notify(`${v.name} ভেরিফায়েড হয়েছেন।`, 'success');
+                              void loadAll();
+                            } catch (err) {
+                              notify(friendlyFirebaseError(err), 'error');
+                            } finally {
+                              setBusyKey(null);
+                            }
+                          }}
+                          className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold disabled:opacity-60"
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busyKey === `ver_${v.uid}`}
+                          onClick={async () => {
+                            const note = await askPrompt({
+                              title: 'ভেরিফিকেশন রিজেক্ট করার কারণ',
+                              message: `"${v.name}"-এর আবেদন কেন রিজেক্ট করছেন তা লিখুন। এই নোটটি লেখক তার ড্যাশবোর্ডে দেখতে পাবেন।`,
+                              confirmText: 'Reject করুন',
+                              destructive: true,
+                              inputLabel: 'রিজেক্ট করার নোট / কারণ',
+                              inputPlaceholder: 'যেমন: ন্যূনতম ৫টি মৌলিক গল্প প্রকাশিত থাকতে হবে…',
+                            });
+                            if (note === null) return;
+                            if (!note.trim()) {
+                              return notify('রিজেক্ট করার কারণ (নোট) লিখুন।', 'warning');
+                            }
+                            setBusyKey(`ver_${v.uid}`);
+                            try {
+                              await resolveVerificationRequestAdmin(v.uid, 'rejected', note.trim(), profile);
+                              setVerRequests((prev) => prev.filter((item) => item.uid !== v.uid));
+                              notify(`${v.name}-এর আবেদন রিজেক্ট করা হয়েছে।`, 'info');
+                              void loadAll();
+                            } catch (err) {
+                              notify(friendlyFirebaseError(err), 'error');
+                            } finally {
+                              setBusyKey(null);
+                            }
+                          }}
+                          className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold disabled:opacity-60"
+                        >
+                          Reject
+                        </button>
+                      </div>
                     </div>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        try {
-                          await verifyWriterAdmin(v.uid, true, profile);
-                          notify(`${v.name} ভেরিফায়েড হয়েছেন।`, 'success');
-                          void loadAll();
-                        } catch (err) {
-                          notify(friendlyFirebaseError(err), 'error');
-                        }
-                      }}
-                      className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold shrink-0"
-                    >
-                      অনুমোদন করুন
-                    </button>
-                  </div>
-                ))}
+                  ))}
               </div>
             </section>
           )}
@@ -1642,6 +1711,22 @@ export const AdminPanelView: React.FC = () => {
             </div>
           </div>
 
+          <div className="pt-4 border-t border-[var(--gg-line)] space-y-2">
+            <div>
+              <h2 className="font-literary text-xl font-bold">রাইটার ভেরিফিকেশন শর্তাবলি (Criteria Note)</h2>
+              <p className="text-xs text-[var(--gg-muted)] mt-0.5">
+                কী কী শর্ত পূরণ করলে বা কখন লেখকরা ভেরিফিকেশন ব্যাজের জন্য আবেদন করতে পারবেন তা লিখুন। এটি রাইটার ড্যাশবোর্ডে সবাই দেখতে পাবে।
+              </p>
+            </div>
+            <textarea
+              rows={5}
+              value={verCriteria}
+              onChange={(e) => setVerCriteria(e.target.value)}
+              placeholder={'যেমন:\n• ন্যূনতম ৫টি মৌলিক গল্প বা পর্ব প্রকাশিত থাকতে হবে।\n• প্রোফাইলে আসল নাম ও পরিচিতি থাকতে হবে।\n• কোনো কপিরাইট লঙ্ঘন বা কমিউনিটি রিপোর্ট থাকা যাবে না।'}
+              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm leading-relaxed"
+            />
+          </div>
+
           <label className="flex items-center gap-2.5 text-sm font-semibold cursor-pointer">
             <input type="checkbox" checked={maintMode} onChange={(e) => setMaintMode(e.target.checked)} className="w-4 h-4 accent-[var(--gg-brand)]" />
             মেইনটেন্যান্স মোড সক্রিয় রাখুন
@@ -1683,11 +1768,12 @@ export const AdminPanelView: React.FC = () => {
                     shareBaseUrl: normShareBase,
                     maintenanceMode: maintMode,
                     socialLinks: cleanedSocials,
+                    verificationCriteria: verCriteria.trim(),
                   },
                   profile.uid
                 );
                 await refreshSettings();
-                notify('অ্যাপ সেটিংস ও সোশ্যাল মিডিয়া লিংক সংরক্ষিত হয়েছে।', 'success');
+                notify('অ্যাপ সেটিংস, ভেরিফিকেশন শর্তাবলি ও সোশ্যাল মিডিয়া লিংক সংরক্ষিত হয়েছে।', 'success');
               } catch (err) {
                 notify(friendlyFirebaseError(err), 'error');
               } finally {

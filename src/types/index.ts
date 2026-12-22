@@ -64,6 +64,7 @@ export interface UserProfile {
   membershipTier?: 'free' | 'premium';
   membershipExpiry?: string | null;
   verificationStatus?: 'none' | 'pending' | 'approved' | 'rejected';
+  verificationNote?: string;
   notificationPrefs?: NotificationPrefs;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -345,6 +346,7 @@ export interface AppSettings {
   premiumMonthlyPrice?: number;
   premiumYearlyPrice?: number;
   socialLinks?: SiteSocialLinks;
+  verificationCriteria?: string;
 }
 
 export interface ToastItem {

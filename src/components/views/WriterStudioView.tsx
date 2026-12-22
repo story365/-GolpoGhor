@@ -17,6 +17,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import {
   fetchMyStories,
+  fetchMyVerificationRequest,
   fetchMyWithdrawals,
   fetchStoryById,
   saveStoryDoc,
@@ -25,12 +26,14 @@ import {
   updateSeriesPricing,
   uploadImageAsset,
 } from '../../firebase/service';
-import type { Story, StoryStatus, WithdrawalRequest } from '../../types';
+import type { Story, StoryStatus, VerificationRequest, WithdrawalRequest } from '../../types';
 import {
   canPublishRole,
   estimateReadingTime,
   groupSeriesAndStandalone,
   isPartEligible,
+  isSafeHttpUrl,
+  normalizeHttpUrl,
   seriesSlug,
   STORY_CATEGORIES,
   STORY_LANGUAGES,
@@ -43,7 +46,7 @@ type StudioTab = 'dashboard' | 'editor' | 'stories' | 'verification' | 'earnings
 const AUTOSAVE_KEY = 'gg_writer_draft_autosave_v2';
 
 export const WriterStudioView: React.FC = () => {
-  const { user, profile, editingStoryId, openAuthModal, notify, navigate, refreshStories } = useApp();
+  const { user, profile, settings, editingStoryId, openAuthModal, notify, navigate, refreshStories } = useApp();
   const [tab, setTab] = useState<StudioTab>(editingStoryId ? 'editor' : 'dashboard');
   const [myStories, setMyStories] = useState<Story[]>([]);
   const [loading, setLoading] = useState(false);
@@ -74,6 +77,8 @@ export const WriterStudioView: React.FC = () => {
   // Verification state
   const [verStatement, setVerStatement] = useState('');
   const [verPortfolio, setVerPortfolio] = useState('');
+  const [myVerReq, setMyVerReq] = useState<VerificationRequest | null>(null);
+  const [submittingVer, setSubmittingVer] = useState(false);
 
   // Withdrawal state
   const [wdMethod, setWdMethod] = useState<'bkash' | 'nagad' | 'bank'>('bkash');
@@ -85,12 +90,14 @@ export const WriterStudioView: React.FC = () => {
     if (!user) return;
     setLoading(true);
     try {
-      const [storiesList, wdList] = await Promise.allSettled([
+      const [storiesList, wdList, verReq] = await Promise.allSettled([
         fetchMyStories(user.uid),
         fetchMyWithdrawals(user.uid),
+        fetchMyVerificationRequest(user.uid),
       ]);
       if (storiesList.status === 'fulfilled') setMyStories(storiesList.value);
       if (wdList.status === 'fulfilled') setMyWithdrawals(wdList.value);
+      if (verReq.status === 'fulfilled') setMyVerReq(verReq.value);
     } catch {
       // Keep current list
     } finally {
@@ -267,20 +274,31 @@ export const WriterStudioView: React.FC = () => {
 
   const handleSubmitVerification = async () => {
     if (!user || !profile) return;
-    if (!verStatement.trim()) return notify('কেন ভেরিফিকেশন চান তা লিখুন।', 'warning');
+    const stmt = verStatement.trim();
+    if (stmt.length < 10) {
+      return notify('কেন ভেরিফিকেশন চান তা অন্তত ১০ অক্ষরে বিস্তারিত লিখুন।', 'warning');
+    }
+    const normPortfolio = verPortfolio.trim() ? normalizeHttpUrl(verPortfolio) : '';
+    if (normPortfolio && !isSafeHttpUrl(normPortfolio)) {
+      return notify('পোর্টফোলিও লিংকটি সঠিক http:// বা https:// URL হতে হবে।', 'warning');
+    }
+    setSubmittingVer(true);
     try {
       await submitVerificationRequest({
         uid: user.uid,
         name: profile.name,
         email: profile.email,
-        statement: verStatement.trim(),
-        portfolioUrl: verPortfolio.trim(),
+        statement: stmt,
+        ...(normPortfolio ? { portfolioUrl: normPortfolio } : {}),
       });
       setVerStatement('');
       setVerPortfolio('');
       notify('ভেরিফিকেশন আবেদন জমা হয়েছে।', 'success');
+      await loadMine();
     } catch (e) {
       notify(friendlyFirebaseError(e), 'error');
+    } finally {
+      setSubmittingVer(false);
     }
   };
 
@@ -468,6 +486,43 @@ export const WriterStudioView: React.FC = () => {
               </table>
             </div>
           </section>
+
+          {!profile?.verified && (
+            <section className="rounded-2xl border border-[var(--gg-brand)]/30 bg-[var(--gg-brand-soft)] p-5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-literary text-lg font-bold flex items-center gap-2 text-[var(--gg-brand)]">
+                  <BadgeCheck className="w-5 h-5" />
+                  ভেরিফিকেশন ব্যাজ পাওয়ার শর্তাবলি
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setTab('verification')}
+                  className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold"
+                >
+                  {myVerReq?.status === 'pending' ? 'আবেদনের অবস্থা দেখুন' : 'ভেরিফিকেশন আবেদন'}
+                </button>
+              </div>
+              <p className="text-sm text-[var(--gg-ink-soft)] leading-relaxed whitespace-pre-line">
+                {settings.verificationCriteria?.trim() ||
+                  '• নিয়মিত মৌলিক গল্প বা ধারাবাহিক পর্ব প্রকাশ করুন।\n• প্রোফাইলে আপনার পরিচিতি ও লেখার বিবরণ পরিষ্কারভাবে দিন।\n• কোনো কপিরাইট লঙ্ঘন বা কমিউনিটি নীতিমালা ভঙ্গের রেকর্ড থাকা যাবে না।'}
+              </p>
+              {myVerReq?.status === 'pending' && (
+                <p className="text-xs font-semibold text-[var(--gg-gold)]">
+                  স্ট্যাটাস: আপনার আবেদনটি বর্তমানে অ্যাডমিন পর্যালোচনায় রয়েছে।
+                </p>
+              )}
+              {(myVerReq?.status === 'rejected' || profile?.verificationStatus === 'rejected') && (
+                <div className="rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] p-3 text-xs text-[var(--gg-danger)] space-y-1">
+                  <p className="font-bold">পূর্বের ভেরিফিকেশন আবেদন প্রত্যাখ্যান করা হয়েছে</p>
+                  {(myVerReq?.adminNote || profile?.verificationNote) && (
+                    <p className="text-[var(--gg-ink)]">
+                      <strong>কারণ:</strong> {myVerReq?.adminNote || profile?.verificationNote}
+                    </p>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
         </div>
       )}
 
@@ -860,8 +915,20 @@ export const WriterStudioView: React.FC = () => {
       )}
 
       {tab === 'verification' && (
-        <section className="max-w-xl rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 space-y-4">
+        <section className="max-w-2xl rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 space-y-5">
           <h2 className="font-literary text-xl font-bold">লেখক ভেরিফিকেশন</h2>
+
+          {/* Admin-managed Verification Criteria Note */}
+          <div className="rounded-xl border border-[var(--gg-brand)]/30 bg-[var(--gg-brand-soft)] p-4 space-y-1.5">
+            <p className="text-xs font-bold text-[var(--gg-brand)]">
+              ভেরিফিকেশন পাওয়ার শর্তাবলি ও আবেদনের নিয়ম
+            </p>
+            <p className="text-sm text-[var(--gg-ink-soft)] leading-relaxed whitespace-pre-line">
+              {settings.verificationCriteria?.trim() ||
+                '• নিয়মিত মৌলিক গল্প বা ধারাবাহিক পর্ব প্রকাশ করুন।\n• প্রোফাইলে আপনার পরিচিতি ও লেখার বিবরণ পরিষ্কারভাবে দিন।\n• কোনো কপিরাইট লঙ্ঘন বা কমিউনিটি নীতিমালা ভঙ্গের রেকর্ড থাকা যাবে না।'}
+            </p>
+          </div>
+
           {profile?.verified ? (
             <p className="text-sm text-[var(--gg-brand)] font-semibold flex items-center gap-2">
               <BadgeCheck className="w-5 h-5 text-[var(--gg-info)]" />
@@ -869,15 +936,37 @@ export const WriterStudioView: React.FC = () => {
             </p>
           ) : (
             <>
+              {myVerReq?.status === 'pending' && (
+                <div className="rounded-xl border border-[var(--gg-gold)]/40 bg-[var(--gg-gold-soft)] p-4 text-sm space-y-1">
+                  <p className="font-bold text-[var(--gg-gold)]">আপনার আবেদনটি পর্যালোচনাধীন রয়েছে</p>
+                  <p className="text-xs text-[var(--gg-ink-soft)] whitespace-pre-line">{myVerReq.statement}</p>
+                </div>
+              )}
+
+              {(myVerReq?.status === 'rejected' || profile?.verificationStatus === 'rejected') && (
+                <div className="rounded-xl border border-[var(--gg-danger)]/40 bg-[var(--gg-danger-soft)] p-4 text-sm space-y-1">
+                  <p className="font-bold text-[var(--gg-danger)]">আপনার পূর্বের আবেদনটি প্রত্যাখ্যান করা হয়েছে</p>
+                  {(myVerReq?.adminNote || profile?.verificationNote) && (
+                    <p className="text-xs text-[var(--gg-ink)] leading-relaxed whitespace-pre-line">
+                      <strong>অ্যাডমিন নোট / কারণ:</strong> {myVerReq?.adminNote || profile?.verificationNote}
+                    </p>
+                  )}
+                  <p className="text-xs text-[var(--gg-muted)] pt-1">
+                    উপরের শর্তাবলি পূরণ করে আপনি আবার নতুন আবেদন জমা দিতে পারবেন।
+                  </p>
+                </div>
+              )}
+
               <p className="text-sm text-[var(--gg-muted)]">
                 অ্যাডমিন রিভিউ-এর মাধ্যমে ভেরিফায়েড লেখক ব্যাজ পেতে আপনার পরিচিতি ও লেখালেখির তথ্য দিন।
               </p>
               <label className="block">
-                <span className="text-xs font-semibold block mb-1.5">কেন ভেরিফিকেশন চান? *</span>
+                <span className="text-xs font-semibold block mb-1.5">কেন ভেরিফিকেশন চান? * (কমপক্ষে ১০ অক্ষর)</span>
                 <textarea
                   rows={3}
                   value={verStatement}
                   onChange={(e) => setVerStatement(e.target.value)}
+                  placeholder="আপনার প্রকাশিত লেখা ও পরিচিতি সংক্ষেপে লিখুন…"
                   className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
                 />
               </label>
@@ -893,10 +982,15 @@ export const WriterStudioView: React.FC = () => {
               </label>
               <button
                 type="button"
+                disabled={submittingVer}
                 onClick={handleSubmitVerification}
-                className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+                className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-60"
               >
-                আবেদন জমা দিন
+                {submittingVer
+                  ? 'জমা হচ্ছে…'
+                  : myVerReq?.status === 'pending'
+                    ? 'আবেদন আপডেট করুন'
+                    : 'আবেদন জমা দিন'}
               </button>
             </>
           )}

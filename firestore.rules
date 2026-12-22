@@ -385,12 +385,20 @@ service cloud.firestore {
     // ---- VERIFICATION REQUESTS ----
     match /verificationRequests/{uid} {
       allow read: if isOwner(uid) || isAdmin();
-      allow create, update: if isValidId(uid)
+      allow create: if isValidId(uid)
         && isOwner(uid)
         && activeUser()
         && request.resource.data.uid == uid
         && request.resource.data.status == 'pending'
         && validText(request.resource.data.statement, 10, 1500);
+      allow update: if isAdmin() || (
+        isValidId(uid)
+        && isOwner(uid)
+        && activeUser()
+        && request.resource.data.uid == uid
+        && request.resource.data.status == 'pending'
+        && validText(request.resource.data.statement, 10, 1500)
+      );
       allow delete: if isAdmin();
     }
 
