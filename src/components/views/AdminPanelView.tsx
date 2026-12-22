@@ -119,6 +119,7 @@ export const AdminPanelView: React.FC = () => {
   const [shareBase, setShareBase] = useState(settings.shareBaseUrl || '');
   const [maintMode, setMaintMode] = useState(!!settings.maintenanceMode);
   const [socialLinks, setSocialLinks] = useState<SiteSocialLinks>(settings.socialLinks || {});
+  const [contactEmail, setContactEmail] = useState(settings.contactEmail || '');
   const [verCriteria, setVerCriteria] = useState(settings.verificationCriteria || '');
   const [bcTitle, setBcTitle] = useState('');
   const [bcBody, setBcBody] = useState('');
@@ -136,6 +137,7 @@ export const AdminPanelView: React.FC = () => {
     setShareBase(settings.shareBaseUrl || '');
     setMaintMode(!!settings.maintenanceMode);
     setSocialLinks(settings.socialLinks || {});
+    setContactEmail(settings.contactEmail || '');
     setVerCriteria(settings.verificationCriteria || '');
   }, [settings]);
 
@@ -1759,6 +1761,22 @@ export const AdminPanelView: React.FC = () => {
 
           <div className="pt-4 border-t border-[var(--gg-line)] space-y-2">
             <div>
+              <h2 className="font-literary text-xl font-bold">যোগাযোগের ইমেইল (Contact ও Privacy পেইজের জন্য)</h2>
+              <p className="text-xs text-[var(--gg-muted)] mt-0.5">
+                ঐচ্ছিক। এখানে ইমেইল দিলে সেটি যোগাযোগ ও গোপনীয়তা নীতি পেইজে প্রদর্শিত হবে। AdSense রিভিউয়ের জন্য একটি সক্রিয় ইমেইল থাকা ভালো।
+              </p>
+            </div>
+            <input
+              type="email"
+              value={contactEmail}
+              onChange={(e) => setContactEmail(e.target.value)}
+              placeholder="contact@example.com"
+              className="w-full max-w-md rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+            />
+          </div>
+
+          <div className="pt-4 border-t border-[var(--gg-line)] space-y-2">
+            <div>
               <h2 className="font-literary text-xl font-bold">রাইটার ভেরিফিকেশন শর্তাবলি (Criteria Note)</h2>
               <p className="text-xs text-[var(--gg-muted)] mt-0.5">
                 কী কী শর্ত পূরণ করলে বা কখন লেখকরা ভেরিফিকেশন ব্যাজের জন্য আবেদন করতে পারবেন তা লিখুন। এটি রাইটার ড্যাশবোর্ডে সবাই দেখতে পাবে।
@@ -1806,6 +1824,10 @@ export const AdminPanelView: React.FC = () => {
               if (normShareBase && !isSafeHttpUrl(normShareBase)) {
                 return notify('শেয়ার বেস URL সঠিক http:// বা https:// হতে হবে।', 'warning');
               }
+              const cleanedContactEmail = contactEmail.trim();
+              if (cleanedContactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedContactEmail)) {
+                return notify('সঠিক যোগাযোগের ইমেইল ঠিকানা দিন।', 'warning');
+              }
 
               setBusyKey('save_settings');
               try {
@@ -1814,12 +1836,13 @@ export const AdminPanelView: React.FC = () => {
                     shareBaseUrl: normShareBase,
                     maintenanceMode: maintMode,
                     socialLinks: cleanedSocials,
+                    contactEmail: cleanedContactEmail,
                     verificationCriteria: verCriteria.trim(),
                   },
                   profile.uid
                 );
                 await refreshSettings();
-                notify('অ্যাপ সেটিংস, ভেরিফিকেশন শর্তাবলি ও সোশ্যাল মিডিয়া লিংক সংরক্ষিত হয়েছে।', 'success');
+                notify('অ্যাপ সেটিংস, যোগাযোগের ইমেইল, ভেরিফিকেশন শর্তাবলি ও সোশ্যাল মিডিয়া লিংক সংরক্ষিত হয়েছে।', 'success');
               } catch (err) {
                 notify(friendlyFirebaseError(err), 'error');
               } finally {

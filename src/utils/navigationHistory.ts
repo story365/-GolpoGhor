@@ -12,6 +12,10 @@ export const ALLOWED_DEEP_LINK_VIEWS: ReadonlySet<AppView> = new Set([
   'reader',
   'series',
   'author',
+  'about',
+  'contact',
+  'privacy',
+  'terms',
 ]);
 
 export interface RouteSnapshot {

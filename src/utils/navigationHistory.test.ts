@@ -57,6 +57,13 @@ test('buildRouteUrl round-trips query URLs while preserving pathname', () => {
   const authorRoute = normalizeRoute({ view: 'author', author: { id: 'u9', name: 'তানিয়া' } });
   const authorUrl = buildRouteUrl(authorRoute, '/');
   assert.deepEqual(parseRouteFromSearch(authorUrl.split('?')[1]), authorRoute);
+
+  for (const infoView of ['about', 'contact', 'privacy', 'terms'] as const) {
+    const infoRoute = createEmptyRoute(infoView);
+    const infoUrl = buildRouteUrl(infoRoute, '/');
+    assert.equal(infoUrl, `/?view=${infoView}`);
+    assert.deepEqual(parseRouteFromSearch(infoUrl.split('?')[1]), infoRoute);
+  }
 });
 
 test('isSameRouteSnapshot detects identical vs changed routes and params', () => {

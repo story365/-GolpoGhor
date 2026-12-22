@@ -14,6 +14,7 @@ import { WriterStudioView } from './components/views/WriterStudioView';
 import { MembershipView } from './components/views/MembershipView';
 import { NotificationsView } from './components/views/NotificationsView';
 import { AdminPanelView } from './components/views/AdminPanelView';
+import { InfoPageView } from './components/views/InfoPagesView';
 import { AuthModal } from './components/modals/AuthModal';
 import { StaffAuthModal } from './components/modals/StaffAuthModal';
 import { DonateModal, ProfileModal, ReportModal, SupportModal } from './components/modals/UserModals';
@@ -94,6 +95,11 @@ const AppShell: React.FC = () => {
         return <NotificationsView />;
       case 'admin':
         return <AdminPanelView />;
+      case 'about':
+      case 'contact':
+      case 'privacy':
+      case 'terms':
+        return <InfoPageView page={view} />;
       case 'home':
       default:
         return <HomeView />;

@@ -1,0 +1,4 @@
+# GolpoGhor (গল্পঘর) — ads.txt
+# Google AdSense অনুমোদন পাওয়ার পর নিচের লাইনটির শুরু থেকে "#" সরিয়ে
+# pub-0000000000000000 এর জায়গায় আপনার আসল Publisher ID বসান:
+# google.com, pub-0000000000000000, DIRECT, f08c47fec0942fa0

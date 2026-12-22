@@ -129,6 +129,36 @@ export const Footer: React.FC = () => {
             <p className="text-xs text-[var(--gg-muted)] mt-1">
               Developed by <strong className="text-[var(--gg-ink-soft)]">MD SAMIUL ISLAM SHAON</strong>
             </p>
+            <nav aria-label="তথ্য ও নীতিমালা" className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs font-medium text-[var(--gg-ink-soft)]">
+              <button
+                type="button"
+                onClick={() => navigate('about')}
+                className="hover:text-[var(--gg-brand)] transition-colors whitespace-nowrap"
+              >
+                আমাদের সম্পর্কে
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('contact')}
+                className="hover:text-[var(--gg-brand)] transition-colors whitespace-nowrap"
+              >
+                যোগাযোগ
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('privacy')}
+                className="hover:text-[var(--gg-brand)] transition-colors whitespace-nowrap"
+              >
+                গোপনীয়তা নীতি
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('terms')}
+                className="hover:text-[var(--gg-brand)] transition-colors whitespace-nowrap"
+              >
+                ব্যবহারের শর্তাবলি
+              </button>
+            </nav>
           </div>
 
           <div className="flex flex-col items-start md:items-end gap-3">

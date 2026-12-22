@@ -19,7 +19,11 @@ export type AppView =
   | 'admin'
   | 'reader'
   | 'series'
-  | 'author';
+  | 'author'
+  | 'about'
+  | 'contact'
+  | 'privacy'
+  | 'terms';
 
 export interface SocialLinks {
   website?: string;
@@ -348,6 +352,7 @@ export interface AppSettings {
   premiumYearlyPrice?: number;
   socialLinks?: SiteSocialLinks;
   verificationCriteria?: string;
+  contactEmail?: string;
 }
 
 export interface ToastItem {
