@@ -46,6 +46,7 @@ import {
 } from '../../utils/offlineCache';
 import { audioReader, type TTSState } from '../../utils/tts';
 import { friendlyFirebaseError } from '../../firebase/config';
+import { AdSlot } from '../ads/AdSlot';
 
 export const ReaderView: React.FC = () => {
   const {
@@ -699,17 +700,7 @@ export const ReaderView: React.FC = () => {
         )}
 
         {/* Inline Ad Slot */}
-        {inlineAd && isSafeHttpUrl(inlineAd.targetUrl) && (
-          <a
-            href={inlineAd.targetUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="block mt-8 p-4 rounded-xl border border-current/15 text-xs opacity-90 hover:opacity-100"
-          >
-            <span className="font-semibold text-[var(--gg-gold)] mr-2">Sponsored:</span>
-            {inlineAd.title}
-          </a>
-        )}
+        {inlineAd && <AdSlot ad={inlineAd} variant="inline" />}
 
         {/* Episode Navigation */}
         {story.seriesKey && (

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildDirectThreadId,
   buildRecommendations,
+  buildSandboxedAdSrcDoc,
   canPublishRole,
   dedupeStoriesBySeries,
   estimateReadingTime,
@@ -14,6 +15,7 @@ import {
   isStaffRole,
   normalizeHttpUrl,
   paginate,
+  parseAdJsonInput,
   seriesSlug,
   validateStoryPayload,
 } from './storyUtils';
@@ -183,3 +185,44 @@ test('normalizeHttpUrl and isNewerVersion behave reliably', () => {
   assert.equal(isNewerVersion('2.0.0', '2.0.0'), false);
   assert.equal(isNewerVersion('1.9.9', '2.0.0'), false);
 });
+
+test('parseAdJsonInput parses Adsterra script, array batch, and rejects unsafe URLs', () => {
+  const valid = parseAdJsonInput(
+    JSON.stringify({
+      title: 'Adsterra Sidebar',
+      placement: 'sidebar',
+      scriptSrc: 'https://www.highperformanceformat.com/abc/invoke.js',
+      atOptions: { key: 'abc', format: 'iframe', width: 300, height: 250 },
+    })
+  );
+  assert.equal(valid.error, null);
+  assert.equal(valid.ads.length, 1);
+  assert.equal(valid.ads[0].adType, 'script');
+  assert.equal(valid.ads[0].width, 300);
+  assert.equal(valid.ads[0].height, 250);
+
+  const unsafe = parseAdJsonInput(
+    JSON.stringify({
+      title: 'Bad Ad',
+      placement: 'home_banner',
+      scriptSrc: 'javascript:alert(1)',
+    })
+  );
+  assert.ok(unsafe.error);
+  assert.equal(unsafe.ads.length, 0);
+
+  const invalidJson = parseAdJsonInput('{bad json}');
+  assert.ok(invalidJson.error);
+});
+
+test('buildSandboxedAdSrcDoc escapes closing script tags and attribute quotes', () => {
+  const srcDoc = buildSandboxedAdSrcDoc({
+    scriptSrc: 'https://www.highperformanceformat.com/abc/invoke.js',
+    containerId: 'container-abc',
+    atOptions: { key: '</script><script>alert(1)</script>' },
+  });
+  assert.ok(srcDoc.includes('id="container-abc"'));
+  assert.ok(!srcDoc.includes('</script><script>alert(1)'));
+  assert.ok(srcDoc.includes('\\u003c/script>'));
+});
+

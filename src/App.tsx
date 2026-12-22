@@ -25,7 +25,7 @@ import { APP_VERSION } from './firebase/config';
 const DISMISSED_NOTICE_KEY = 'gg_dismissed_notice_id';
 
 const AppShell: React.FC = () => {
-  const { view, settings, profile, confirmState } = useApp();
+  const { view, settings, profile, confirmState, latestNewStoryAlert, dismissNewStoryAlert, navigate } = useApp();
   const [dismissedNoticeId, setDismissedNoticeId] = useState<string>(() => {
     try {
       return localStorage.getItem(DISMISSED_NOTICE_KEY) || '';
@@ -137,6 +137,43 @@ const AppShell: React.FC = () => {
                 className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--gg-muted)] hover:text-[var(--gg-ink)]"
               >
                 পরে
+              </button>
+            </div>
+          </div>
+        )}
+        {latestNewStoryAlert && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="mb-6 rounded-2xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
+          >
+            <div className="text-sm text-[var(--gg-ink)] min-w-0">
+              <strong className="text-[var(--gg-gold)] mr-2">নতুন গল্প প্রকাশিত!</strong>
+              <span className="font-semibold">
+                {latestNewStoryAlert.seriesTitle && latestNewStoryAlert.episodeNumber
+                  ? `${latestNewStoryAlert.seriesTitle} · পর্ব ${latestNewStoryAlert.episodeNumber}`
+                  : latestNewStoryAlert.title}
+              </span>
+              <span className="text-[var(--gg-muted)] ml-2 text-xs">— {latestNewStoryAlert.author}</span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const storyId = latestNewStoryAlert.id;
+                  dismissNewStoryAlert();
+                  navigate('reader', { storyId });
+                }}
+                className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold hover:opacity-90"
+              >
+                এখনই পড়ুন
+              </button>
+              <button
+                type="button"
+                onClick={dismissNewStoryAlert}
+                className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--gg-muted)] hover:text-[var(--gg-ink)]"
+              >
+                বন্ধ
               </button>
             </div>
           </div>

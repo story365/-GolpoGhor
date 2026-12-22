@@ -39,6 +39,7 @@ import type {
   AuditLog,
   ContentReport,
   PaymentTransaction,
+  SiteSocialLinks,
   Story,
   SupportMessage,
   UserProfile,
@@ -54,6 +55,7 @@ import {
   isSafeHttpUrl,
   isStaffRole,
   normalizeHttpUrl,
+  parseAdJsonInput,
   sanitizeCsvCell,
 } from '../../utils/storyUtils';
 import { APP_VERSION, auth, friendlyFirebaseError } from '../../firebase/config';
@@ -96,10 +98,13 @@ export const AdminPanelView: React.FC = () => {
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
 
   // Ad creation state
+  const [adMode, setAdMode] = useState<'simple' | 'json'>('simple');
   const [adTitle, setAdTitle] = useState('');
   const [adPlacement, setAdPlacement] = useState<AdPlacement['placement']>('home_banner');
   const [adUrl, setAdUrl] = useState('');
   const [adImageUrl, setAdImageUrl] = useState('');
+  const [adJsonText, setAdJsonText] = useState('');
+  const [adJsonError, setAdJsonError] = useState<string | null>(null);
 
   // Broadcast & Notices state
   const [noticeTitle, setNoticeTitle] = useState(settings.noticeTitle || '');
@@ -112,6 +117,7 @@ export const AdminPanelView: React.FC = () => {
   const [updateUrl, setUpdateUrl] = useState(settings.updateUrl || '');
   const [shareBase, setShareBase] = useState(settings.shareBaseUrl || '');
   const [maintMode, setMaintMode] = useState(!!settings.maintenanceMode);
+  const [socialLinks, setSocialLinks] = useState<SiteSocialLinks>(settings.socialLinks || {});
   const [bcTitle, setBcTitle] = useState('');
   const [bcBody, setBcBody] = useState('');
   const [bcAudience, setBcAudience] = useState<'all' | 'writers'>('all');
@@ -127,6 +133,7 @@ export const AdminPanelView: React.FC = () => {
     setUpdateUrl(settings.updateUrl || '');
     setShareBase(settings.shareBaseUrl || '');
     setMaintMode(!!settings.maintenanceMode);
+    setSocialLinks(settings.socialLinks || {});
   }, [settings]);
 
   const loadAll = async () => {
@@ -943,78 +950,240 @@ export const AdminPanelView: React.FC = () => {
             </div>
           )}
 
-          <div className="grid sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              value={adTitle}
-              onChange={(e) => setAdTitle(e.target.value)}
-              placeholder="বিজ্ঞাপনের শিরোনাম *"
-              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
-            />
-            <select
-              value={adPlacement}
-              onChange={(e) => setAdPlacement(e.target.value as AdPlacement['placement'])}
-              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAdMode('simple')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                adMode === 'simple'
+                  ? 'bg-[var(--gg-brand)] text-white'
+                  : 'bg-[var(--gg-brand-soft)] text-[var(--gg-ink-soft)]'
+              }`}
             >
-              <option value="home_banner">Homepage Banner</option>
-              <option value="story_inline">Story Inline</option>
-              <option value="sidebar">Sidebar</option>
-            </select>
-            <input
-              type="url"
-              value={adUrl}
-              onChange={(e) => setAdUrl(e.target.value)}
-              placeholder="টার্গেট লিংক (যেমন: https://example.com) *"
-              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
-            />
-            <input
-              type="url"
-              value={adImageUrl}
-              onChange={(e) => setAdImageUrl(e.target.value)}
-              placeholder="ব্যানার ছবির লিংক (ঐচ্ছিক https://...)"
-              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
-            />
+              সাধারণ ব্যানার / লিংক
+            </button>
+            <button
+              type="button"
+              onClick={() => setAdMode('json')}
+              className={`px-3.5 py-2 rounded-xl text-xs font-semibold transition-colors ${
+                adMode === 'json'
+                  ? 'bg-[var(--gg-brand)] text-white'
+                  : 'bg-[var(--gg-brand-soft)] text-[var(--gg-ink-soft)]'
+              }`}
+            >
+              JSON কোড (Adsterra / Script)
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={busyKey === 'ad_add'}
-            onClick={async () => {
-              const titleClean = adTitle.trim();
-              const normalizedUrl = normalizeHttpUrl(adUrl);
-              const normalizedImg = normalizeHttpUrl(adImageUrl);
-              if (!titleClean || !normalizedUrl) {
-                return notify('শিরোনাম ও সঠিক লিংক দিন।', 'warning');
-              }
-              if (!isSafeHttpUrl(normalizedUrl)) {
-                return notify('সঠিক http:// বা https:// লিংক দিন।', 'warning');
-              }
-              if (normalizedImg && !isSafeHttpUrl(normalizedImg)) {
-                return notify('ছবির লিংকটি সঠিক http:// বা https:// URL হতে হবে।', 'warning');
-              }
-              setBusyKey('ad_add');
-              try {
-                await saveAdPlacementAdmin({
-                  title: titleClean,
-                  placement: adPlacement,
-                  targetUrl: normalizedUrl,
-                  ...(normalizedImg ? { imageUrl: normalizedImg } : {}),
-                  active: true,
-                });
-                setAdTitle('');
-                setAdUrl('');
-                setAdImageUrl('');
-                await Promise.all([loadAll(), refreshAds()]);
-                notify('বিজ্ঞাপন যুক্ত ও চালু হয়েছে।', 'success');
-              } catch (err) {
-                notify(friendlyFirebaseError(err), 'error');
-              } finally {
-                setBusyKey(null);
-              }
-            }}
-            className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-60"
-          >
-            {busyKey === 'ad_add' ? 'যোগ করা হচ্ছে…' : 'নতুন বিজ্ঞাপন যোগ করুন'}
-          </button>
+
+          {adMode === 'simple' ? (
+            <div className="space-y-3">
+              <div className="grid sm:grid-cols-2 gap-3">
+                <input
+                  type="text"
+                  value={adTitle}
+                  onChange={(e) => setAdTitle(e.target.value)}
+                  placeholder="বিজ্ঞাপনের শিরোনাম *"
+                  className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                />
+                <select
+                  value={adPlacement}
+                  onChange={(e) => setAdPlacement(e.target.value as AdPlacement['placement'])}
+                  className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
+                >
+                  <option value="home_banner">Homepage Banner</option>
+                  <option value="story_inline">Story Inline</option>
+                  <option value="sidebar">Sidebar</option>
+                </select>
+                <input
+                  type="url"
+                  value={adUrl}
+                  onChange={(e) => setAdUrl(e.target.value)}
+                  placeholder="টার্গেট লিংক (যেমন: https://example.com) *"
+                  className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                />
+                <input
+                  type="url"
+                  value={adImageUrl}
+                  onChange={(e) => setAdImageUrl(e.target.value)}
+                  placeholder="ব্যানার ছবির লিংক (ঐচ্ছিক https://...)"
+                  className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="button"
+                disabled={busyKey === 'ad_add'}
+                onClick={async () => {
+                  const titleClean = adTitle.trim();
+                  const normalizedUrl = normalizeHttpUrl(adUrl);
+                  const normalizedImg = normalizeHttpUrl(adImageUrl);
+                  if (!titleClean || !normalizedUrl) {
+                    return notify('শিরোনাম ও সঠিক লিংক দিন।', 'warning');
+                  }
+                  if (!isSafeHttpUrl(normalizedUrl)) {
+                    return notify('সঠিক http:// বা https:// লিংক দিন।', 'warning');
+                  }
+                  if (normalizedImg && !isSafeHttpUrl(normalizedImg)) {
+                    return notify('ছবির লিংকটি সঠিক http:// বা https:// URL হতে হবে।', 'warning');
+                  }
+                  setBusyKey('ad_add');
+                  try {
+                    await saveAdPlacementAdmin({
+                      title: titleClean,
+                      placement: adPlacement,
+                      adType: 'banner',
+                      targetUrl: normalizedUrl,
+                      ...(normalizedImg ? { imageUrl: normalizedImg } : {}),
+                      active: true,
+                    });
+                    setAdTitle('');
+                    setAdUrl('');
+                    setAdImageUrl('');
+                    await Promise.all([loadAll(), refreshAds()]);
+                    notify('বিজ্ঞাপন যুক্ত ও চালু হয়েছে।', 'success');
+                  } catch (err) {
+                    notify(friendlyFirebaseError(err), 'error');
+                  } finally {
+                    setBusyKey(null);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-60"
+              >
+                {busyKey === 'ad_add' ? 'যোগ করা হচ্ছে…' : 'নতুন বিজ্ঞাপন যোগ করুন'}
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3 rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-paper)]/60 p-4">
+              <div className="space-y-1">
+                <p className="text-sm font-semibold">JSON কোড দিয়ে Adsterra বা Script বিজ্ঞাপন পাবলিশ করুন</p>
+                <p className="text-xs text-[var(--gg-muted)]">
+                  একটি JSON অবজেক্ট বা একাধিক বিজ্ঞাপনের অ্যারে পেস্ট করুন। প্রতিটি বিজ্ঞাপন নিরাপদ স্যান্ডবক্সড ফ্রেমে লোড হবে যেন মূল সাইট ও ইউজার ডেটা সুরক্ষিত থাকে।
+                </p>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdJsonError(null);
+                    setAdJsonText(
+                      JSON.stringify(
+                        {
+                          title: 'Adsterra Banner 300x250',
+                          placement: 'sidebar',
+                          scriptSrc: 'https://www.highperformanceformat.com/YOUR_KEY/invoke.js',
+                          atOptions: {
+                            key: 'YOUR_KEY',
+                            format: 'iframe',
+                            height: 250,
+                            width: 300,
+                            params: {},
+                          },
+                          width: 300,
+                          height: 250,
+                          active: true,
+                        },
+                        null,
+                        2
+                      )
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-surface)] text-xs font-semibold hover:border-[var(--gg-brand)]"
+                >
+                  নমুনা: Adsterra Banner
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdJsonError(null);
+                    setAdJsonText(
+                      JSON.stringify(
+                        {
+                          title: 'Adsterra Native Banner',
+                          placement: 'home_banner',
+                          scriptSrc: 'https://pl12345.highperformanceformat.com/YOUR_KEY/invoke.js',
+                          containerId: 'container-YOUR_KEY',
+                          height: 160,
+                          active: true,
+                        },
+                        null,
+                        2
+                      )
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-surface)] text-xs font-semibold hover:border-[var(--gg-brand)]"
+                >
+                  নমুনা: Native Container
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdJsonError(null);
+                    setAdJsonText(
+                      JSON.stringify(
+                        {
+                          title: 'Adsterra HTML Snippet',
+                          placement: 'story_inline',
+                          height: 120,
+                          html: '<script src="https://example.com/ad.js"><\/script>',
+                          active: true,
+                        },
+                        null,
+                        2
+                      )
+                    );
+                  }}
+                  className="px-2.5 py-1 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-surface)] text-xs font-semibold hover:border-[var(--gg-brand)]"
+                >
+                  নমুনা: HTML কোড
+                </button>
+              </div>
+
+              <textarea
+                rows={9}
+                value={adJsonText}
+                onChange={(e) => {
+                  setAdJsonText(e.target.value);
+                  if (adJsonError) setAdJsonError(null);
+                }}
+                placeholder='{"title":"Adsterra Banner","placement":"home_banner","scriptSrc":"https://.../invoke.js","atOptions":{"key":"...","format":"iframe","height":90,"width":728}}'
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-xs font-mono-num"
+                spellCheck={false}
+              />
+
+              {adJsonError && (
+                <p className="text-xs text-[var(--gg-danger)] font-medium">{adJsonError}</p>
+              )}
+
+              <button
+                type="button"
+                disabled={busyKey === 'ad_json_add'}
+                onClick={async () => {
+                  const result = parseAdJsonInput(adJsonText);
+                  if (result.error || result.ads.length === 0) {
+                    setAdJsonError(result.error || 'অবৈধ JSON কোড।');
+                    return;
+                  }
+                  setAdJsonError(null);
+                  setBusyKey('ad_json_add');
+                  try {
+                    for (const parsedAd of result.ads) {
+                      await saveAdPlacementAdmin(parsedAd);
+                    }
+                    setAdJsonText('');
+                    await Promise.all([loadAll(), refreshAds()]);
+                    notify(`${result.ads.length}টি JSON বিজ্ঞাপন সফলভাবে প্রকাশিত হয়েছে।`, 'success');
+                  } catch (err) {
+                    notify(friendlyFirebaseError(err), 'error');
+                  } finally {
+                    setBusyKey(null);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-60"
+              >
+                {busyKey === 'ad_json_add' ? 'পাবলিশ হচ্ছে…' : 'JSON বিজ্ঞাপন পাবলিশ করুন'}
+              </button>
+            </div>
+          )}
 
           <div className="divide-y divide-[var(--gg-line)] pt-2">
             {ads.map((a) => (
@@ -1022,7 +1191,10 @@ export const AdminPanelView: React.FC = () => {
                 <div className="min-w-0">
                   <p className="font-semibold text-sm truncate">{a.title}</p>
                   <p className="text-xs text-[var(--gg-muted)] truncate">
-                    {a.placement} · {a.active ? 'চালু (Active)' : 'বন্ধ (Paused)'} · {a.targetUrl}
+                    {a.placement}
+                    {` · ${a.adType === 'script' ? 'JSON Script' : a.adType === 'html' ? 'HTML Code' : 'Banner'}`}
+                    {` · ${a.active ? 'চালু (Active)' : 'বন্ধ (Paused)'}`}
+                    {` · ${a.scriptSrc || a.targetUrl || 'Embedded Ad Code'}`}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
@@ -1434,6 +1606,42 @@ export const AdminPanelView: React.FC = () => {
             />
           </label>
 
+          <div className="pt-4 border-t border-[var(--gg-line)] space-y-3">
+            <div>
+              <h2 className="font-literary text-xl font-bold">সোশ্যাল মিডিয়া লিংক (Footer)</h2>
+              <p className="text-xs text-[var(--gg-muted)] mt-0.5">
+                এখানে দেওয়া লিংকগুলো ফুটারে প্রিমিয়াম প্ল্যান বাটনের ওপরে আইকন হিসেবে দেখাবে। ফাঁকা রাখলে সেই আইকনটি লুকানো থাকবে।
+              </p>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              {(
+                [
+                  { key: 'facebook', label: 'Facebook', placeholder: 'https://facebook.com/golpoghor' },
+                  { key: 'instagram', label: 'Instagram', placeholder: 'https://instagram.com/golpoghor' },
+                  { key: 'youtube', label: 'YouTube', placeholder: 'https://youtube.com/@golpoghor' },
+                  { key: 'tiktok', label: 'TikTok', placeholder: 'https://tiktok.com/@golpoghor' },
+                  { key: 'telegram', label: 'Telegram', placeholder: 'https://t.me/golpoghor' },
+                  { key: 'whatsapp', label: 'WhatsApp', placeholder: 'https://wa.me/8801XXXXXXXXX' },
+                  { key: 'x', label: 'X (Twitter)', placeholder: 'https://x.com/golpoghor' },
+                  { key: 'website', label: 'Website', placeholder: 'https://golpoghor.com' },
+                ] as { key: keyof SiteSocialLinks; label: string; placeholder: string }[]
+              ).map((item) => (
+                <label key={item.key} className="block">
+                  <span className="text-xs font-semibold text-[var(--gg-ink-soft)] block mb-1">{item.label}</span>
+                  <input
+                    type="url"
+                    value={socialLinks[item.key] || ''}
+                    onChange={(e) =>
+                      setSocialLinks((prev) => ({ ...prev, [item.key]: e.target.value }))
+                    }
+                    placeholder={item.placeholder}
+                    className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                  />
+                </label>
+              ))}
+            </div>
+          </div>
+
           <label className="flex items-center gap-2.5 text-sm font-semibold cursor-pointer">
             <input type="checkbox" checked={maintMode} onChange={(e) => setMaintMode(e.target.checked)} className="w-4 h-4 accent-[var(--gg-brand)]" />
             মেইনটেন্যান্স মোড সক্রিয় রাখুন
@@ -1441,14 +1649,54 @@ export const AdminPanelView: React.FC = () => {
 
           <button
             type="button"
+            disabled={busyKey === 'save_settings'}
             onClick={async () => {
-              await saveAppSettings({ shareBaseUrl: shareBase.trim(), maintenanceMode: maintMode }, profile.uid);
-              await refreshSettings();
-              notify('অ্যাপ সেটিংস সংরক্ষিত হয়েছে।', 'success');
+              const cleanedSocials: SiteSocialLinks = {};
+              const socialKeys: (keyof SiteSocialLinks)[] = [
+                'facebook',
+                'instagram',
+                'youtube',
+                'tiktok',
+                'telegram',
+                'whatsapp',
+                'x',
+                'website',
+              ];
+              for (const k of socialKeys) {
+                const raw = (socialLinks[k] || '').trim();
+                if (!raw) continue;
+                const norm = normalizeHttpUrl(raw);
+                if (!isSafeHttpUrl(norm)) {
+                  return notify(`${k} লিংকটি সঠিক http:// বা https:// URL হতে হবে।`, 'warning');
+                }
+                cleanedSocials[k] = norm;
+              }
+              const normShareBase = shareBase.trim() ? normalizeHttpUrl(shareBase) : '';
+              if (normShareBase && !isSafeHttpUrl(normShareBase)) {
+                return notify('শেয়ার বেস URL সঠিক http:// বা https:// হতে হবে।', 'warning');
+              }
+
+              setBusyKey('save_settings');
+              try {
+                await saveAppSettings(
+                  {
+                    shareBaseUrl: normShareBase,
+                    maintenanceMode: maintMode,
+                    socialLinks: cleanedSocials,
+                  },
+                  profile.uid
+                );
+                await refreshSettings();
+                notify('অ্যাপ সেটিংস ও সোশ্যাল মিডিয়া লিংক সংরক্ষিত হয়েছে।', 'success');
+              } catch (err) {
+                notify(friendlyFirebaseError(err), 'error');
+              } finally {
+                setBusyKey(null);
+              }
             }}
-            className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+            className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-60"
           >
-            সেটিংস সেভ করুন
+            {busyKey === 'save_settings' ? 'সেভ হচ্ছে…' : 'সেটিংস সেভ করুন'}
           </button>
         </section>
       )}

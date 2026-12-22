@@ -28,6 +28,17 @@ export interface SocialLinks {
   youtube?: string;
 }
 
+export interface SiteSocialLinks {
+  facebook?: string;
+  instagram?: string;
+  youtube?: string;
+  tiktok?: string;
+  telegram?: string;
+  whatsapp?: string;
+  x?: string;
+  website?: string;
+}
+
 export interface NotificationPrefs {
   newEpisodes: boolean;
   newStories: boolean;
@@ -286,8 +297,16 @@ export interface AdPlacement {
   id: string;
   title: string;
   placement: 'home_banner' | 'story_inline' | 'sidebar';
-  targetUrl: string;
+  adType?: 'banner' | 'script' | 'html';
+  targetUrl?: string;
   imageUrl?: string;
+  scriptSrc?: string;
+  containerId?: string;
+  atOptions?: Record<string, unknown>;
+  adHtml?: string;
+  width?: number;
+  height?: number;
+  rawJson?: string;
   active: boolean;
   impressions: number;
   clicks: number;
@@ -325,6 +344,7 @@ export interface AppSettings {
   monetizationEnabled?: boolean;
   premiumMonthlyPrice?: number;
   premiumYearlyPrice?: number;
+  socialLinks?: SiteSocialLinks;
 }
 
 export interface ToastItem {

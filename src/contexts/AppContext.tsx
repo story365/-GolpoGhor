@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, friendlyFirebaseError } from '../firebase/config';
@@ -11,6 +11,7 @@ import {
   fetchPublishedStories,
   fetchUserProfile,
   likeStoryAtomic,
+  subscribePublishedStories,
   toggleBookmarkDoc,
   toggleFollowWriter,
 } from '../firebase/service';
@@ -59,6 +60,8 @@ interface AppContextValue {
   storiesLoading: boolean;
   storiesError: string | null;
   refreshStories: () => Promise<void>;
+  latestNewStoryAlert: Story | null;
+  dismissNewStoryAlert: () => void;
   settings: AppSettings;
   refreshSettings: () => Promise<void>;
   ads: AdPlacement[];
@@ -136,6 +139,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [stories, setStories] = useState<Story[]>([]);
   const [storiesLoading, setStoriesLoading] = useState(true);
   const [storiesError, setStoriesError] = useState<string | null>(null);
+  const [latestNewStoryAlert, setLatestNewStoryAlert] = useState<Story | null>(null);
+  const knownStoryIdsRef = useRef<Set<string> | null>(null);
+  const dismissNewStoryAlert = useCallback(() => setLatestNewStoryAlert(null), []);
   const [settings, setSettings] = useState<AppSettings>({});
   const [ads, setAds] = useState<AdPlacement[]>([]);
   const [bookmarks, setBookmarks] = useState<Set<string>>(new Set());
@@ -342,8 +348,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     void refreshSettings();
-    void refreshStories();
     void refreshAds();
+
+    const unsubStories = subscribePublishedStories(
+      (list) => {
+        if (!active) return;
+        const prevIds = knownStoryIdsRef.current;
+        const nextIds = new Set(list.map((s) => s.id));
+        if (prevIds) {
+          const added = list.filter((s) => !prevIds.has(s.id));
+          if (added.length > 0) {
+            const newest = added[0];
+            setLatestNewStoryAlert(newest);
+            const label = newest.seriesTitle && newest.episodeNumber
+              ? `${newest.seriesTitle} — পর্ব ${newest.episodeNumber}`
+              : newest.title;
+            notify(`নতুন গল্প প্রকাশিত হয়েছে: "${label}" (${newest.author})`, 'info');
+          }
+        }
+        knownStoryIdsRef.current = nextIds;
+        setStories(list);
+        setStoriesError(null);
+        setStoriesLoading(false);
+        const offMap = getOfflineStoriesMap();
+        list.slice(0, 12).forEach((st) => {
+          if (offMap[st.id]) saveStoryOffline(st);
+        });
+      },
+      (e) => {
+        if (!active) return;
+        const cached = Object.values(getOfflineStoriesMap()).filter(
+          (s) => s.status === 'published' && !s.hiddenByAdmin
+        );
+        if (cached.length > 0) {
+          setStories(cached);
+          setStoriesError(null);
+        } else {
+          setStoriesError(friendlyFirebaseError(e));
+        }
+        setStoriesLoading(false);
+      }
+    );
 
     // Handle deep links (?story=ID or ?view=discover)
     const params = new URLSearchParams(window.location.search);
@@ -359,8 +404,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       active = false;
       unsub();
+      unsubStories();
     };
-  }, [refreshAds, refreshNotifications, refreshProfile, refreshSettings, refreshStories]);
+  }, [notify, refreshAds, refreshNotifications, refreshProfile, refreshSettings]);
 
   const navigate: AppContextValue['navigate'] = useCallback((nextView, opts) => {
     audioReader.stop();
@@ -534,6 +580,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     storiesLoading,
     storiesError,
     refreshStories,
+    latestNewStoryAlert,
+    dismissNewStoryAlert,
     settings,
     refreshSettings,
     ads,

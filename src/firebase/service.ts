@@ -7,6 +7,7 @@ import {
   getDocs,
   increment,
   limit,
+  onSnapshot,
   orderBy,
   query,
   runTransaction,
@@ -107,6 +108,28 @@ export async function fetchPublishedStories(maxCount = 300): Promise<Story[]> {
   return snap.docs
     .map((d) => ({ id: d.id, ...d.data() } as Story))
     .filter((s) => s.hiddenByAdmin !== true);
+}
+
+export function subscribePublishedStories(
+  onData: (stories: Story[]) => void,
+  onError: (err: unknown) => void,
+  maxCount = 300
+): () => void {
+  const q = query(
+    collection(db, 'stories'),
+    where('status', '==', 'published'),
+    limit(maxCount)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() } as Story))
+        .filter((s) => s.hiddenByAdmin !== true);
+      onData(list);
+    },
+    (err) => onError(err)
+  );
 }
 
 export async function fetchMyStories(uid: string): Promise<Story[]> {
@@ -637,8 +660,16 @@ export async function saveAdPlacementAdmin(
   const payload: Record<string, unknown> = {};
   if (ad.title !== undefined) payload.title = ad.title;
   if (ad.placement !== undefined) payload.placement = ad.placement;
+  if (ad.adType !== undefined) payload.adType = ad.adType;
   if (ad.targetUrl !== undefined) payload.targetUrl = ad.targetUrl;
   if (ad.imageUrl !== undefined) payload.imageUrl = ad.imageUrl;
+  if (ad.scriptSrc !== undefined) payload.scriptSrc = ad.scriptSrc;
+  if (ad.containerId !== undefined) payload.containerId = ad.containerId;
+  if (ad.atOptions !== undefined) payload.atOptions = ad.atOptions;
+  if (ad.adHtml !== undefined) payload.adHtml = ad.adHtml;
+  if (ad.width !== undefined) payload.width = ad.width;
+  if (ad.height !== undefined) payload.height = ad.height;
+  if (ad.rawJson !== undefined) payload.rawJson = ad.rawJson;
   if (ad.active !== undefined) payload.active = ad.active;
   if (ad.expiresAt !== undefined) payload.expiresAt = ad.expiresAt;
 
@@ -648,6 +679,7 @@ export async function saveAdPlacementAdmin(
   }
   await addDoc(collection(db, 'ads'), {
     ...payload,
+    adType: ad.adType ?? 'banner',
     active: ad.active ?? true,
     impressions: 0,
     clicks: 0,

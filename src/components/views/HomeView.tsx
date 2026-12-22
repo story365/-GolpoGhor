@@ -1,15 +1,15 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, PenTool, RefreshCw, Sparkles, BookMarked, ExternalLink } from 'lucide-react';
+import { ArrowRight, PenTool, RefreshCw, Sparkles, BookMarked } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
   buildRecommendations,
   dedupeStoriesBySeries,
   filterAndSortStories,
   groupSeriesAndStandalone,
-  isSafeHttpUrl,
   STORY_CATEGORIES,
 } from '../../utils/storyUtils';
 import { SeriesCard, StoryCard } from '../stories/StoryCard';
+import { AdSlot } from '../ads/AdSlot';
 
 export const HomeView: React.FC = () => {
   const {
@@ -262,31 +262,7 @@ export const HomeView: React.FC = () => {
       )}
 
       {/* Admin-managed Ad Placement (hidden for Premium members) */}
-      {homeAd && isSafeHttpUrl(homeAd.targetUrl) && (
-        <a
-          href={homeAd.targetUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center justify-between gap-4 rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface-alt)] px-5 py-4 hover:border-[var(--gg-gold)] transition-colors overflow-hidden"
-        >
-          <div className="flex items-center gap-4 min-w-0">
-            {homeAd.imageUrl && isSafeHttpUrl(homeAd.imageUrl) && (
-              <img
-                src={homeAd.imageUrl}
-                alt={homeAd.title}
-                loading="lazy"
-                referrerPolicy="no-referrer"
-                className="w-20 h-14 object-cover rounded-lg shrink-0"
-              />
-            )}
-            <div className="min-w-0">
-              <p className="text-[11px] text-[var(--gg-muted)] font-medium">বিজ্ঞাপন · Sponsored</p>
-              <p className="font-semibold text-[var(--gg-ink)] mt-0.5 truncate">{homeAd.title}</p>
-            </div>
-          </div>
-          <ExternalLink className="w-4 h-4 text-[var(--gg-muted)] shrink-0" aria-hidden="true" />
-        </a>
-      )}
+      {homeAd && <AdSlot ad={homeAd} variant="banner" />}
 
       {/* Personalized Recommendations */}
       {recommendations.length > 0 && (
@@ -410,31 +386,7 @@ export const HomeView: React.FC = () => {
               ))}
             </div>
 
-            {sidebarAd && isSafeHttpUrl(sidebarAd.targetUrl) && (
-              <a
-                href={sidebarAd.targetUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-5 block rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface-alt)] p-4 hover:border-[var(--gg-gold)] transition-colors space-y-2.5"
-              >
-                {sidebarAd.imageUrl && isSafeHttpUrl(sidebarAd.imageUrl) && (
-                  <img
-                    src={sidebarAd.imageUrl}
-                    alt={sidebarAd.title}
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    className="w-full aspect-[16/9] object-cover rounded-xl"
-                  />
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-[11px] text-[var(--gg-muted)] font-medium">বিজ্ঞাপন · Sponsored</p>
-                    <p className="font-semibold text-sm text-[var(--gg-ink)] truncate">{sidebarAd.title}</p>
-                  </div>
-                  <ExternalLink className="w-4 h-4 text-[var(--gg-muted)] shrink-0" aria-hidden="true" />
-                </div>
-              </a>
-            )}
+            {sidebarAd && <AdSlot ad={sidebarAd} variant="sidebar" />}
           </div>
         </section>
       )}
