@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AD_PLACEMENT_SPECS,
   buildDirectThreadId,
   buildRecommendations,
-  buildSandboxedAdSrcDoc,
   canPublishRole,
   dedupeStoriesBySeries,
   estimateReadingTime,
@@ -11,12 +11,11 @@ import {
   groupSeriesAndStandalone,
   isNewerVersion,
   isPartEligible,
-  isCrossOriginHttpUrl,
   isSafeHttpUrl,
   isStaffRole,
+  isValidBannerAd,
   normalizeHttpUrl,
   paginate,
-  parseAdJsonInput,
   seriesSlug,
   validateStoryPayload,
 } from './storyUtils';
@@ -187,96 +186,20 @@ test('normalizeHttpUrl and isNewerVersion behave reliably', () => {
   assert.equal(isNewerVersion('1.9.9', '2.0.0'), false);
 });
 
-test('parseAdJsonInput parses Adsterra script, array batch, and rejects unsafe URLs', () => {
-  const valid = parseAdJsonInput(
-    JSON.stringify({
-      title: 'Adsterra Sidebar',
-      placement: 'sidebar',
-      scriptSrc: 'https://www.highperformanceformat.com/abc/invoke.js',
-      atOptions: { key: 'abc', format: 'iframe', width: 300, height: 250 },
-    })
-  );
-  assert.equal(valid.error, null);
-  assert.equal(valid.ads.length, 1);
-  assert.equal(valid.ads[0].adType, 'script');
-  assert.equal(valid.ads[0].width, 300);
-  assert.equal(valid.ads[0].height, 250);
-
-  const unsafe = parseAdJsonInput(
-    JSON.stringify({
-      title: 'Bad Ad',
-      placement: 'home_banner',
-      scriptSrc: 'javascript:alert(1)',
-    })
-  );
-  assert.ok(unsafe.error);
-  assert.equal(unsafe.ads.length, 0);
-
-  const invalidJson = parseAdJsonInput('{bad json}');
-  assert.ok(invalidJson.error);
+test('isValidBannerAd accepts safe banner ads and rejects legacy script/unsafe entries', () => {
+  assert.equal(isValidBannerAd({ targetUrl: 'https://example.com/offer' }), true);
+  assert.equal(isValidBannerAd({ targetUrl: 'https://example.com', adType: 'banner' }), true);
+  assert.equal(isValidBannerAd({ targetUrl: 'https://example.com', adType: 'script' }), false);
+  assert.equal(isValidBannerAd({ targetUrl: 'https://example.com', adType: 'html' }), false);
+  assert.equal(isValidBannerAd({ targetUrl: 'https://example.com', adType: 'iframe' }), false);
+  assert.equal(isValidBannerAd({ targetUrl: 'javascript:alert(1)' }), false);
+  assert.equal(isValidBannerAd({}), false);
 });
 
-test('buildSandboxedAdSrcDoc escapes closing script tags and attribute quotes', () => {
-  const srcDoc = buildSandboxedAdSrcDoc({
-    scriptSrc: 'https://www.highperformanceformat.com/abc/invoke.js',
-    containerId: 'container-abc',
-    atOptions: { key: '</script><script>alert(1)</script>' },
-  });
-  assert.ok(srcDoc.includes('id="container-abc"'));
-  assert.ok(!srcDoc.includes('</script><script>alert(1)'));
-  assert.ok(srcDoc.includes('\\u003c/script>'));
+test('AD_PLACEMENT_SPECS defines recommended sizes for all three banner placements', () => {
+  assert.equal(AD_PLACEMENT_SPECS.home_banner.recommendedSize, '1200 × 300 px');
+  assert.equal(AD_PLACEMENT_SPECS.story_inline.recommendedSize, '960 × 320 px');
+  assert.equal(AD_PLACEMENT_SPECS.sidebar.recommendedSize, '640 × 360 px');
 });
 
-test('parseAdJsonInput accepts direct Adsterra <script> and HTML snippets safely', () => {
-  const scriptRes = parseAdJsonInput(
-    '<script data-cfasync="false" src="https://bauval.org/14/b667e9ea1501386b5b853bc3f545f71c"></script>',
-    { title: 'Adsterra Banner', placement: 'home_banner' }
-  );
-  assert.equal(scriptRes.error, null);
-  assert.equal(scriptRes.ads.length, 1);
-  assert.equal(scriptRes.ads[0].adType, 'script');
-  assert.equal(scriptRes.ads[0].title, 'Adsterra Banner');
-  assert.equal(scriptRes.ads[0].placement, 'home_banner');
-  assert.equal(scriptRes.ads[0].scriptSrc, 'https://bauval.org/14/b667e9ea1501386b5b853bc3f545f71c');
-
-  const badScriptRes = parseAdJsonInput('<script src="javascript:alert(1)"></script>');
-  assert.ok(badScriptRes.error);
-  assert.equal(badScriptRes.ads.length, 0);
-
-  const htmlSnippet = parseAdJsonInput(
-    '<script>atOptions = {\'key\': \'abc\', \'format\': \'iframe\', \'height\': 90, \'width\': 728, \'params\': {}}</script><script src="https://example.com/invoke.js"></script>',
-    { placement: 'home_banner' }
-  );
-  assert.equal(htmlSnippet.error, null);
-  assert.equal(htmlSnippet.ads[0].adType, 'html');
-  assert.equal(htmlSnippet.ads[0].placement, 'home_banner');
-  assert.equal(htmlSnippet.ads[0].width, 728);
-  assert.equal(htmlSnippet.ads[0].height, 90);
-
-  const atOptionsSrcDoc = buildSandboxedAdSrcDoc({
-    scriptSrc: 'https://www.highperformanceformat.com/abc/invoke.js',
-    atOptions: { key: 'abc', width: 728, height: 90 },
-  });
-  assert.ok(!atOptionsSrcDoc.includes('async="async"'));
-  assert.ok(atOptionsSrcDoc.includes('gg-ad-height'));
-});
-
-test('isCrossOriginHttpUrl and SafeFrame iframeSrc parsing enforce origin isolation', () => {
-  assert.equal(isCrossOriginHttpUrl('https://ads.example.com/slot.html', 'https://golpoghor.app'), true);
-  assert.equal(isCrossOriginHttpUrl('https://golpoghor.app/ad.html', 'https://golpoghor.app'), false);
-  assert.equal(isCrossOriginHttpUrl('javascript:alert(1)', 'https://golpoghor.app'), false);
-
-  const safeFrame = parseAdJsonInput(
-    JSON.stringify({
-      title: 'SafeFrame Banner',
-      placement: 'home_banner',
-      iframeSrc: 'https://ads.example.com/banner.html',
-      width: 728,
-      height: 90,
-    })
-  );
-  assert.equal(safeFrame.error, null);
-  assert.equal(safeFrame.ads[0].adType, 'iframe');
-  assert.equal(safeFrame.ads[0].iframeSrc, 'https://ads.example.com/banner.html');
-});
 

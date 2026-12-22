@@ -73,15 +73,6 @@ export function isSafeHttpUrl(url: string | undefined | null): boolean {
   }
 }
 
-export function isCrossOriginHttpUrl(url: string | undefined | null, currentOrigin: string): boolean {
-  if (!isSafeHttpUrl(url) || !currentOrigin) return false;
-  try {
-    return new URL(url!).origin !== currentOrigin;
-  } catch {
-    return false;
-  }
-}
-
 export function normalizeHttpUrl(raw: string | undefined | null): string {
   const trimmed = String(raw || '').trim();
   if (!trimmed) return '';
@@ -367,272 +358,54 @@ export function getTableOfContents(body: string): { label: string; index: number
   return toc;
 }
 
-export function escapeHtmlAttr(value: string): string {
-  return String(value ?? '')
-    .replace(/&/g, '&amp;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+export type AdPlacementKey = 'home_banner' | 'story_inline' | 'sidebar';
+
+export interface AdPlacementSpec {
+  key: AdPlacementKey;
+  label: string;
+  locationLabel: string;
+  recommendedSize: string;
+  ratio: string;
+  maxFileSize: string;
+  formats: string;
 }
 
-export interface ParsedAdInput {
-  title: string;
-  placement: 'home_banner' | 'story_inline' | 'sidebar';
-  adType: 'banner' | 'script' | 'html' | 'iframe';
-  targetUrl?: string;
-  imageUrl?: string;
-  scriptSrc?: string;
-  iframeSrc?: string;
-  containerId?: string;
-  atOptions?: Record<string, unknown>;
-  adHtml?: string;
-  width?: number;
-  height?: number;
-  active: boolean;
-  rawJson: string;
+export const AD_PLACEMENT_SPECS: Record<AdPlacementKey, AdPlacementSpec> = {
+  home_banner: {
+    key: 'home_banner',
+    label: 'হোমপেজ ব্যানার (Homepage Banner)',
+    locationLabel: 'হোমপেজের প্রধান ফিডের মাঝে পুরো প্রস্থজুড়ে',
+    recommendedSize: '1200 × 300 px',
+    ratio: '4:1',
+    maxFileSize: 'সর্বোচ্চ 250 KB',
+    formats: 'JPG / PNG / WebP',
+  },
+  story_inline: {
+    key: 'story_inline',
+    label: 'গল্পের ভেতরে (Story Inline)',
+    locationLabel: 'প্রতিটি গল্প পড়ার সময় নিচের অংশে',
+    recommendedSize: '960 × 320 px',
+    ratio: '3:1',
+    maxFileSize: 'সর্বোচ্চ 180 KB',
+    formats: 'JPG / PNG / WebP',
+  },
+  sidebar: {
+    key: 'sidebar',
+    label: 'সাইডবার কার্ড (Sidebar)',
+    locationLabel: 'হোমপেজের ডান পাশের লেখক তালিকার নিচে',
+    recommendedSize: '640 × 360 px',
+    ratio: '16:9',
+    maxFileSize: 'সর্বোচ্চ 150 KB',
+    formats: 'JPG / PNG / WebP',
+  },
+};
+
+export function isValidBannerAd(ad: {
+  targetUrl?: unknown;
+  adType?: unknown;
+}): boolean {
+  if (typeof ad.adType === 'string' && ad.adType !== 'banner') {
+    return false;
+  }
+  return typeof ad.targetUrl === 'string' && isSafeHttpUrl(ad.targetUrl);
 }
-
-const VALID_PLACEMENTS = new Set(['home_banner', 'story_inline', 'sidebar']);
-const SAFE_CONTAINER_ID_RE = /^[a-zA-Z0-9_-]{1,120}$/;
-
-function clampAdDimension(value: unknown): number | undefined {
-  const num = Number(value);
-  if (!Number.isFinite(num) || num <= 0) return undefined;
-  return Math.round(Math.max(50, Math.min(1200, num)));
-}
-
-function parseSingleAdObject(rawObj: unknown, index: number): { ad?: ParsedAdInput; error?: string } {
-  if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) {
-    return { error: `আইটেম #${index + 1} একটি বৈধ JSON অবজেক্ট হতে হবে।` };
-  }
-  const obj = rawObj as Record<string, unknown>;
-  const placementRaw = typeof obj.placement === 'string' ? obj.placement.trim() : 'home_banner';
-  const placement = (
-    VALID_PLACEMENTS.has(placementRaw) ? placementRaw : 'home_banner'
-  ) as ParsedAdInput['placement'];
-
-  if (obj.placement !== undefined && !VALID_PLACEMENTS.has(placementRaw)) {
-    return {
-      error: `আইটেম #${index + 1}: placement অবশ্যই home_banner, story_inline অথবা sidebar হতে হবে।`,
-    };
-  }
-
-  const titleRaw = typeof obj.title === 'string' ? obj.title.trim() : '';
-  const active = typeof obj.active === 'boolean' ? obj.active : true;
-  const width = clampAdDimension(obj.width ?? (obj.atOptions as Record<string, unknown> | undefined)?.width);
-  const height = clampAdDimension(obj.height ?? (obj.atOptions as Record<string, unknown> | undefined)?.height);
-
-  const scriptSrcRaw = typeof obj.scriptSrc === 'string' ? normalizeHttpUrl(obj.scriptSrc) : '';
-  const iframeSrcRaw = typeof obj.iframeSrc === 'string' ? normalizeHttpUrl(obj.iframeSrc) : '';
-  const targetUrlRaw = typeof obj.targetUrl === 'string' ? normalizeHttpUrl(obj.targetUrl) : '';
-  const imageUrlRaw = typeof obj.imageUrl === 'string' ? normalizeHttpUrl(obj.imageUrl) : '';
-  const containerIdRaw = typeof obj.containerId === 'string' ? obj.containerId.trim() : '';
-  const htmlRaw =
-    typeof obj.html === 'string'
-      ? obj.html.trim()
-      : typeof obj.code === 'string'
-        ? obj.code.trim()
-        : typeof obj.adHtml === 'string'
-          ? obj.adHtml.trim()
-          : '';
-
-  if (scriptSrcRaw && !isSafeHttpUrl(scriptSrcRaw)) {
-    return { error: `আইটেম #${index + 1}: scriptSrc একটি সঠিক http:// বা https:// URL হতে হবে।` };
-  }
-  if (iframeSrcRaw && !isSafeHttpUrl(iframeSrcRaw)) {
-    return { error: `আইটেম #${index + 1}: iframeSrc একটি সঠিক http:// বা https:// URL হতে হবে।` };
-  }
-  if (targetUrlRaw && !isSafeHttpUrl(targetUrlRaw)) {
-    return { error: `আইটেম #${index + 1}: targetUrl একটি সঠিক http:// বা https:// URL হতে হবে।` };
-  }
-  if (imageUrlRaw && !isSafeHttpUrl(imageUrlRaw)) {
-    return { error: `আইটেম #${index + 1}: imageUrl একটি সঠিক http:// বা https:// URL হতে হবে।` };
-  }
-  if (containerIdRaw && !SAFE_CONTAINER_ID_RE.test(containerIdRaw)) {
-    return { error: `আইটেম #${index + 1}: containerId-তে শুধু অক্ষর, সংখ্যা, - ও _ ব্যবহার করা যাবে।` };
-  }
-
-  let atOptions: Record<string, unknown> | undefined;
-  if (obj.atOptions !== undefined) {
-    if (!obj.atOptions || typeof obj.atOptions !== 'object' || Array.isArray(obj.atOptions)) {
-      return { error: `আইটেম #${index + 1}: atOptions একটি JSON অবজেক্ট হতে হবে।` };
-    }
-    atOptions = obj.atOptions as Record<string, unknown>;
-  }
-
-  let adType: ParsedAdInput['adType'];
-  if (iframeSrcRaw) {
-    adType = 'iframe';
-  } else if (scriptSrcRaw) {
-    adType = 'script';
-  } else if (htmlRaw) {
-    if (htmlRaw.length > 15000) {
-      return { error: `আইটেম #${index + 1}: HTML/Script কোডের দৈর্ঘ্য ১৫,০০০ অক্ষরের মধ্যে হতে হবে।` };
-    }
-    adType = 'html';
-  } else if (targetUrlRaw) {
-    adType = 'banner';
-  } else {
-    return {
-      error: `আইটেম #${index + 1}: iframeSrc, scriptSrc (Adsterra), html/code অথবা targetUrl—এর মধ্যে অন্তত একটি দিন।`,
-    };
-  }
-
-  const normalized: ParsedAdInput = {
-    title: (titleRaw || (adType === 'banner' ? 'Sponsored Banner' : adType === 'iframe' ? `SafeFrame Ad (${placement})` : `Adsterra Ad (${placement})`)).slice(0, 120),
-    placement,
-    adType,
-    active,
-    ...(targetUrlRaw ? { targetUrl: targetUrlRaw } : {}),
-    ...(imageUrlRaw ? { imageUrl: imageUrlRaw } : {}),
-    ...(scriptSrcRaw ? { scriptSrc: scriptSrcRaw } : {}),
-    ...(iframeSrcRaw ? { iframeSrc: iframeSrcRaw } : {}),
-    ...(containerIdRaw ? { containerId: containerIdRaw } : {}),
-    ...(atOptions ? { atOptions } : {}),
-    ...(htmlRaw ? { adHtml: htmlRaw } : {}),
-    ...(width ? { width } : {}),
-    ...(height ? { height } : {}),
-    rawJson: JSON.stringify(obj, null, 2).slice(0, 16000),
-  };
-
-  return { ad: normalized };
-}
-
-const STANDALONE_SCRIPT_RE = /^<script\b([^>]*)>\s*<\/script>$/i;
-const SCRIPT_SRC_ATTR_RE = /\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i;
-
-export function extractAtOptionsDimensions(html: string): { width?: number; height?: number } {
-  const widthMatch = html.match(/['"]?width['"]?\s*:\s*['"]?(\d{2,4})['"]?/i);
-  const heightMatch = html.match(/['"]?height['"]?\s*:\s*['"]?(\d{2,4})['"]?/i);
-  const width = widthMatch ? clampAdDimension(widthMatch[1]) : undefined;
-  const height = heightMatch ? clampAdDimension(heightMatch[1]) : undefined;
-  return { width, height };
-}
-
-function parseRawAdSnippet(
-  trimmed: string,
-  defaults?: { title?: string; placement?: ParsedAdInput['placement'] }
-): { ads: ParsedAdInput[]; error: string | null } {
-  const placement: ParsedAdInput['placement'] =
-    defaults?.placement && VALID_PLACEMENTS.has(defaults.placement)
-      ? defaults.placement
-      : 'home_banner';
-  const baseTitle = (defaults?.title || '').trim();
-
-  if (trimmed.length > 15000) {
-    return { ads: [], error: 'HTML/Script কোডের দৈর্ঘ্য ১৫,০০০ অক্ষরের মধ্যে হতে হবে।' };
-  }
-
-  const standaloneMatch = trimmed.match(STANDALONE_SCRIPT_RE);
-  if (standaloneMatch) {
-    const attrs = standaloneMatch[1] || '';
-    const srcMatch = attrs.match(SCRIPT_SRC_ATTR_RE);
-    const rawSrc = (srcMatch?.[1] || srcMatch?.[2] || srcMatch?.[3] || '').trim();
-    const scriptSrc = normalizeHttpUrl(rawSrc);
-    if (!scriptSrc || !isSafeHttpUrl(scriptSrc)) {
-      return {
-        ads: [],
-        error: 'script ট্যাগের src একটি সঠিক http:// বা https:// URL হতে হবে।',
-      };
-    }
-    const ad: ParsedAdInput = {
-      title: (baseTitle || `Adsterra Script (${placement})`).slice(0, 120),
-      placement,
-      adType: 'script',
-      scriptSrc,
-      active: true,
-      rawJson: JSON.stringify({ title: baseTitle || `Adsterra Script (${placement})`, placement, scriptSrc, active: true }, null, 2),
-    };
-    return { ads: [ad], error: null };
-  }
-
-  const dims = extractAtOptionsDimensions(trimmed);
-  const ad: ParsedAdInput = {
-    title: (baseTitle || `Adsterra HTML (${placement})`).slice(0, 120),
-    placement,
-    adType: 'html',
-    adHtml: trimmed,
-    ...(dims.width ? { width: dims.width } : {}),
-    ...(dims.height ? { height: dims.height } : {}),
-    active: true,
-    rawJson: JSON.stringify({ title: baseTitle || `Adsterra HTML (${placement})`, placement, html: trimmed, active: true }, null, 2).slice(0, 16000),
-  };
-  return { ads: [ad], error: null };
-}
-
-export function parseAdJsonInput(
-  raw: string,
-  defaults?: { title?: string; placement?: ParsedAdInput['placement'] }
-): { ads: ParsedAdInput[]; error: string | null } {
-  const trimmed = String(raw || '').trim();
-  if (!trimmed) {
-    return { ads: [], error: 'JSON অথবা <script> / HTML বিজ্ঞাপন কোড পেস্ট করুন।' };
-  }
-
-  // Allow direct pasting of Adsterra <script> or HTML ad snippets without requiring manual JSON wrapping
-  if (trimmed.startsWith('<') && /<(script|div|iframe|ins|a)\b/i.test(trimmed)) {
-    return parseRawAdSnippet(trimmed, defaults);
-  }
-
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(trimmed);
-  } catch {
-    return { ads: [], error: 'JSON ফরম্যাট সঠিক নয়। কমা, কোটেশন (" ") ও ব্র্যাকেট যাচাই করুন অথবা সরাসরি <script>...</script> কোড পেস্ট করুন।' };
-  }
-
-  const list = Array.isArray(parsed) ? parsed : [parsed];
-  if (list.length === 0) {
-    return { ads: [], error: 'JSON অ্যারে খালি রাখা যাবে না।' };
-  }
-  if (list.length > 10) {
-    return { ads: [], error: 'একবারে সর্বোচ্চ ১০টি বিজ্ঞাপন JSON যোগ করা যাবে।' };
-  }
-
-  const ads: ParsedAdInput[] = [];
-  for (let i = 0; i < list.length; i += 1) {
-    const res = parseSingleAdObject(list[i], i);
-    if (res.error || !res.ad) {
-      return { ads: [], error: res.error || 'অবৈধ বিজ্ঞাপন JSON।' };
-    }
-    ads.push(res.ad);
-  }
-
-  return { ads, error: null };
-}
-
-const AD_HEIGHT_REPORTER_SCRIPT = `<script>(function(){function report(){try{var root=document.getElementById('gg-ad-root');var h=root?Math.ceil(root.getBoundingClientRect().height):0;var hasMedia=!!(root&&root.querySelector('iframe,img,ins,object,embed,canvas,a,svg'));parent.postMessage({type:'gg-ad-height',height:h,hasContent:h>8||hasMedia},'*');}catch(e){}}window.addEventListener('load',function(){report();setTimeout(report,800);setTimeout(report,2200);setTimeout(report,4000);});if(typeof ResizeObserver!=='undefined'){try{new ResizeObserver(report).observe(document.documentElement);}catch(e){}}setTimeout(report,400);})();<\/script>`;
-
-export function buildSandboxedAdSrcDoc(ad: {
-  scriptSrc?: string;
-  containerId?: string;
-  atOptions?: Record<string, unknown>;
-  adHtml?: string;
-}): string {
-  const safeStyle =
-    'margin:0;padding:0;background:transparent;display:flex;align-items:center;justify-content:center;min-height:100%;overflow:hidden;font-family:system-ui,sans-serif;';
-
-  if (ad.scriptSrc && isSafeHttpUrl(ad.scriptSrc)) {
-    const parts: string[] = [];
-    if (ad.containerId && SAFE_CONTAINER_ID_RE.test(ad.containerId)) {
-      parts.push(`<div id="${escapeHtmlAttr(ad.containerId)}"></div>`);
-    }
-    if (ad.atOptions && typeof ad.atOptions === 'object' && !Array.isArray(ad.atOptions)) {
-      const safeJson = JSON.stringify(ad.atOptions).replace(/</g, '\\u003c');
-      parts.push(`<script type="text/javascript">window.atOptions = ${safeJson};<\/script>`);
-      // Banner scripts using atOptions rely on synchronous document.write()
-      parts.push(`<script type="text/javascript" data-cfasync="false" src="${escapeHtmlAttr(ad.scriptSrc)}"><\/script>`);
-    } else {
-      parts.push(`<script async="async" data-cfasync="false" src="${escapeHtmlAttr(ad.scriptSrc)}"><\/script>`);
-    }
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="${safeStyle}"><div id="gg-ad-root" style="width:100%;display:flex;align-items:center;justify-content:center;">${parts.join('')}</div>${AD_HEIGHT_REPORTER_SCRIPT}</body></html>`;
-  }
-
-  if (ad.adHtml) {
-    return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="${safeStyle}"><div id="gg-ad-root" style="width:100%;display:flex;align-items:center;justify-content:center;">${ad.adHtml}</div>${AD_HEIGHT_REPORTER_SCRIPT}</body></html>`;
-  }
-
-  return '';
-}
-

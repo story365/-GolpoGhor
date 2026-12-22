@@ -302,17 +302,8 @@ export interface AdPlacement {
   id: string;
   title: string;
   placement: 'home_banner' | 'story_inline' | 'sidebar';
-  adType?: 'banner' | 'script' | 'html' | 'iframe';
-  targetUrl?: string;
+  targetUrl: string;
   imageUrl?: string;
-  scriptSrc?: string;
-  iframeSrc?: string;
-  containerId?: string;
-  atOptions?: Record<string, unknown>;
-  adHtml?: string;
-  width?: number;
-  height?: number;
-  rawJson?: string;
   active: boolean;
   impressions: number;
   clicks: number;
