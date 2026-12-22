@@ -360,6 +360,7 @@ export function getTableOfContents(body: string): { label: string; index: number
 
 export type AdPlacementKey =
   | 'home_banner'
+  | 'story_top'
   | 'story_inline'
   | 'sidebar'
   | 'discover_banner'
@@ -385,6 +386,15 @@ export const AD_PLACEMENT_SPECS: Record<AdPlacementKey, AdPlacementSpec> = {
     recommendedSize: '1200 × 300 px',
     ratio: '4:1',
     maxFileSize: 'সর্বোচ্চ 250 KB',
+    formats: 'JPG / PNG / WebP',
+  },
+  story_top: {
+    key: 'story_top',
+    label: 'গল্পের শুরুতে (Story Top)',
+    locationLabel: 'গল্পের সারসংক্ষেপ (Summary) ও মূল গল্প শুরুর মাঝে',
+    recommendedSize: '960 × 320 px',
+    ratio: '3:1',
+    maxFileSize: 'সর্বোচ্চ 180 KB',
     formats: 'JPG / PNG / WebP',
   },
   story_inline: {

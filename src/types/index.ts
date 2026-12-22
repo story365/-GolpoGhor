@@ -303,6 +303,7 @@ export interface AdPlacement {
   title: string;
   placement:
     | 'home_banner'
+    | 'story_top'
     | 'story_inline'
     | 'sidebar'
     | 'discover_banner'

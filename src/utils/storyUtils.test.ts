@@ -199,9 +199,10 @@ test('isValidBannerAd accepts safe banner ads and rejects legacy script/unsafe e
   assert.equal(isValidBannerAd({}), false);
 });
 
-test('AD_PLACEMENT_SPECS defines recommended sizes for all seven banner placements', () => {
-  assert.equal(Object.keys(AD_PLACEMENT_SPECS).length, 7);
+test('AD_PLACEMENT_SPECS defines recommended sizes for all eight banner placements', () => {
+  assert.equal(Object.keys(AD_PLACEMENT_SPECS).length, 8);
   assert.equal(AD_PLACEMENT_SPECS.home_banner.recommendedSize, '1200 × 300 px');
+  assert.equal(AD_PLACEMENT_SPECS.story_top.recommendedSize, '960 × 320 px');
   assert.equal(AD_PLACEMENT_SPECS.story_inline.recommendedSize, '960 × 320 px');
   assert.equal(AD_PLACEMENT_SPECS.sidebar.recommendedSize, '640 × 360 px');
   assert.equal(AD_PLACEMENT_SPECS.discover_banner.recommendedSize, '1200 × 300 px');

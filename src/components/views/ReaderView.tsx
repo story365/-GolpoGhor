@@ -229,6 +229,11 @@ export const ReaderView: React.FC = () => {
     !isAdminRole(profile?.role)
   );
 
+  const storyTopAd = useMemo(() => {
+    if (profile?.membershipTier === 'premium') return null;
+    return ads.find((a) => a.active && a.placement === 'story_top') || null;
+  }, [ads, profile?.membershipTier]);
+
   const inlineAd = useMemo(() => {
     if (profile?.membershipTier === 'premium') return null;
     return ads.find((a) => a.active && a.placement === 'story_inline') || null;
@@ -672,6 +677,9 @@ export const ReaderView: React.FC = () => {
             </button>
           </div>
         )}
+
+        {/* Story Top Ad (between summary and main story body) */}
+        {storyTopAd && <AdSlot ad={storyTopAd} variant="inline" className="mt-6" />}
 
         {/* Story Body */}
         <div
