@@ -13,6 +13,7 @@ export const AuthorProfileView: React.FC = () => {
     following,
     handleFollowWriter,
     navigate,
+    goBack,
     openDonateModal,
     requireAuth,
   } = useApp();
@@ -50,7 +51,7 @@ export const AuthorProfileView: React.FC = () => {
     <div className="space-y-8 pb-10">
       <button
         type="button"
-        onClick={() => navigate('home')}
+        onClick={() => goBack('home')}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--gg-muted)] hover:text-[var(--gg-brand)]"
       >
         <ArrowLeft className="w-4 h-4" /> ফিরে যান

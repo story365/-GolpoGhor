@@ -37,6 +37,16 @@ import {
 import { applyServiceWorkerUpdate, registerServiceWorker } from '../utils/pwa';
 import { audioReader } from '../utils/tts';
 import { isStaffRole } from '../utils/storyUtils';
+import {
+  buildRouteUrl,
+  createEmptyRoute,
+  createHistoryState,
+  isHistoryStateRecord,
+  isSameRouteSnapshot,
+  normalizeRoute,
+  parseRouteFromSearch,
+  type RouteSnapshot,
+} from '../utils/navigationHistory';
 
 interface AppContextValue {
   // Auth & Profile
@@ -53,7 +63,8 @@ interface AppContextValue {
   activeAuthor: { id: string; name: string } | null;
   editingStoryId: string | null;
   activeDmPeer: { uid: string; name: string } | null;
-  navigate: (view: AppView, opts?: { storyId?: string; seriesKey?: string; author?: { id: string; name: string }; editId?: string | null; dmPeer?: { uid: string; name: string } | null }) => void;
+  navigate: (view: AppView, opts?: { storyId?: string; seriesKey?: string; author?: { id: string; name: string }; editId?: string | null; dmPeer?: { uid: string; name: string } | null; replace?: boolean }) => void;
+  goBack: (fallbackView?: AppView) => void;
 
   // Data
   stories: Story[];
@@ -135,6 +146,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeAuthor, setActiveAuthor] = useState<{ id: string; name: string } | null>(null);
   const [editingStoryId, setEditingStoryId] = useState<string | null>(null);
   const [activeDmPeer, setActiveDmPeer] = useState<{ uid: string; name: string } | null>(null);
+  const currentRouteRef = useRef<RouteSnapshot>(createEmptyRoute('home'));
+  const historyDepthRef = useRef<number>(0);
+  const profileRoleRef = useRef<UserProfile['role'] | undefined>(undefined);
+  profileRoleRef.current = profile?.role;
+
+  const applyRouteState = useCallback((route: RouteSnapshot) => {
+    const normalized = normalizeRoute(route);
+    currentRouteRef.current = normalized;
+    setView(normalized.view);
+    setActiveStoryId(normalized.storyId);
+    setActiveSeriesKey(normalized.seriesKey);
+    setActiveAuthor(normalized.author);
+    setEditingStoryId(normalized.editId);
+    setActiveDmPeer(normalized.dmPeer);
+  }, []);
 
   const [stories, setStories] = useState<Story[]>([]);
   const [storiesLoading, setStoriesLoading] = useState(true);
@@ -390,17 +416,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     );
 
-    // Handle deep links (?story=ID or ?view=discover)
-    const params = new URLSearchParams(window.location.search);
-    const storyParam = params.get('story');
-    const viewParam = params.get('view') as AppView | null;
-    if (storyParam) {
-      setActiveStoryId(storyParam);
-      setView('reader');
-    } else if (viewParam && ['home', 'discover', 'library', 'community', 'studio', 'notifications', 'membership'].includes(viewParam)) {
-      setView(viewParam);
-    }
-
     return () => {
       active = false;
       unsub();
@@ -408,20 +423,140 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [notify, refreshAds, refreshNotifications, refreshProfile, refreshSettings]);
 
+  // Keep browser & installed PWA Back/Forward buttons synced with SPA views
+  useEffect(() => {
+    const pathname = window.location.pathname || '/';
+    const existingState = window.history.state;
+
+    if (isHistoryStateRecord(existingState)) {
+      historyDepthRef.current = existingState.depth;
+      applyRouteState(existingState.route);
+    } else {
+      const initialRoute = parseRouteFromSearch(window.location.search);
+      try {
+        if (initialRoute.view === 'home') {
+          historyDepthRef.current = 0;
+          window.history.replaceState(
+            createHistoryState(initialRoute, 0),
+            '',
+            buildRouteUrl(initialRoute, pathname)
+          );
+        } else {
+          // Seed Home as base entry so pressing Back from a shortcut/shared link returns Home first
+          const homeRoute = createEmptyRoute('home');
+          window.history.replaceState(
+            createHistoryState(homeRoute, 0),
+            '',
+            buildRouteUrl(homeRoute, pathname)
+          );
+          historyDepthRef.current = 1;
+          window.history.pushState(
+            createHistoryState(initialRoute, 1),
+            '',
+            buildRouteUrl(initialRoute, pathname)
+          );
+        }
+      } catch {
+        historyDepthRef.current = 0;
+      }
+      applyRouteState(initialRoute);
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      audioReader.stop();
+      if (isHistoryStateRecord(event.state)) {
+        const target = event.state.route;
+        if (target.view === 'admin' && !isStaffRole(profileRoleRef.current)) {
+          const homeRoute = createEmptyRoute('home');
+          historyDepthRef.current = 0;
+          try {
+            window.history.replaceState(
+              createHistoryState(homeRoute, 0),
+              '',
+              buildRouteUrl(homeRoute, window.location.pathname || '/')
+            );
+          } catch {
+            // Ignore
+          }
+          applyRouteState(homeRoute);
+        } else {
+          historyDepthRef.current = event.state.depth;
+          applyRouteState(target);
+        }
+      } else {
+        const fallback = parseRouteFromSearch(window.location.search);
+        historyDepthRef.current = 0;
+        applyRouteState(fallback);
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [applyRouteState]);
+
   const navigate: AppContextValue['navigate'] = useCallback((nextView, opts) => {
     audioReader.stop();
-    if (opts?.storyId !== undefined) setActiveStoryId(opts.storyId);
-    if (opts?.seriesKey !== undefined) setActiveSeriesKey(opts.seriesKey);
-    if (opts?.author !== undefined) setActiveAuthor(opts.author);
-    if (opts?.editId !== undefined) setEditingStoryId(opts.editId);
-    if (opts?.dmPeer !== undefined) setActiveDmPeer(opts.dmPeer);
     if (nextView === 'admin' && !isStaffRole(profile?.role)) {
       setStaffModalOpen(true);
       return;
     }
-    setView(nextView);
+
+    const prev = currentRouteRef.current;
+    const stayOnSameView = prev.view === nextView;
+    const nextRoute = normalizeRoute({
+      view: nextView,
+      storyId: opts?.storyId !== undefined ? opts.storyId : stayOnSameView ? prev.storyId : null,
+      seriesKey: opts?.seriesKey !== undefined ? opts.seriesKey : stayOnSameView ? prev.seriesKey : null,
+      author: opts?.author !== undefined ? opts.author : stayOnSameView ? prev.author : null,
+      editId: opts?.editId !== undefined ? opts.editId : stayOnSameView ? prev.editId : null,
+      dmPeer: opts?.dmPeer !== undefined ? opts.dmPeer : stayOnSameView ? prev.dmPeer : null,
+    });
+
+    const isSame = isSameRouteSnapshot(prev, nextRoute);
+    applyRouteState(nextRoute);
+
+    try {
+      const pathname = window.location.pathname || '/';
+      const url = buildRouteUrl(nextRoute, pathname);
+      if (opts?.replace) {
+        window.history.replaceState(
+          createHistoryState(nextRoute, historyDepthRef.current),
+          '',
+          url
+        );
+      } else if (!isSame) {
+        const nextDepth = historyDepthRef.current + 1;
+        historyDepthRef.current = nextDepth;
+        window.history.pushState(createHistoryState(nextRoute, nextDepth), '', url);
+      }
+    } catch {
+      // Ignore restricted history API contexts
+    }
+
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [profile?.role]);
+  }, [applyRouteState, profile?.role]);
+
+  const goBack = useCallback((fallbackView: AppView = 'home') => {
+    audioReader.stop();
+    if (historyDepthRef.current > 0 && window.history.length > 1) {
+      window.history.back();
+      return;
+    }
+    const fallbackRoute = createEmptyRoute(fallbackView);
+    historyDepthRef.current = 0;
+    applyRouteState(fallbackRoute);
+    try {
+      window.history.replaceState(
+        createHistoryState(fallbackRoute, 0),
+        '',
+        buildRouteUrl(fallbackRoute, window.location.pathname || '/')
+      );
+    } catch {
+      // Ignore
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [applyRouteState]);
 
   const requireAuth = useCallback((): boolean => {
     if (!user) {
@@ -439,9 +574,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     audioReader.stop();
     await signOut(auth);
     setProfileModalOpen(false);
-    setView('home');
+    const homeRoute = createEmptyRoute('home');
+    historyDepthRef.current = 0;
+    applyRouteState(homeRoute);
+    try {
+      window.history.replaceState(
+        createHistoryState(homeRoute, 0),
+        '',
+        buildRouteUrl(homeRoute, window.location.pathname || '/')
+      );
+    } catch {
+      // Ignore
+    }
     notify('সফলভাবে লগআউট হয়েছেন।', 'info');
-  }, [notify]);
+  }, [applyRouteState, notify]);
 
   const handleLikeStory = useCallback(async (storyId: string) => {
     if (!requireAuth() || !user) return;
@@ -576,6 +722,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     editingStoryId,
     activeDmPeer,
     navigate,
+    goBack,
     stories,
     storiesLoading,
     storiesError,

@@ -64,6 +64,7 @@ export const ReaderView: React.FC = () => {
     handleShareStory,
     recordProgress,
     navigate,
+    goBack,
     notify,
     askConfirm,
     askPrompt,
@@ -387,7 +388,7 @@ export const ReaderView: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2 pb-5 mb-6 border-b border-current/10">
           <button
             type="button"
-            onClick={() => navigate('home')}
+            onClick={() => goBack('home')}
             className="inline-flex items-center gap-1.5 text-sm font-medium opacity-80 hover:opacity-100"
           >
             <ArrowLeft className="w-4 h-4" aria-hidden="true" />

@@ -4,7 +4,7 @@ import { useApp } from '../../contexts/AppContext';
 import { estimateReadingTime } from '../../utils/storyUtils';
 
 export const SeriesView: React.FC = () => {
-  const { activeSeriesKey, stories, history, navigate } = useApp();
+  const { activeSeriesKey, stories, history, navigate, goBack } = useApp();
 
   const episodes = useMemo(() => {
     if (!activeSeriesKey) return [];
@@ -35,10 +35,10 @@ export const SeriesView: React.FC = () => {
     <div className="max-w-4xl mx-auto space-y-6 pb-10">
       <button
         type="button"
-        onClick={() => navigate('home')}
+        onClick={() => goBack('home')}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--gg-muted)] hover:text-[var(--gg-brand)]"
       >
-        <ArrowLeft className="w-4 h-4" /> সব গল্পে ফিরে যান
+        <ArrowLeft className="w-4 h-4" /> ফিরে যান
       </button>
 
       <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 md:p-8">
