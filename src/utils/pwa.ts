@@ -11,11 +11,14 @@ export function registerServiceWorker(onUpdateReady?: () => void): void {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
   if (!window.location.protocol.startsWith('http')) return;
 
-  window.addEventListener('load', () => {
+  const register = () => {
     navigator.serviceWorker
-      .register('/sw.js')
+      .register('/sw.js', { updateViaCache: 'none' })
       .then((reg) => {
         swRegistration = reg;
+        if (reg.waiting && navigator.serviceWorker.controller) {
+          onUpdateReady?.();
+        }
         reg.addEventListener('updatefound', () => {
           const worker = reg.installing;
           if (!worker) return;
@@ -25,11 +28,18 @@ export function registerServiceWorker(onUpdateReady?: () => void): void {
             }
           });
         });
+        reg.update().catch(() => {});
       })
       .catch(() => {
         // Ignore SW failure in restricted preview sandboxes
       });
-  });
+  };
+
+  if (document.readyState === 'complete') {
+    register();
+  } else {
+    window.addEventListener('load', register, { once: true });
+  }
 }
 
 export function applyServiceWorkerUpdate(): void {

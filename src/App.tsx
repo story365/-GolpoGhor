@@ -25,7 +25,7 @@ import { APP_VERSION } from './firebase/config';
 const DISMISSED_NOTICE_KEY = 'gg_dismissed_notice_id';
 
 const AppShell: React.FC = () => {
-  const { view, settings, profile, confirmState, latestNewStoryAlert, dismissNewStoryAlert, navigate } = useApp();
+  const { view, settings, profile, confirmState, latestNewStoryAlert, dismissNewStoryAlert, navigate, swUpdateReady, applyUpdate } = useApp();
   const [dismissedNoticeId, setDismissedNoticeId] = useState<string>(() => {
     try {
       return localStorage.getItem(DISMISSED_NOTICE_KEY) || '';
@@ -104,6 +104,21 @@ const AppShell: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-[var(--gg-paper)] text-[var(--gg-ink)]">
       <Header />
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-6 md:pt-8">
+        {swUpdateReady && (
+          <div className="mb-6 rounded-2xl border border-[var(--gg-brand)]/40 bg-[var(--gg-brand-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-[var(--gg-ink)]">
+              <strong className="text-[var(--gg-brand)] mr-2">নতুন সংস্করণ প্রস্তুত!</strong>
+              সর্বশেষ পরিবর্তন দেখতে অ্যাপটি রিফ্রেশ করুন।
+            </p>
+            <button
+              type="button"
+              onClick={applyUpdate}
+              className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold hover:opacity-90 shrink-0"
+            >
+              এখনই আপডেট করুন
+            </button>
+          </div>
+        )}
         {showUpdateBanner && (
           <div className="mb-6 rounded-2xl border border-[var(--gg-brand)]/35 bg-[var(--gg-brand-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-[var(--gg-ink)]">
