@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { ExternalLink } from 'lucide-react';
 import type { AdPlacement } from '../../types';
-import { buildSandboxedAdSrcDoc, isSafeHttpUrl } from '../../utils/storyUtils';
+import { buildSandboxedAdSrcDoc, extractAtOptionsDimensions, isSafeHttpUrl } from '../../utils/storyUtils';
 
 interface AdSlotProps {
   ad: AdPlacement;
@@ -22,9 +22,11 @@ export const AdSlot: React.FC<AdSlotProps> = ({ ad, variant }) => {
   }, [isCodeAd, ad.scriptSrc, ad.containerId, ad.atOptions, ad.adHtml]);
 
   if (isCodeAd && srcDoc) {
-    const defaultHeight = variant === 'sidebar' ? 250 : variant === 'inline' ? 120 : 110;
-    const frameHeight = Math.min(600, Math.max(60, Number(ad.height) || defaultHeight));
-    const frameMaxWidth = ad.width ? `${Math.min(1200, Math.max(120, Number(ad.width)))}px` : '100%';
+    const inferredDims = ad.adHtml ? extractAtOptionsDimensions(ad.adHtml) : {};
+    const defaultHeight = variant === 'sidebar' ? 250 : variant === 'inline' ? 120 : 100;
+    const frameHeight = Math.min(600, Math.max(60, Number(ad.height || inferredDims.height) || defaultHeight));
+    const widthVal = Number(ad.width || inferredDims.width);
+    const frameMaxWidth = widthVal ? `${Math.min(1200, Math.max(120, widthVal))}px` : '100%';
 
     return (
       <div
@@ -40,8 +42,7 @@ export const AdSlot: React.FC<AdSlotProps> = ({ ad, variant }) => {
             title={ad.title || 'Sponsored advertisement'}
             srcDoc={srcDoc}
             sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
-            referrerPolicy="no-referrer"
-            loading="lazy"
+            referrerPolicy="strict-origin-when-cross-origin"
             style={{ width: '100%', maxWidth: frameMaxWidth, height: `${frameHeight}px`, border: 0 }}
           />
         </div>

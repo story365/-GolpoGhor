@@ -1040,7 +1040,7 @@ export const AdminPanelView: React.FC = () => {
                   : 'bg-[var(--gg-brand-soft)] text-[var(--gg-ink-soft)]'
               }`}
             >
-              JSON কোড (Adsterra / Script)
+              JSON / HTML কোড (Adsterra / Script)
             </button>
           </div>
 
@@ -1123,10 +1123,29 @@ export const AdminPanelView: React.FC = () => {
           ) : (
             <div className="space-y-3 rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-paper)]/60 p-4">
               <div className="space-y-1">
-                <p className="text-sm font-semibold">JSON কোড দিয়ে Adsterra বা Script বিজ্ঞাপন পাবলিশ করুন</p>
+                <p className="text-sm font-semibold">JSON অথবা সরাসরি Adsterra &lt;script&gt; / HTML কোড দিয়ে বিজ্ঞাপন পাবলিশ করুন</p>
                 <p className="text-xs text-[var(--gg-muted)]">
-                  একটি JSON অবজেক্ট বা একাধিক বিজ্ঞাপনের অ্যারে পেস্ট করুন। প্রতিটি বিজ্ঞাপন নিরাপদ স্যান্ডবক্সড ফ্রেমে লোড হবে যেন মূল সাইট ও ইউজার ডেটা সুরক্ষিত থাকে।
+                  Adsterra থেকে পাওয়া &lt;script&gt;...&lt;/script&gt; কোড সরাসরি পেস্ট করতে পারেন অথবা JSON অবজেক্ট/অ্যারে দিতে পারেন। প্রতিটি বিজ্ঞাপন নিরাপদ স্যান্ডবক্সড ফ্রেমে লোড হবে যেন মূল সাইট ও ইউজার ডেটা সুরক্ষিত থাকে।
                 </p>
+              </div>
+
+              <div className="grid sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  value={adTitle}
+                  onChange={(e) => setAdTitle(e.target.value)}
+                  placeholder="বিজ্ঞাপনের শিরোনাম (সরাসরি script কোডের জন্য)"
+                  className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-xs"
+                />
+                <select
+                  value={adPlacement}
+                  onChange={(e) => setAdPlacement(e.target.value as AdPlacement['placement'])}
+                  className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-xs"
+                >
+                  <option value="home_banner">Homepage Banner</option>
+                  <option value="story_inline">Story Inline</option>
+                  <option value="sidebar">Sidebar</option>
+                </select>
               </div>
 
               <div className="flex flex-wrap gap-2">
@@ -1214,7 +1233,7 @@ export const AdminPanelView: React.FC = () => {
                   setAdJsonText(e.target.value);
                   if (adJsonError) setAdJsonError(null);
                 }}
-                placeholder='{"title":"Adsterra Banner","placement":"home_banner","scriptSrc":"https://.../invoke.js","atOptions":{"key":"...","format":"iframe","height":90,"width":728}}'
+                placeholder='সরাসরি <script src="https://..."></script> অথবা JSON কোড পেস্ট করুন'
                 className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-xs font-mono-num"
                 spellCheck={false}
               />
@@ -1227,9 +1246,12 @@ export const AdminPanelView: React.FC = () => {
                 type="button"
                 disabled={busyKey === 'ad_json_add'}
                 onClick={async () => {
-                  const result = parseAdJsonInput(adJsonText);
+                  const result = parseAdJsonInput(adJsonText, {
+                    title: adTitle,
+                    placement: adPlacement,
+                  });
                   if (result.error || result.ads.length === 0) {
-                    setAdJsonError(result.error || 'অবৈধ JSON কোড।');
+                    setAdJsonError(result.error || 'অবৈধ বিজ্ঞাপন কোড।');
                     return;
                   }
                   setAdJsonError(null);
@@ -1239,8 +1261,9 @@ export const AdminPanelView: React.FC = () => {
                       await saveAdPlacementAdmin(parsedAd);
                     }
                     setAdJsonText('');
+                    setAdTitle('');
                     await Promise.all([loadAll(), refreshAds()]);
-                    notify(`${result.ads.length}টি JSON বিজ্ঞাপন সফলভাবে প্রকাশিত হয়েছে।`, 'success');
+                    notify(`${result.ads.length}টি বিজ্ঞাপন সফলভাবে প্রকাশিত হয়েছে।`, 'success');
                   } catch (err) {
                     notify(friendlyFirebaseError(err), 'error');
                   } finally {
@@ -1249,7 +1272,7 @@ export const AdminPanelView: React.FC = () => {
                 }}
                 className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-60"
               >
-                {busyKey === 'ad_json_add' ? 'পাবলিশ হচ্ছে…' : 'JSON বিজ্ঞাপন পাবলিশ করুন'}
+                {busyKey === 'ad_json_add' ? 'পাবলিশ হচ্ছে…' : 'বিজ্ঞাপন পাবলিশ করুন'}
               </button>
             </div>
           )}

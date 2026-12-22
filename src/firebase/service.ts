@@ -42,7 +42,7 @@ import type {
   VerificationRequest,
   WithdrawalRequest,
 } from '../types';
-import { buildDirectThreadId } from '../utils/storyUtils';
+import { buildDirectThreadId, getTimestampSeconds } from '../utils/storyUtils';
 
 // ---- SETTINGS ----
 export async function fetchAppSettings(): Promise<AppSettings> {
@@ -759,7 +759,9 @@ export async function saveAdPlacementAdmin(
 export async function fetchActiveAds(): Promise<AdPlacement[]> {
   try {
     const snap = await getDocs(query(collection(db, 'ads'), where('active', '==', true), limit(20)));
-    return snap.docs.map((d) => ({ id: d.id, ...d.data() } as AdPlacement));
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() } as AdPlacement))
+      .sort((a, b) => getTimestampSeconds(b.createdAt) - getTimestampSeconds(a.createdAt));
   } catch {
     return [];
   }

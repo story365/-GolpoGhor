@@ -482,16 +482,87 @@ function parseSingleAdObject(rawObj: unknown, index: number): { ad?: ParsedAdInp
   return { ad: normalized };
 }
 
-export function parseAdJsonInput(raw: string): { ads: ParsedAdInput[]; error: string | null } {
+const STANDALONE_SCRIPT_RE = /^<script\b([^>]*)>\s*<\/script>$/i;
+const SCRIPT_SRC_ATTR_RE = /\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i;
+
+export function extractAtOptionsDimensions(html: string): { width?: number; height?: number } {
+  const widthMatch = html.match(/['"]?width['"]?\s*:\s*['"]?(\d{2,4})['"]?/i);
+  const heightMatch = html.match(/['"]?height['"]?\s*:\s*['"]?(\d{2,4})['"]?/i);
+  const width = widthMatch ? clampAdDimension(widthMatch[1]) : undefined;
+  const height = heightMatch ? clampAdDimension(heightMatch[1]) : undefined;
+  return { width, height };
+}
+
+function parseRawAdSnippet(
+  trimmed: string,
+  defaults?: { title?: string; placement?: ParsedAdInput['placement'] }
+): { ads: ParsedAdInput[]; error: string | null } {
+  const placement: ParsedAdInput['placement'] =
+    defaults?.placement && VALID_PLACEMENTS.has(defaults.placement)
+      ? defaults.placement
+      : 'home_banner';
+  const baseTitle = (defaults?.title || '').trim();
+
+  if (trimmed.length > 15000) {
+    return { ads: [], error: 'HTML/Script কোডের দৈর্ঘ্য ১৫,০০০ অক্ষরের মধ্যে হতে হবে।' };
+  }
+
+  const standaloneMatch = trimmed.match(STANDALONE_SCRIPT_RE);
+  if (standaloneMatch) {
+    const attrs = standaloneMatch[1] || '';
+    const srcMatch = attrs.match(SCRIPT_SRC_ATTR_RE);
+    const rawSrc = (srcMatch?.[1] || srcMatch?.[2] || srcMatch?.[3] || '').trim();
+    const scriptSrc = normalizeHttpUrl(rawSrc);
+    if (!scriptSrc || !isSafeHttpUrl(scriptSrc)) {
+      return {
+        ads: [],
+        error: 'script ট্যাগের src একটি সঠিক http:// বা https:// URL হতে হবে।',
+      };
+    }
+    const ad: ParsedAdInput = {
+      title: (baseTitle || `Adsterra Script (${placement})`).slice(0, 120),
+      placement,
+      adType: 'script',
+      scriptSrc,
+      active: true,
+      rawJson: JSON.stringify({ title: baseTitle || `Adsterra Script (${placement})`, placement, scriptSrc, active: true }, null, 2),
+    };
+    return { ads: [ad], error: null };
+  }
+
+  const dims = extractAtOptionsDimensions(trimmed);
+  const ad: ParsedAdInput = {
+    title: (baseTitle || `Adsterra HTML (${placement})`).slice(0, 120),
+    placement,
+    adType: 'html',
+    adHtml: trimmed,
+    ...(dims.width ? { width: dims.width } : {}),
+    ...(dims.height ? { height: dims.height } : {}),
+    active: true,
+    rawJson: JSON.stringify({ title: baseTitle || `Adsterra HTML (${placement})`, placement, html: trimmed, active: true }, null, 2).slice(0, 16000),
+  };
+  return { ads: [ad], error: null };
+}
+
+export function parseAdJsonInput(
+  raw: string,
+  defaults?: { title?: string; placement?: ParsedAdInput['placement'] }
+): { ads: ParsedAdInput[]; error: string | null } {
   const trimmed = String(raw || '').trim();
   if (!trimmed) {
-    return { ads: [], error: 'JSON কোড পেস্ট করুন।' };
+    return { ads: [], error: 'JSON অথবা <script> / HTML বিজ্ঞাপন কোড পেস্ট করুন।' };
   }
+
+  // Allow direct pasting of Adsterra <script> or HTML ad snippets without requiring manual JSON wrapping
+  if (trimmed.startsWith('<') && /<(script|div|iframe|ins|a)\b/i.test(trimmed)) {
+    return parseRawAdSnippet(trimmed, defaults);
+  }
+
   let parsed: unknown;
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    return { ads: [], error: 'JSON ফরম্যাট সঠিক নয়। কমা, কোটেশন (" ") ও ব্র্যাকেট যাচাই করুন।' };
+    return { ads: [], error: 'JSON ফরম্যাট সঠিক নয়। কমা, কোটেশন (" ") ও ব্র্যাকেট যাচাই করুন অথবা সরাসরি <script>...</script> কোড পেস্ট করুন।' };
   }
 
   const list = Array.isArray(parsed) ? parsed : [parsed];
@@ -531,8 +602,11 @@ export function buildSandboxedAdSrcDoc(ad: {
     if (ad.atOptions && typeof ad.atOptions === 'object' && !Array.isArray(ad.atOptions)) {
       const safeJson = JSON.stringify(ad.atOptions).replace(/</g, '\\u003c');
       parts.push(`<script type="text/javascript">window.atOptions = ${safeJson};<\/script>`);
+      // Banner scripts using atOptions rely on synchronous document.write()
+      parts.push(`<script type="text/javascript" data-cfasync="false" src="${escapeHtmlAttr(ad.scriptSrc)}"><\/script>`);
+    } else {
+      parts.push(`<script async="async" data-cfasync="false" src="${escapeHtmlAttr(ad.scriptSrc)}"><\/script>`);
     }
-    parts.push(`<script async="async" data-cfasync="false" src="${escapeHtmlAttr(ad.scriptSrc)}"><\/script>`);
     return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="${safeStyle}">${parts.join('')}</body></html>`;
   }
 

@@ -226,3 +226,36 @@ test('buildSandboxedAdSrcDoc escapes closing script tags and attribute quotes', 
   assert.ok(srcDoc.includes('\\u003c/script>'));
 });
 
+test('parseAdJsonInput accepts direct Adsterra <script> and HTML snippets safely', () => {
+  const scriptRes = parseAdJsonInput(
+    '<script data-cfasync="false" src="https://bauval.org/14/b667e9ea1501386b5b853bc3f545f71c"></script>',
+    { title: 'Adsterra Banner', placement: 'home_banner' }
+  );
+  assert.equal(scriptRes.error, null);
+  assert.equal(scriptRes.ads.length, 1);
+  assert.equal(scriptRes.ads[0].adType, 'script');
+  assert.equal(scriptRes.ads[0].title, 'Adsterra Banner');
+  assert.equal(scriptRes.ads[0].placement, 'home_banner');
+  assert.equal(scriptRes.ads[0].scriptSrc, 'https://bauval.org/14/b667e9ea1501386b5b853bc3f545f71c');
+
+  const badScriptRes = parseAdJsonInput('<script src="javascript:alert(1)"></script>');
+  assert.ok(badScriptRes.error);
+  assert.equal(badScriptRes.ads.length, 0);
+
+  const htmlSnippet = parseAdJsonInput(
+    '<script>atOptions = {\'key\': \'abc\', \'format\': \'iframe\', \'height\': 90, \'width\': 728, \'params\': {}}</script><script src="https://example.com/invoke.js"></script>',
+    { placement: 'home_banner' }
+  );
+  assert.equal(htmlSnippet.error, null);
+  assert.equal(htmlSnippet.ads[0].adType, 'html');
+  assert.equal(htmlSnippet.ads[0].placement, 'home_banner');
+  assert.equal(htmlSnippet.ads[0].width, 728);
+  assert.equal(htmlSnippet.ads[0].height, 90);
+
+  const atOptionsSrcDoc = buildSandboxedAdSrcDoc({
+    scriptSrc: 'https://www.highperformanceformat.com/abc/invoke.js',
+    atOptions: { key: 'abc', width: 728, height: 90 },
+  });
+  assert.ok(!atOptionsSrcDoc.includes('async="async"'));
+});
+
