@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import { Header } from './components/layout/Header';
 import { MobileNav } from './components/layout/MobileNav';
@@ -18,6 +18,7 @@ import { InfoPageView } from './components/views/InfoPagesView';
 import { AuthModal } from './components/modals/AuthModal';
 import { StaffAuthModal } from './components/modals/StaffAuthModal';
 import { DonateModal, ProfileModal, ReportModal, SupportModal } from './components/modals/UserModals';
+import { DailyWelcomeAdModal } from './components/modals/DailyWelcomeAdModal';
 import { ToastContainer } from './components/ui/Toast';
 import { ConfirmDialog, Modal } from './components/ui/Modal';
 import { isNewerVersion, isSafeHttpUrl, isStaffRole } from './utils/storyUtils';
@@ -26,7 +27,7 @@ import { APP_VERSION } from './firebase/config';
 const DISMISSED_NOTICE_KEY = 'gg_dismissed_notice_id';
 
 const AppShell: React.FC = () => {
-  const { view, settings, profile, confirmState, latestNewStoryAlert, dismissNewStoryAlert, navigate, swUpdateReady, applyUpdate } = useApp();
+  const { view, settings, profile, ads, confirmState, latestNewStoryAlert, dismissNewStoryAlert, navigate, swUpdateReady, applyUpdate } = useApp();
   const [dismissedNoticeId, setDismissedNoticeId] = useState<string>(() => {
     try {
       return localStorage.getItem(DISMISSED_NOTICE_KEY) || '';
@@ -60,6 +61,11 @@ const AppShell: React.FC = () => {
   }, [settings.latestVersion]);
 
   const maintenanceBlocked = settings.maintenanceMode && !isStaffRole(profile?.role);
+
+  const dailyInterstitialAd = useMemo(() => {
+    if (profile?.membershipTier === 'premium') return null;
+    return ads.find((a) => a.active && a.placement === 'daily_interstitial') || null;
+  }, [ads, profile?.membershipTier]);
 
   const renderView = () => {
     if (maintenanceBlocked) {
@@ -246,6 +252,10 @@ const AppShell: React.FC = () => {
           </div>
         </Modal>
       )}
+      <DailyWelcomeAdModal
+        ad={dailyInterstitialAd}
+        suppressed={maintenanceBlocked || view === 'admin' || showNoticeModal}
+      />
     </div>
   );
 };

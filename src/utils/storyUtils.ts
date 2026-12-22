@@ -358,7 +358,14 @@ export function getTableOfContents(body: string): { label: string; index: number
   return toc;
 }
 
-export type AdPlacementKey = 'home_banner' | 'story_inline' | 'sidebar';
+export type AdPlacementKey =
+  | 'home_banner'
+  | 'story_inline'
+  | 'sidebar'
+  | 'discover_banner'
+  | 'community_banner'
+  | 'series_banner'
+  | 'daily_interstitial';
 
 export interface AdPlacementSpec {
   key: AdPlacementKey;
@@ -398,7 +405,67 @@ export const AD_PLACEMENT_SPECS: Record<AdPlacementKey, AdPlacementSpec> = {
     maxFileSize: 'সর্বোচ্চ 150 KB',
     formats: 'JPG / PNG / WebP',
   },
+  discover_banner: {
+    key: 'discover_banner',
+    label: 'খুঁজুন পেজ ব্যানার (Discover Banner)',
+    locationLabel: 'খুঁজুন (Discover) পেজে সার্চ বক্সের নিচে',
+    recommendedSize: '1200 × 300 px',
+    ratio: '4:1',
+    maxFileSize: 'সর্বোচ্চ 250 KB',
+    formats: 'JPG / PNG / WebP',
+  },
+  community_banner: {
+    key: 'community_banner',
+    label: 'কমিউনিটি ব্যানার (Community Banner)',
+    locationLabel: 'কমিউনিটি ফিডে পোস্ট বক্সের নিচে',
+    recommendedSize: '1200 × 300 px',
+    ratio: '4:1',
+    maxFileSize: 'সর্বোচ্চ 250 KB',
+    formats: 'JPG / PNG / WebP',
+  },
+  series_banner: {
+    key: 'series_banner',
+    label: 'সিরিজ পেজ ব্যানার (Series Banner)',
+    locationLabel: 'ধারাবাহিক সিরিজের পর্ব তালিকার নিচে',
+    recommendedSize: '1200 × 300 px',
+    ratio: '4:1',
+    maxFileSize: 'সর্বোচ্চ 250 KB',
+    formats: 'JPG / PNG / WebP',
+  },
+  daily_interstitial: {
+    key: 'daily_interstitial',
+    label: 'দৈনিক ওয়েলকাম বিজ্ঞাপন (Daily 15s)',
+    locationLabel: 'দিনে ১ বার প্রথম অ্যাপে প্রবেশে (১৫ সে. পর অটো বন্ধ, ৫ সে. পর বাদ দেওয়া যাবে)',
+    recommendedSize: '900 × 1200 px বা 1200 × 675 px',
+    ratio: '3:4 / 16:9',
+    maxFileSize: 'সর্বোচ্চ 300 KB',
+    formats: 'JPG / PNG / WebP',
+  },
 };
+
+export const DAILY_AD_STORAGE_KEY = 'gg_daily_ad_last_date';
+export const DAILY_AD_DURATION_SECONDS = 15;
+export const DAILY_AD_SKIP_AFTER_SECONDS = 5;
+
+export function getLocalDateKey(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function shouldShowDailyAd(lastShownDate: string | null | undefined, now: Date = new Date()): boolean {
+  if (!lastShownDate) return true;
+  return lastShownDate.trim() !== getLocalDateKey(now);
+}
+
+export function canSkipDailyAd(
+  remainingSeconds: number,
+  durationSeconds: number = DAILY_AD_DURATION_SECONDS,
+  skipAfterSeconds: number = DAILY_AD_SKIP_AFTER_SECONDS
+): boolean {
+  return durationSeconds - remainingSeconds >= skipAfterSeconds;
+}
 
 export function isValidBannerAd(ad: {
   targetUrl?: unknown;

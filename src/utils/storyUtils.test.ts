@@ -5,9 +5,11 @@ import {
   buildDirectThreadId,
   buildRecommendations,
   canPublishRole,
+  canSkipDailyAd,
   dedupeStoriesBySeries,
   estimateReadingTime,
   filterAndSortStories,
+  getLocalDateKey,
   groupSeriesAndStandalone,
   isNewerVersion,
   isPartEligible,
@@ -17,6 +19,7 @@ import {
   normalizeHttpUrl,
   paginate,
   seriesSlug,
+  shouldShowDailyAd,
   validateStoryPayload,
 } from './storyUtils';
 import type { Story } from '../types';
@@ -196,10 +199,30 @@ test('isValidBannerAd accepts safe banner ads and rejects legacy script/unsafe e
   assert.equal(isValidBannerAd({}), false);
 });
 
-test('AD_PLACEMENT_SPECS defines recommended sizes for all three banner placements', () => {
+test('AD_PLACEMENT_SPECS defines recommended sizes for all seven banner placements', () => {
+  assert.equal(Object.keys(AD_PLACEMENT_SPECS).length, 7);
   assert.equal(AD_PLACEMENT_SPECS.home_banner.recommendedSize, '1200 × 300 px');
   assert.equal(AD_PLACEMENT_SPECS.story_inline.recommendedSize, '960 × 320 px');
   assert.equal(AD_PLACEMENT_SPECS.sidebar.recommendedSize, '640 × 360 px');
+  assert.equal(AD_PLACEMENT_SPECS.discover_banner.recommendedSize, '1200 × 300 px');
+  assert.equal(AD_PLACEMENT_SPECS.community_banner.recommendedSize, '1200 × 300 px');
+  assert.equal(AD_PLACEMENT_SPECS.series_banner.recommendedSize, '1200 × 300 px');
+  assert.ok(AD_PLACEMENT_SPECS.daily_interstitial.recommendedSize.includes('900 × 1200'));
+});
+
+test('daily welcome ad date gating and skip countdown helpers behave reliably', () => {
+  const day1 = new Date(2026, 11, 22, 10, 0, 0);
+  const day2 = new Date(2026, 11, 23, 0, 1, 0);
+  assert.equal(getLocalDateKey(day1), '2026-12-22');
+  assert.equal(shouldShowDailyAd(null, day1), true);
+  assert.equal(shouldShowDailyAd('', day1), true);
+  assert.equal(shouldShowDailyAd('2026-12-22', day1), false);
+  assert.equal(shouldShowDailyAd('2026-12-22', day2), true);
+
+  assert.equal(canSkipDailyAd(15, 15, 5), false);
+  assert.equal(canSkipDailyAd(11, 15, 5), false);
+  assert.equal(canSkipDailyAd(10, 15, 5), true);
+  assert.equal(canSkipDailyAd(0, 15, 5), true);
 });
 
 

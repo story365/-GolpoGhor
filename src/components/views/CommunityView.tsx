@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   MessageSquare,
   Users,
@@ -25,6 +25,7 @@ import {
 import type { CommunityPost, CommunityReply, DirectMessage, DirectThread, ReadingClub } from '../../types';
 import { friendlyFirebaseError } from '../../firebase/config';
 import { buildDirectThreadId, formatStoryDate } from '../../utils/storyUtils';
+import { AdSlot } from '../ads/AdSlot';
 
 type CommTab = 'feed' | 'clubs' | 'messages';
 
@@ -32,6 +33,7 @@ export const CommunityView: React.FC = () => {
   const {
     user,
     profile,
+    ads,
     activeDmPeer,
     blockedUsers,
     toggleBlockUser,
@@ -39,6 +41,11 @@ export const CommunityView: React.FC = () => {
     requireAuth,
     notify,
   } = useApp();
+
+  const communityAd = useMemo(() => {
+    if (profile?.membershipTier === 'premium') return null;
+    return ads.find((a) => a.active && a.placement === 'community_banner') || null;
+  }, [ads, profile?.membershipTier]);
 
   const [tab, setTab] = useState<CommTab>(activeDmPeer ? 'messages' : 'feed');
 
@@ -264,6 +271,8 @@ export const CommunityView: React.FC = () => {
               <Send className="w-4 h-4" /> পোস্ট করুন
             </button>
           </section>
+
+          {communityAd && <AdSlot ad={communityAd} variant="banner" />}
 
           <div className="space-y-4">
             {visiblePosts.map((p) => (

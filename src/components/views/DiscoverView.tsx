@@ -11,9 +11,10 @@ import {
 } from '../../utils/storyUtils';
 import { addRecentSearch, getRecentSearches } from '../../utils/offlineCache';
 import { SeriesCard, StoryCard } from '../stories/StoryCard';
+import { AdSlot } from '../ads/AdSlot';
 
 export const DiscoverView: React.FC = () => {
-  const { stories, settings } = useApp();
+  const { stories, settings, ads, profile } = useApp();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('সব');
   const [lang, setLang] = useState('সব');
@@ -43,6 +44,11 @@ export const DiscoverView: React.FC = () => {
 
   const grouped = useMemo(() => groupSeriesAndStandalone(filtered), [filtered]);
   const pagedStandalone = useMemo(() => paginate(grouped.standalone, page, 9), [grouped.standalone, page]);
+
+  const discoverAd = useMemo(() => {
+    if (profile?.membershipTier === 'premium') return null;
+    return ads.find((a) => a.active && a.placement === 'discover_banner') || null;
+  }, [ads, profile?.membershipTier]);
 
   const commitSearch = (term: string) => {
     setQuery(term);
@@ -186,6 +192,8 @@ export const DiscoverView: React.FC = () => {
           </div>
         )}
       </section>
+
+      {discoverAd && <AdSlot ad={discoverAd} variant="banner" />}
 
       {/* Results summary */}
       <div className="flex items-center justify-between text-sm text-[var(--gg-muted)] tabular-nums">

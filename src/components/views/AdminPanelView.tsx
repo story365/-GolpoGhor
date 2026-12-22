@@ -1023,7 +1023,7 @@ export const AdminPanelView: React.FC = () => {
           {/* Recommended image size guide */}
           <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-paper)]/70 p-4 space-y-2.5">
             <p className="text-sm font-semibold text-[var(--gg-ink)]">বিজ্ঞাপনের ছবির সঠিক সাইজ নির্দেশিকা</p>
-            <div className="grid sm:grid-cols-3 gap-2.5">
+            <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
               {Object.values(AD_PLACEMENT_SPECS).map((spec) => (
                 <button
                   key={spec.key}
@@ -1064,9 +1064,11 @@ export const AdminPanelView: React.FC = () => {
                 onChange={(e) => setAdPlacement(e.target.value as AdPlacement['placement'])}
                 className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
               >
-                <option value="home_banner">হোমপেজ ব্যানার ({AD_PLACEMENT_SPECS.home_banner.recommendedSize})</option>
-                <option value="story_inline">গল্পের ভেতরে ({AD_PLACEMENT_SPECS.story_inline.recommendedSize})</option>
-                <option value="sidebar">সাইডবার কার্ড ({AD_PLACEMENT_SPECS.sidebar.recommendedSize})</option>
+                {Object.values(AD_PLACEMENT_SPECS).map((spec) => (
+                  <option key={spec.key} value={spec.key}>
+                    {spec.label} ({spec.recommendedSize})
+                  </option>
+                ))}
               </select>
               <input
                 type="url"

@@ -301,7 +301,14 @@ export interface WithdrawalRequest {
 export interface AdPlacement {
   id: string;
   title: string;
-  placement: 'home_banner' | 'story_inline' | 'sidebar';
+  placement:
+    | 'home_banner'
+    | 'story_inline'
+    | 'sidebar'
+    | 'discover_banner'
+    | 'community_banner'
+    | 'series_banner'
+    | 'daily_interstitial';
   targetUrl: string;
   imageUrl?: string;
   active: boolean;

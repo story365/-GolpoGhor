@@ -2,9 +2,15 @@ import React, { useMemo } from 'react';
 import { ArrowLeft, BadgeCheck, BookOpen, Lock } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { estimateReadingTime } from '../../utils/storyUtils';
+import { AdSlot } from '../ads/AdSlot';
 
 export const SeriesView: React.FC = () => {
-  const { activeSeriesKey, stories, history, navigate, goBack } = useApp();
+  const { activeSeriesKey, stories, history, ads, profile, navigate, goBack } = useApp();
+
+  const seriesAd = useMemo(() => {
+    if (profile?.membershipTier === 'premium') return null;
+    return ads.find((a) => a.active && a.placement === 'series_banner') || null;
+  }, [ads, profile?.membershipTier]);
 
   const episodes = useMemo(() => {
     if (!activeSeriesKey) return [];
@@ -117,6 +123,8 @@ export const SeriesView: React.FC = () => {
           );
         })}
       </div>
+
+      {seriesAd && <AdSlot ad={seriesAd} variant="banner" />}
     </div>
   );
 };
