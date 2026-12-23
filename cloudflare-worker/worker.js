@@ -1,0 +1,773 @@
+/**
+ * GolpoGhor (গল্পঘর) — SecurePay BD Payment Proxy & Auto-Approve Worker
+ * ----------------------------------------------------------------------
+ * Zero external dependencies. Paste this entire file into a free
+ * Cloudflare Worker ("Edit code") and click "Deploy".
+ *
+ * Required Secret in Cloudflare Worker (Settings -> Variables and Secrets):
+ *   - SECUREPAY_API_KEY : Your newly regenerated SecurePay BD API Key
+ *
+ * Recommended Secret for FULL Automatic Approval in Firestore:
+ *   - FIREBASE_SERVICE_ACCOUNT : Full JSON of your Firebase Service Account
+ *     (Firebase Console -> Project Settings -> Service accounts -> Generate new private key)
+ *
+ * Optional Variables / Secrets:
+ *   - FIREBASE_PROJECT_ID : Defaults to "golpoghor-95109"
+ *   - ALLOWED_ORIGINS     : Comma-separated site URLs allowed to call this Worker
+ *                           (e.g. "https://story365.github.io,https://golpoghor.com,http://localhost:3000")
+ *   - WEBHOOK_SECRET      : Optional random string appended to webhook URL for extra verification
+ */
+
+const SECUREPAY_CREATE_URL = 'https://pay.securepaybd.xyz/api/create';
+const SECUREPAY_VERIFY_URL = 'https://pay.securepaybd.xyz/api/verify';
+const GOOGLE_JWKS_URL =
+  'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
+const GOOGLE_TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const DEFAULT_PROJECT_ID = 'golpoghor-95109';
+const DEFAULT_ORIGINS = [
+  'https://golpoghor.2bd.net',
+  'https://story365.github.io',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+];
+const ALLOWED_PROVIDERS = new Set(['bkash', 'nagad', 'card', 'bank']);
+const ALLOWED_CHECKOUT_HOSTS = new Set(['pay.securepaybd.xyz', 'securepaybd.xyz']);
+const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+let jwksCache = { keys: null, exp: 0 };
+let saTokenCache = { token: null, exp: 0, clientEmail: '' };
+
+function parseAllowedOrigins(env) {
+  const raw = String(env.ALLOWED_ORIGINS || '').trim();
+  if (!raw) return DEFAULT_ORIGINS;
+  return raw
+    .split(',')
+    .map((s) => s.trim().replace(/\/+$/, ''))
+    .filter(Boolean);
+}
+
+function corsHeadersFor(request, env) {
+  const origin = (request.headers.get('Origin') || '').replace(/\/+$/, '');
+  const allowed = parseAllowedOrigins(env);
+  const matched = origin && allowed.includes(origin) ? origin : '';
+  const headers = {
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  };
+  if (matched) {
+    headers['Access-Control-Allow-Origin'] = matched;
+  }
+  return { headers, originAllowed: !origin || Boolean(matched) };
+}
+
+function jsonResponse(body, status, corsHeaders) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...corsHeaders,
+    },
+  });
+}
+
+function base64UrlToUint8Array(input) {
+  const padded = input.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(input.length / 4) * 4, '=');
+  const bin = atob(padded);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function bytesToBase64Url(bytes) {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function strToBase64Url(str) {
+  return bytesToBase64Url(new TextEncoder().encode(str));
+}
+
+function constantTimeEqual(a, b) {
+  const enc = new TextEncoder();
+  const ab = enc.encode(String(a || ''));
+  const bb = enc.encode(String(b || ''));
+  if (ab.length !== bb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < ab.length; i += 1) diff |= ab[i] ^ bb[i];
+  return diff === 0;
+}
+
+function pemToArrayBuffer(pem) {
+  const clean = pem
+    .replace(/-----BEGIN [^-]+-----/g, '')
+    .replace(/-----END [^-]+-----/g, '')
+    .replace(/\s+/g, '');
+  const bin = atob(clean);
+  const buf = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i += 1) buf[i] = bin.charCodeAt(i);
+  return buf.buffer;
+}
+
+async function getGoogleJwks() {
+  const now = Math.floor(Date.now() / 1000);
+  if (jwksCache.keys && jwksCache.exp > now) return jwksCache.keys;
+  const res = await fetch(GOOGLE_JWKS_URL);
+  if (!res.ok) throw new Error('Could not fetch Google signing keys');
+  const data = await res.json();
+  jwksCache = { keys: data.keys || [], exp: now + 3600 };
+  return jwksCache.keys;
+}
+
+async function verifyFirebaseIdToken(request, env) {
+  const authHeader = request.headers.get('Authorization') || '';
+  if (!authHeader.startsWith('Bearer ')) return null;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+
+  const projectId = String(env.FIREBASE_PROJECT_ID || DEFAULT_PROJECT_ID).trim();
+  const header = JSON.parse(new TextDecoder().decode(base64UrlToUint8Array(parts[0])));
+  const payload = JSON.parse(new TextDecoder().decode(base64UrlToUint8Array(parts[1])));
+  if (header.alg !== 'RS256' || !header.kid) return null;
+
+  const now = Math.floor(Date.now() / 1000);
+  if (payload.iss !== `https://securetoken.google.com/${projectId}`) return null;
+  if (payload.aud !== projectId) return null;
+  if (typeof payload.sub !== 'string' || !SAFE_ID_RE.test(payload.sub)) return null;
+  if (typeof payload.exp !== 'number' || payload.exp <= now) return null;
+  if (typeof payload.iat !== 'number' || payload.iat > now + 60) return null;
+
+  const keys = await getGoogleJwks();
+  const jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) return null;
+
+  const key = await crypto.subtle.importKey(
+    'jwk',
+    jwk,
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['verify']
+  );
+  const sigOk = await crypto.subtle.verify(
+    'RSASSA-PKCS1-v1_5',
+    key,
+    base64UrlToUint8Array(parts[2]),
+    new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
+  );
+  if (!sigOk) return null;
+
+  return {
+    uid: payload.sub,
+    email: typeof payload.email === 'string' ? payload.email : '',
+    name: typeof payload.name === 'string' ? payload.name : '',
+  };
+}
+
+function parseServiceAccount(env) {
+  const raw = String(env.FIREBASE_SERVICE_ACCOUNT || '').trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.client_email && parsed.private_key) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function getServiceAccessToken(sa) {
+  const now = Math.floor(Date.now() / 1000);
+  if (saTokenCache.token && saTokenCache.clientEmail === sa.client_email && saTokenCache.exp > now + 60) {
+    return saTokenCache.token;
+  }
+  const header = strToBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = strToBase64Url(
+    JSON.stringify({
+      iss: sa.client_email,
+      scope: 'https://www.googleapis.com/auth/datastore',
+      aud: GOOGLE_TOKEN_URL,
+      iat: now,
+      exp: now + 3600,
+    })
+  );
+  const unsigned = `${header}.${claim}`;
+  const key = await crypto.subtle.importKey(
+    'pkcs8',
+    pemToArrayBuffer(sa.private_key),
+    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(unsigned));
+  const jwt = `${unsigned}.${bytesToBase64Url(new Uint8Array(signature))}`;
+
+  const tokenRes = await fetch(GOOGLE_TOKEN_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+      assertion: jwt,
+    }),
+  });
+  if (!tokenRes.ok) throw new Error('Failed to obtain Firestore service token');
+  const tokenJson = await tokenRes.json();
+  saTokenCache = {
+    token: tokenJson.access_token,
+    exp: now + Number(tokenJson.expires_in || 3600),
+    clientEmail: sa.client_email,
+  };
+  return saTokenCache.token;
+}
+
+function firestoreBaseUrl(env, sa) {
+  const projectId = String(env.FIREBASE_PROJECT_ID || (sa && sa.project_id) || DEFAULT_PROJECT_ID).trim();
+  return `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`;
+}
+
+function fromFirestoreValue(val) {
+  if (!val || typeof val !== 'object') return null;
+  if ('stringValue' in val) return val.stringValue;
+  if ('integerValue' in val) return Number(val.integerValue);
+  if ('doubleValue' in val) return Number(val.doubleValue);
+  if ('booleanValue' in val) return Boolean(val.booleanValue);
+  if ('nullValue' in val) return null;
+  if ('timestampValue' in val) return val.timestampValue;
+  if ('mapValue' in val) return fromFirestoreFields(val.mapValue.fields || {});
+  if ('arrayValue' in val) return (val.arrayValue.values || []).map(fromFirestoreValue);
+  return null;
+}
+
+function fromFirestoreFields(fields) {
+  const out = {};
+  for (const [k, v] of Object.entries(fields || {})) out[k] = fromFirestoreValue(v);
+  return out;
+}
+
+function toFirestoreValue(val) {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === 'boolean') return { booleanValue: val };
+  if (typeof val === 'number' && Number.isFinite(val)) {
+    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
+  }
+  if (typeof val === 'string') return { stringValue: val };
+  return { stringValue: String(val) };
+}
+
+function toFirestoreFields(obj) {
+  const fields = {};
+  for (const [k, v] of Object.entries(obj)) fields[k] = toFirestoreValue(v);
+  return fields;
+}
+
+async function fsGetDoc(env, sa, accessToken, docPath) {
+  const res = await fetch(`${firestoreBaseUrl(env, sa)}/${docPath}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Firestore read failed (${res.status})`);
+  const data = await res.json();
+  return fromFirestoreFields(data.fields || {});
+}
+
+async function fsPatchDoc(env, sa, accessToken, docPath, patch) {
+  const keys = Object.keys(patch);
+  const qs = keys.map((k) => `updateMask.fieldPaths=${encodeURIComponent(k)}`).join('&');
+  const res = await fetch(`${firestoreBaseUrl(env, sa)}/${docPath}?${qs}`, {
+    method: 'PATCH',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ fields: toFirestoreFields(patch) }),
+  });
+  if (!res.ok) throw new Error(`Firestore patch failed (${res.status})`);
+  return res.json();
+}
+
+async function fsCreateDoc(env, sa, accessToken, collectionPath, data, docId) {
+  const url = docId
+    ? `${firestoreBaseUrl(env, sa)}/${collectionPath}?documentId=${encodeURIComponent(docId)}`
+    : `${firestoreBaseUrl(env, sa)}/${collectionPath}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ fields: toFirestoreFields(data) }),
+  });
+  return res;
+}
+
+async function fsPatchWithTimestamp(env, sa, accessToken, docPath, patch, timestampFields) {
+  await fsPatchDoc(env, sa, accessToken, docPath, patch);
+  if (!timestampFields || timestampFields.length === 0) return;
+  const projectId = String(env.FIREBASE_PROJECT_ID || (sa && sa.project_id) || DEFAULT_PROJECT_ID).trim();
+  const res = await fetch(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents:commit`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      writes: [
+        {
+          transform: {
+            document: `projects/${projectId}/databases/(default)/documents/${docPath}`,
+            fieldTransforms: timestampFields.map((f) => ({ fieldPath: f, setToServerValue: 'REQUEST_TIME' })),
+          },
+        },
+      ],
+    }),
+  });
+  if (!res.ok) {
+    // Non-fatal fallback; ISO updatedAt already applied above.
+  }
+}
+
+function validateReturnBaseUrl(rawUrl, env) {
+  const fallback = parseAllowedOrigins(env)[0] || 'https://story365.github.io';
+  if (!rawUrl) return fallback;
+  try {
+    const parsed = new URL(String(rawUrl));
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return fallback;
+    const allowed = parseAllowedOrigins(env);
+    if (!allowed.includes(parsed.origin)) return fallback;
+    return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '') || parsed.origin;
+  } catch {
+    return fallback;
+  }
+}
+
+function isAllowedCheckoutUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl));
+    return parsed.protocol === 'https:' && ALLOWED_CHECKOUT_HOSTS.has(parsed.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+async function callSecurePayVerify(env, transactionId) {
+  const res = await fetch(SECUREPAY_VERIFY_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'API-KEY': env.SECUREPAY_API_KEY,
+    },
+    body: JSON.stringify({ transaction_id: transactionId }),
+  });
+  const data = await res.json().catch(() => ({}));
+  return { ok: res.ok, data };
+}
+
+async function finalizeApprovedTransaction({ env, sa, accessToken, txId, txDoc, securePayData }) {
+  const trxId = String(securePayData.transaction_id || '').trim();
+  const safeTrxId = trxId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  const paidAmount = Number(securePayData.amount);
+  const expectedAmount = Number(txDoc.amount);
+
+  if (!safeTrxId || !Number.isFinite(paidAmount) || paidAmount + 0.01 < expectedAmount) {
+    return { approved: false, reason: 'পরিশোধিত টাকার পরিমাণ মিলছে না।' };
+  }
+
+  if (txDoc.status === 'verified') {
+    return { approved: true, alreadyVerified: true, paidAmount };
+  }
+
+  // Replay protection: ensure each SecurePay BD transaction_id can only approve ONE order
+  const lockRes = await fsCreateDoc(
+    env,
+    sa,
+    accessToken,
+    'verifiedTransactions',
+    {
+      txId,
+      userId: txDoc.userId,
+      amount: paidAmount,
+      paymentMethod: String(securePayData.payment_method || ''),
+      verifiedAt: new Date().toISOString(),
+    },
+    safeTrxId
+  );
+  if (lockRes.status === 409) {
+    const existingLock = await fsGetDoc(env, sa, accessToken, `verifiedTransactions/${safeTrxId}`);
+    if (existingLock && existingLock.txId === txId) {
+      return { approved: true, alreadyVerified: true, paidAmount };
+    }
+    return { approved: false, reason: 'এই Transaction ID ইতিমধ্যে অন্য পেমেন্টে ব্যবহৃত হয়েছে।' };
+  }
+  if (!lockRes.ok) {
+    throw new Error(`Could not lock verified transaction (${lockRes.status})`);
+  }
+
+  const nowIso = new Date().toISOString();
+  const paymentMethod = String(securePayData.payment_method || txDoc.provider || 'bkash').toLowerCase();
+  const normalizedProvider = ALLOWED_PROVIDERS.has(paymentMethod) ? paymentMethod : txDoc.provider || 'bkash';
+
+  await fsPatchWithTimestamp(
+    env,
+    sa,
+    accessToken,
+    `transactions/${txId}`,
+    {
+      status: 'verified',
+      referenceId: trxId,
+      provider: normalizedProvider,
+      verifiedBy: 'securepaybd_auto',
+      reviewedAt: nowIso,
+    },
+    ['reviewedAt']
+  );
+
+  if (txDoc.type === 'subscription' && txDoc.userId && SAFE_ID_RE.test(txDoc.userId)) {
+    const days = txDoc.targetId === 'yearly' ? 365 : 30;
+    const expiry = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    await fsPatchWithTimestamp(
+      env,
+      sa,
+      accessToken,
+      `users/${txDoc.userId}`,
+      {
+        membershipTier: 'premium',
+        membershipExpiry: expiry,
+        updatedAt: nowIso,
+      },
+      ['updatedAt']
+    );
+    await fsCreateDoc(env, sa, accessToken, 'notifications', {
+      userId: txDoc.userId,
+      type: 'subscription',
+      title: 'প্রিমিয়াম সদস্যপদ সক্রিয় হয়েছে!',
+      body: `আপনার ${txDoc.targetId === 'yearly' ? 'বার্ষিক' : 'মাসিক'} পেমেন্ট (৳${paidAmount}) স্বয়ংক্রিয়ভাবে যাচাই সম্পন্ন হয়েছে।`,
+      linkView: 'membership',
+      read: false,
+      createdAt: nowIso,
+    });
+  } else if (txDoc.type === 'donation' && txDoc.targetId && SAFE_ID_RE.test(txDoc.targetId)) {
+    await fsCreateDoc(env, sa, accessToken, 'notifications', {
+      userId: txDoc.targetId,
+      type: 'payment',
+      title: 'একজন পাঠক আপনাকে সহায়তা পাঠিয়েছেন!',
+      body: `${txDoc.userName || 'একজন পাঠক'} আপনাকে ৳${paidAmount} সহায়তা পাঠিয়েছেন (TrxID: ${trxId})।`,
+      linkView: 'notifications',
+      read: false,
+      createdAt: nowIso,
+    });
+  }
+
+  return { approved: true, alreadyVerified: false, paidAmount, paymentMethod: normalizedProvider };
+}
+
+async function handleCreate(request, env, corsHeaders, workerOrigin) {
+  if (!env.SECUREPAY_API_KEY) {
+    return jsonResponse({ ok: false, error: 'SECUREPAY_API_KEY কনফিগার করা হয়নি।' }, 503, corsHeaders);
+  }
+
+  const authUser = await verifyFirebaseIdToken(request, env);
+  if (!authUser) {
+    return jsonResponse({ ok: false, error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' }, 401, corsHeaders);
+  }
+
+  const body = await request.json().catch(() => null);
+  if (!body || typeof body !== 'object') {
+    return jsonResponse({ ok: false, error: 'অবৈধ অনুরোধ।' }, 400, corsHeaders);
+  }
+
+  const type = ['subscription', 'donation', 'story_purchase'].includes(body.type)
+    ? body.type
+    : 'subscription';
+  const plan = body.plan === 'yearly' ? 'yearly' : 'monthly';
+  const provider = ALLOWED_PROVIDERS.has(body.provider) ? body.provider : 'bkash';
+  const targetId =
+    typeof body.targetId === 'string' && SAFE_ID_RE.test(body.targetId) ? body.targetId : type === 'subscription' ? plan : '';
+  const txIdInput =
+    typeof body.txId === 'string' && SAFE_ID_RE.test(body.txId) ? body.txId : '';
+
+  const sa = parseServiceAccount(env);
+  let accessToken = null;
+  if (sa) accessToken = await getServiceAccessToken(sa);
+
+  // Authoritative server-side amount lookup (never trust client-supplied prices for plans/stories)
+  let amount = 0;
+  if (type === 'subscription') {
+    if (sa && accessToken) {
+      const appSettings = await fsGetDoc(env, sa, accessToken, 'settings/app');
+      amount =
+        plan === 'yearly'
+          ? Number(appSettings?.premiumYearlyPrice || 1490)
+          : Number(appSettings?.premiumMonthlyPrice || 149);
+    } else {
+      amount = plan === 'yearly' ? 1490 : 149;
+    }
+  } else if (type === 'story_purchase') {
+    if (!sa || !accessToken || !targetId) {
+      return jsonResponse({ ok: false, error: 'গল্পের মূল্য যাচাইয়ের জন্য সার্ভিস অ্যাকাউন্ট প্রয়োজন।' }, 400, corsHeaders);
+    }
+    const storyDoc = await fsGetDoc(env, sa, accessToken, `stories/${targetId}`);
+    if (!storyDoc || !storyDoc.isPremium || !(Number(storyDoc.price) > 0)) {
+      return jsonResponse({ ok: false, error: 'এই গল্পের জন্য কোনো পেইড প্রাইস পাওয়া যায়নি।' }, 400, corsHeaders);
+    }
+    amount = Number(storyDoc.price);
+  } else {
+    const rawAmt = Number(body.amount);
+    if (!Number.isFinite(rawAmt) || rawAmt < 20 || rawAmt > 100000) {
+      return jsonResponse({ ok: false, error: 'ডোনেশনের পরিমাণ ২০ থেকে ১,০০,০০০ টাকার মধ্যে হতে হবে।' }, 400, corsHeaders);
+    }
+    amount = Math.round(rawAmt);
+  }
+
+  let txId = txIdInput;
+  if (sa && accessToken) {
+    if (txId) {
+      const existing = await fsGetDoc(env, sa, accessToken, `transactions/${txId}`);
+      if (!existing || existing.userId !== authUser.uid || existing.status !== 'pending_gateway') {
+        return jsonResponse({ ok: false, error: 'লেনদেন রেকর্ডটি পাওয়া যায়নি।' }, 403, corsHeaders);
+      }
+      if (Number(existing.amount) !== amount) {
+        await fsPatchDoc(env, sa, accessToken, `transactions/${txId}`, { amount });
+      }
+    } else {
+      txId = `sp_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+      await fsCreateDoc(
+        env,
+        sa,
+        accessToken,
+        'transactions',
+        {
+          userId: authUser.uid,
+          userName: String(body.cusName || authUser.name || 'Reader').slice(0, 80),
+          type,
+          provider,
+          amount,
+          currency: 'BDT',
+          status: 'pending_gateway',
+          targetId,
+          createdAt: new Date().toISOString(),
+        },
+        txId
+      );
+    }
+  } else if (!txId) {
+    txId = `sp_${Date.now()}`;
+  }
+
+  const returnBase = validateReturnBaseUrl(body.returnBaseUrl, env);
+  const returnView = type === 'subscription' ? 'membership' : 'home';
+  const successUrl = `${returnBase}/?view=${returnView}&payStatus=success&txId=${encodeURIComponent(txId)}`;
+  const cancelUrl = `${returnBase}/?view=${returnView}&payStatus=cancel&txId=${encodeURIComponent(txId)}`;
+  const webhookParams = new URLSearchParams({ txId });
+  if (env.WEBHOOK_SECRET) webhookParams.set('wh', String(env.WEBHOOK_SECRET));
+  const webhookUrl = `${workerOrigin}/webhook?${webhookParams.toString()}`;
+
+  const cusPhone = String(body.cusPhone || '01700000000').replace(/[^0-9+]/g, '').slice(0, 20) || '01700000000';
+  const payload = {
+    amount: String(amount),
+    currency: 'BDT',
+    success_url: successUrl,
+    cancel_url: cancelUrl,
+    cus_name: String(body.cusName || authUser.name || 'GolpoGhor Reader').slice(0, 80),
+    cus_email: String(authUser.email || 'reader@golpoghor.app').slice(0, 120),
+    cus_phone: cusPhone,
+    metadata: { txId, uid: authUser.uid, type, targetId },
+    webhook_url: webhookUrl,
+  };
+
+  const spRes = await fetch(SECUREPAY_CREATE_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'API-KEY': env.SECUREPAY_API_KEY,
+    },
+    body: JSON.stringify(payload),
+  });
+  const spData = await spRes.json().catch(() => ({}));
+  if (!spRes.ok || Number(spData.status) !== 1 || !isAllowedCheckoutUrl(spData.payment_url)) {
+    return jsonResponse(
+      { ok: false, error: spData.message || 'SecurePay BD পেমেন্ট লিংক তৈরি করা যায়নি।' },
+      502,
+      corsHeaders
+    );
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      txId,
+      amount,
+      payment_url: spData.payment_url,
+    },
+    200,
+    corsHeaders
+  );
+}
+
+async function handleVerify(request, env, corsHeaders) {
+  if (!env.SECUREPAY_API_KEY) {
+    return jsonResponse({ ok: false, error: 'SECUREPAY_API_KEY কনফিগার করা হয়নি।' }, 503, corsHeaders);
+  }
+
+  const authUser = await verifyFirebaseIdToken(request, env);
+  if (!authUser) {
+    return jsonResponse({ ok: false, error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' }, 401, corsHeaders);
+  }
+
+  const body = await request.json().catch(() => null);
+  const transactionId = String(body?.transactionId || body?.transaction_id || '').trim().slice(0, 120);
+  const txId = typeof body?.txId === 'string' && SAFE_ID_RE.test(body.txId) ? body.txId : '';
+  if (!transactionId) {
+    return jsonResponse({ ok: false, error: 'Transaction ID (TrxID) দিন।' }, 400, corsHeaders);
+  }
+
+  const { data: spData } = await callSecurePayVerify(env, transactionId);
+  const status = String(spData?.status || '').toUpperCase();
+  if (status !== 'COMPLETED') {
+    return jsonResponse(
+      {
+        ok: false,
+        status: status || 'PENDING',
+        message: 'পেমেন্টটি এখনো SecurePay BD-তে সম্পন্ন হয়নি বা TrxID মিলছে না।',
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  const sa = parseServiceAccount(env);
+  if (sa && txId) {
+    const accessToken = await getServiceAccessToken(sa);
+    const txDoc = await fsGetDoc(env, sa, accessToken, `transactions/${txId}`);
+    if (!txDoc) {
+      return jsonResponse({ ok: false, error: 'লেনদেন রেকর্ড পাওয়া যায়নি।' }, 404, corsHeaders);
+    }
+
+    // Verify caller owns the transaction OR is an admin/super_admin
+    let allowed = txDoc.userId === authUser.uid;
+    if (!allowed) {
+      const callerProfile = await fsGetDoc(env, sa, accessToken, `users/${authUser.uid}`);
+      allowed = callerProfile && (callerProfile.role === 'admin' || callerProfile.role === 'super_admin');
+    }
+    if (!allowed) {
+      return jsonResponse({ ok: false, error: 'এই পেমেন্ট যাচাইয়ের অনুমতি আপনার নেই।' }, 403, corsHeaders);
+    }
+
+    const result = await finalizeApprovedTransaction({ env, sa, accessToken, txId, txDoc, securePayData: spData });
+    if (!result.approved) {
+      return jsonResponse({ ok: false, status: 'FAILED', message: result.reason }, 200, corsHeaders);
+    }
+
+    return jsonResponse(
+      {
+        ok: true,
+        status: 'COMPLETED',
+        autoApproved: true,
+        alreadyVerified: Boolean(result.alreadyVerified),
+        amount: result.paidAmount,
+        paymentMethod: result.paymentMethod || spData.payment_method || '',
+        transactionId: spData.transaction_id || transactionId,
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  return jsonResponse(
+    {
+      ok: true,
+      status: 'COMPLETED',
+      autoApproved: false,
+      amount: Number(spData.amount || 0),
+      paymentMethod: String(spData.payment_method || ''),
+      transactionId: String(spData.transaction_id || transactionId),
+    },
+    200,
+    corsHeaders
+  );
+}
+
+async function handleWebhook(request, env, url) {
+  if (env.WEBHOOK_SECRET) {
+    const provided = url.searchParams.get('wh') || '';
+    if (!constantTimeEqual(provided, env.WEBHOOK_SECRET)) {
+      return new Response('Forbidden', { status: 403 });
+    }
+  }
+
+  const body = await request.json().catch(() => ({}));
+  const trxId = String(body.transaction_id || body.trx_id || '').trim().slice(0, 120);
+  const txIdRaw = url.searchParams.get('txId') || body?.metadata?.txId || '';
+  const txId = SAFE_ID_RE.test(String(txIdRaw)) ? String(txIdRaw) : '';
+  if (!trxId || !txId || !env.SECUREPAY_API_KEY) {
+    return new Response('Ignored', { status: 200 });
+  }
+
+  const sa = parseServiceAccount(env);
+  if (!sa) {
+    return new Response('No service account', { status: 200 });
+  }
+
+  // Always re-verify server-to-server with SecurePay BD before approving
+  const { data: spData } = await callSecurePayVerify(env, trxId);
+  if (String(spData?.status || '').toUpperCase() !== 'COMPLETED') {
+    return new Response('Not completed', { status: 200 });
+  }
+
+  const accessToken = await getServiceAccessToken(sa);
+  const txDoc = await fsGetDoc(env, sa, accessToken, `transactions/${txId}`);
+  if (!txDoc) return new Response('Transaction not found', { status: 200 });
+
+  await finalizeApprovedTransaction({ env, sa, accessToken, txId, txDoc, securePayData: spData });
+  return new Response('OK', { status: 200 });
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const { headers: corsHeaders, originAllowed } = corsHeadersFor(request, env);
+
+    if (request.method === 'OPTIONS') {
+      return new Response(null, { status: 204, headers: corsHeaders });
+    }
+
+    if (url.pathname === '/health' && request.method === 'GET') {
+      return jsonResponse(
+        {
+          ok: true,
+          service: 'golpoghor-securepay-worker',
+          configured: Boolean(env.SECUREPAY_API_KEY),
+          autoApproveReady: Boolean(env.SECUREPAY_API_KEY && parseServiceAccount(env)),
+        },
+        200,
+        corsHeaders
+      );
+    }
+
+    if (url.pathname === '/webhook' && request.method === 'POST') {
+      try {
+        return await handleWebhook(request, env, url);
+      } catch {
+        return new Response('Webhook error', { status: 500 });
+      }
+    }
+
+    if (!originAllowed) {
+      return jsonResponse({ ok: false, error: 'Origin not allowed' }, 403, corsHeaders);
+    }
+
+    try {
+      if (url.pathname === '/create' && request.method === 'POST') {
+        return await handleCreate(request, env, corsHeaders, url.origin);
+      }
+      if (url.pathname === '/verify' && request.method === 'POST') {
+        return await handleVerify(request, env, corsHeaders);
+      }
+      return jsonResponse({ ok: false, error: 'Not found' }, 404, corsHeaders);
+    } catch {
+      return jsonResponse({ ok: false, error: 'Payment worker internal error' }, 500, corsHeaders);
+    }
+  },
+};

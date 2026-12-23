@@ -11,8 +11,9 @@ import {
   createPaymentIntent,
   updateUserNameEverywhere,
 } from '../../firebase/service';
+import { createGatewayPayment, verifyGatewayPayment } from '../../firebase/paymentApi';
 import type { SupportMessage } from '../../types';
-import { isStaffRole } from '../../utils/storyUtils';
+import { isSafeHttpUrl, isStaffRole } from '../../utils/storyUtils';
 import { friendlyFirebaseError } from '../../firebase/config';
 import { Modal } from '../ui/Modal';
 
@@ -292,16 +293,26 @@ export const ReportModal: React.FC = () => {
 };
 
 export const DonateModal: React.FC = () => {
-  const { donateTarget, closeDonateModal, user, profile, requireAuth, notify } = useApp();
+  const { donateTarget, closeDonateModal, user, profile, settings, requireAuth, notify } = useApp();
   const [amount, setAmount] = useState('100');
   const [provider, setProvider] = useState<'bkash' | 'nagad' | 'card'>('bkash');
+  const [trxId, setTrxId] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   if (!donateTarget) return null;
+
+  const workerUrlRaw = (settings.paymentWorkerUrl || '').trim();
+  const workerUrl = isSafeHttpUrl(workerUrlRaw) ? workerUrlRaw : '';
+  const donationUrlRaw = (settings.paymentDonationUrl || '').trim();
+  const donationCheckoutUrl = isSafeHttpUrl(donationUrlRaw) ? donationUrlRaw : null;
 
   const handleDonate = async () => {
     if (!requireAuth() || !user || !profile) return;
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt < 20) return notify('ন্যূনতম ২০ টাকা পরিমাণ দিন।', 'warning');
+    const cleanRef = trxId.trim().slice(0, 80);
+
+    setSubmitting(true);
     try {
       const txId = await createPaymentIntent({
         userId: user.uid,
@@ -311,14 +322,54 @@ export const DonateModal: React.FC = () => {
         amount: amt,
         currency: 'BDT',
         targetId: donateTarget.authorId,
+        ...(cleanRef ? { referenceId: cleanRef } : {}),
       });
+
+      if (cleanRef && workerUrl) {
+        const verifyRes = await verifyGatewayPayment(workerUrl, cleanRef, txId);
+        if (verifyRes.ok && verifyRes.autoApproved) {
+          setTrxId('');
+          notify(`ধন্যবাদ! আপনার ৳${amt} সহায়তা স্বয়ংক্রিয়ভাবে যাচাই সম্পন্ন হয়েছে।`, 'success');
+          closeDonateModal();
+          return;
+        }
+      }
+
+      if (!cleanRef && workerUrl) {
+        const gwRes = await createGatewayPayment(workerUrl, {
+          type: 'donation',
+          amount: amt,
+          provider,
+          targetId: donateTarget.authorId,
+          txId,
+          cusName: profile.name,
+          returnBaseUrl: `${window.location.origin}${window.location.pathname}`,
+        });
+        if (gwRes.ok && gwRes.payment_url) {
+          closeDonateModal();
+          window.location.assign(gwRes.payment_url);
+          return;
+        }
+      }
+
+      if (donationCheckoutUrl && !cleanRef) {
+        closeDonateModal();
+        window.location.assign(donationCheckoutUrl);
+        return;
+      }
+
+      setTrxId('');
       notify(
-        `সহায়তা অনুরোধ (${txId.slice(0, 8)}) সংরক্ষিত হয়েছে। পেমেন্ট গেটওয়ে সক্রিয় না থাকায় কোনো চার্জ নেওয়া হয়নি।`,
-        'info'
+        cleanRef
+          ? `সহায়তা TrxID (${cleanRef}) জমা হয়েছে। অ্যাডমিন যাচাই করে নিশ্চিত করবেন।`
+          : `সহায়তা অনুরোধ (${txId.slice(0, 8)}) সংরক্ষিত হয়েছে।`,
+        'success'
       );
       closeDonateModal();
     } catch (e) {
       notify(friendlyFirebaseError(e), 'error');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -326,7 +377,9 @@ export const DonateModal: React.FC = () => {
     <Modal title={`${donateTarget.authorName}-কে সহায়তা`} eyebrow="Writer Support" onClose={closeDonateModal} maxWidth="max-w-md">
       <div className="space-y-4">
         <p className="text-xs text-[var(--gg-muted)] leading-relaxed">
-          নিরাপত্তার জন্য এখানে কোনো PIN বা OTP নেওয়া হয় না। সার্ভার-ভেরিফায়েড পেমেন্ট গেটওয়ে যুক্ত হলে লেনদেন সম্পন্ন হবে।
+          {donationCheckoutUrl
+            ? 'পরিমাণ নির্বাচন করে বাটনে ক্লিক করলে সরাসরি SecurePay BD পেমেন্ট পেইজে নিয়ে যাবে। পেমেন্ট শেষে TrxID জমা দিতে পারবেন।'
+            : 'নিরাপত্তার জন্য এখানে কোনো PIN বা OTP নেওয়া হয় না। অ্যাডমিন প্যানেলে ডোনেশন পেমেন্ট লিংক যুক্ত করলে সরাসরি পেমেন্ট পেইজে চলে যাবে।'}
         </p>
         <div className="flex gap-2">
           {['50', '100', '250', '500'].map((preset) => (
@@ -351,12 +404,26 @@ export const DonateModal: React.FC = () => {
           <option value="nagad">Nagad</option>
           <option value="card">Card</option>
         </select>
+        <input
+          type="text"
+          value={trxId}
+          onChange={(e) => setTrxId(e.target.value)}
+          placeholder="পেমেন্ট করে থাকলে TrxID লিখুন (ঐচ্ছিক)"
+          className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-xs"
+        />
         <button
           type="button"
+          disabled={submitting}
           onClick={handleDonate}
-          className="w-full py-2.5 rounded-xl bg-[var(--gg-gold)] text-white text-sm font-bold"
+          className="w-full py-2.5 rounded-xl bg-[var(--gg-gold)] text-white text-sm font-bold disabled:opacity-50"
         >
-          অনুরোধ তৈরি করুন
+          {submitting
+            ? 'প্রসেস হচ্ছে…'
+            : trxId.trim()
+              ? 'TrxID জমা দিন'
+              : donationCheckoutUrl
+                ? `৳${amount} সহায়তা পেমেন্ট করুন`
+                : 'অনুরোধ তৈরি করুন'}
         </button>
       </div>
     </Modal>

@@ -433,13 +433,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       applyRouteState(existingState.route);
     } else {
       const initialRoute = parseRouteFromSearch(window.location.search);
+      const rawParams = new URLSearchParams(window.location.search);
+      const paymentParams = new URLSearchParams();
+      for (const key of ['payStatus', 'txId', 'transaction_id', 'trx_id'] as const) {
+        const val = rawParams.get(key);
+        if (val) paymentParams.set(key, val);
+      }
+      const appendPaymentParams = (baseUrl: string) => {
+        const qs = paymentParams.toString();
+        if (!qs) return baseUrl;
+        return baseUrl.includes('?') ? `${baseUrl}&${qs}` : `${baseUrl}?${qs}`;
+      };
       try {
         if (initialRoute.view === 'home') {
           historyDepthRef.current = 0;
           window.history.replaceState(
             createHistoryState(initialRoute, 0),
             '',
-            buildRouteUrl(initialRoute, pathname)
+            appendPaymentParams(buildRouteUrl(initialRoute, pathname))
           );
         } else {
           // Seed Home as base entry so pressing Back from a shortcut/shared link returns Home first
@@ -453,7 +464,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           window.history.pushState(
             createHistoryState(initialRoute, 1),
             '',
-            buildRouteUrl(initialRoute, pathname)
+            appendPaymentParams(buildRouteUrl(initialRoute, pathname))
           );
         }
       } catch {

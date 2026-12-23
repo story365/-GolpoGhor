@@ -22,6 +22,7 @@ import {
   deleteStoryAdmin,
   deleteSupportMessageAdmin,
   fetchAllAdminData,
+  grantUserSubscriptionAdmin,
   moderateStoryAdmin,
   replySupportMessageAdmin,
   resolveVerificationRequestAdmin,
@@ -31,11 +32,13 @@ import {
   toggleUserBanAdmin,
   updateReportStatusAdmin,
   updateStoryFlagsAdmin,
+  updateTransactionAdmin,
   updateUserRoleAdmin,
   updateWithdrawalAdmin,
   uploadImageAsset,
   verifyWriterAdmin,
 } from '../../firebase/service';
+import { checkGatewayWorkerHealth, verifyGatewayPayment } from '../../firebase/paymentApi';
 import type {
   AdPlacement,
   AuditLog,
@@ -119,6 +122,16 @@ export const AdminPanelView: React.FC = () => {
   const [maintMode, setMaintMode] = useState(!!settings.maintenanceMode);
   const [socialLinks, setSocialLinks] = useState<SiteSocialLinks>(settings.socialLinks || {});
   const [contactEmail, setContactEmail] = useState(settings.contactEmail || '');
+  const [payMonthlyUrl, setPayMonthlyUrl] = useState(settings.paymentMonthlyUrl || '');
+  const [payYearlyUrl, setPayYearlyUrl] = useState(settings.paymentYearlyUrl || '');
+  const [payDonationUrl, setPayDonationUrl] = useState(settings.paymentDonationUrl || '');
+  const [payWorkerUrl, setPayWorkerUrl] = useState(settings.paymentWorkerUrl || '');
+  const [workerHealth, setWorkerHealth] = useState<{ ok: boolean; configured: boolean; autoApproveReady: boolean } | null>(null);
+  const [monthlyPriceInput, setMonthlyPriceInput] = useState(String(settings.premiumMonthlyPrice || 149));
+  const [yearlyPriceInput, setYearlyPriceInput] = useState(String(settings.premiumYearlyPrice || 1490));
+  const [txSearch, setTxSearch] = useState('');
+  const [grantUserId, setGrantUserId] = useState('');
+  const [grantPlan, setGrantPlan] = useState<'monthly' | 'yearly' | 'free'>('monthly');
   const [verCriteria, setVerCriteria] = useState(settings.verificationCriteria || '');
   const [bcTitle, setBcTitle] = useState('');
   const [bcBody, setBcBody] = useState('');
@@ -137,6 +150,12 @@ export const AdminPanelView: React.FC = () => {
     setMaintMode(!!settings.maintenanceMode);
     setSocialLinks(settings.socialLinks || {});
     setContactEmail(settings.contactEmail || '');
+    setPayMonthlyUrl(settings.paymentMonthlyUrl || '');
+    setPayYearlyUrl(settings.paymentYearlyUrl || '');
+    setPayDonationUrl(settings.paymentDonationUrl || '');
+    setPayWorkerUrl(settings.paymentWorkerUrl || '');
+    setMonthlyPriceInput(String(settings.premiumMonthlyPrice || 149));
+    setYearlyPriceInput(String(settings.premiumYearlyPrice || 1490));
     setVerCriteria(settings.verificationCriteria || '');
   }, [settings]);
 
@@ -929,7 +948,80 @@ export const AdminPanelView: React.FC = () => {
             </div>
           )}
           <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
-            <h2 className="font-literary text-xl font-bold">ট্রানজেকশন ({transactions.length})</h2>
+            <div>
+              <h2 className="font-literary text-xl font-bold">সাবস্ক্রিপশন যোগ বা পরিবর্তন করুন</h2>
+              <p className="text-xs text-[var(--gg-muted)] mt-0.5">
+                যেকোনো ব্যবহারকারীকে ম্যানুয়ালি মাসিক বা বার্ষিক প্রিমিয়াম চালু করতে কিংবা ফ্রি-তে নামিয়ে আনতে পারবেন।
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <select
+                value={grantUserId}
+                onChange={(e) => setGrantUserId(e.target.value)}
+                className="flex-1 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
+              >
+                <option value="">ব্যবহারকারী নির্বাচন করুন…</option>
+                {users.map((u) => (
+                  <option key={u.uid} value={u.uid}>
+                    {u.name} ({u.email}) {u.membershipTier === 'premium' ? '· Premium' : ''}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={grantPlan}
+                onChange={(e) => setGrantPlan(e.target.value as 'monthly' | 'yearly' | 'free')}
+                className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
+              >
+                <option value="monthly">মাসিক প্রিমিয়াম (৩০ দিন)</option>
+                <option value="yearly">বার্ষিক প্রিমিয়াম (৩৬৫ দিন)</option>
+                <option value="free">ফ্রি (প্রিমিয়াম বন্ধ করুন)</option>
+              </select>
+              <button
+                type="button"
+                disabled={!grantUserId || busyKey === 'grant_sub'}
+                onClick={async () => {
+                  const target = users.find((u) => u.uid === grantUserId);
+                  if (!target) return;
+                  setBusyKey('grant_sub');
+                  try {
+                    await grantUserSubscriptionAdmin(target, grantPlan, profile);
+                    setGrantUserId('');
+                    await loadAll();
+                    notify(
+                      grantPlan === 'free'
+                        ? `${target.name}-এর প্রিমিয়াম বন্ধ করা হয়েছে।`
+                        : `${target.name}-কে ${grantPlan === 'yearly' ? 'বার্ষিক' : 'মাসিক'} প্রিমিয়াম দেওয়া হয়েছে।`,
+                      'success'
+                    );
+                  } catch (err) {
+                    notify(friendlyFirebaseError(err), 'error');
+                  } finally {
+                    setBusyKey(null);
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-50 shrink-0"
+              >
+                {busyKey === 'grant_sub' ? 'আপডেট হচ্ছে…' : 'সাবস্ক্রিপশন সেভ'}
+              </button>
+            </div>
+          </section>
+
+          <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="font-literary text-xl font-bold">ট্রানজেকশন ও TrxID যাচাই ({transactions.length})</h2>
+                <p className="text-xs text-[var(--gg-muted)] mt-0.5">
+                  ম্যানুয়াল Approve চালু আছে। SecurePay BD অটো-অ্যাপ্রুভ করতে আলাদা ব্যাকএন্ড (যেমন Cloudflare Worker) যুক্ত করতে হয়; সেটি অফলাইন থাকলে এখান থেকে ম্যানুয়ালি Approve করুন।
+                </p>
+              </div>
+              <input
+                type="search"
+                value={txSearch}
+                onChange={(e) => setTxSearch(e.target.value)}
+                placeholder="TrxID বা নাম খুঁজুন…"
+                className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-xs w-full sm:w-56"
+              />
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left tabular-nums">
                 <thead className="border-b border-[var(--gg-line)] text-xs text-[var(--gg-muted)]">
@@ -937,20 +1029,118 @@ export const AdminPanelView: React.FC = () => {
                     <th className="py-2 pr-4">ব্যবহারকারী</th>
                     <th className="py-2 pr-4">ধরন / মাধ্যম</th>
                     <th className="py-2 pr-4">পরিমাণ</th>
-                    <th className="py-2">স্ট্যাটাস</th>
+                    <th className="py-2 pr-4">Transaction ID</th>
+                    <th className="py-2 pr-4">স্ট্যাটাস</th>
+                    <th className="py-2 text-right">পদক্ষেপ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--gg-line)]">
-                  {transactions.map((tx) => (
+                  {transactions
+                    .filter((tx) => {
+                      const q = txSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        (tx.referenceId || '').toLowerCase().includes(q) ||
+                        (tx.userName || '').toLowerCase().includes(q) ||
+                        tx.id.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((tx) => (
                     <tr key={tx.id}>
                       <td className="py-2.5 pr-4">{tx.userName || tx.userId}</td>
-                      <td className="py-2.5 pr-4 text-xs">{tx.type} · {tx.provider}</td>
+                      <td className="py-2.5 pr-4 text-xs">
+                        {tx.type} · {tx.provider}
+                        {tx.targetId ? ` (${tx.targetId})` : ''}
+                      </td>
                       <td className="py-2.5 pr-4">৳{tx.amount}</td>
-                      <td className="py-2.5 text-xs">{tx.status}</td>
+                      <td className="py-2.5 pr-4 text-xs font-mono-num">
+                        {tx.referenceId || tx.id.slice(0, 8)}
+                      </td>
+                      <td className="py-2.5 pr-4 text-xs">{tx.status}</td>
+                      <td className="py-2.5 text-right whitespace-nowrap">
+                        {tx.status === 'pending_gateway' ? (
+                          <div className="inline-flex gap-1.5">
+                            {settings.paymentWorkerUrl && tx.referenceId && (
+                              <button
+                                type="button"
+                                disabled={busyKey === `tx_${tx.id}`}
+                                onClick={async () => {
+                                  setBusyKey(`tx_${tx.id}`);
+                                  try {
+                                    const res = await verifyGatewayPayment(settings.paymentWorkerUrl, tx.referenceId || '', tx.id);
+                                    if (res.ok && res.autoApproved) {
+                                      await loadAll();
+                                      notify('SecurePay BD থেকে স্বয়ংক্রিয়ভাবে যাচাই ও অনুমোদন সম্পন্ন হয়েছে।', 'success');
+                                    } else if (res.ok) {
+                                      await updateTransactionAdmin(tx, 'verified', profile);
+                                      await loadAll();
+                                      notify('SecurePay BD যাচাই সফল! পেমেন্ট অনুমোদন করা হয়েছে।', 'success');
+                                    } else {
+                                      notify(res.message || res.error || 'অটো-যাচাই হয়নি। ম্যানুয়ালি Approve/Reject করুন।', 'warning');
+                                    }
+                                  } catch (err) {
+                                    notify(friendlyFirebaseError(err), 'error');
+                                  } finally {
+                                    setBusyKey(null);
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-[var(--gg-info)]/15 text-[var(--gg-info)] text-xs font-semibold disabled:opacity-50"
+                              >
+                                Verify
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={busyKey === `tx_${tx.id}`}
+                              onClick={async () => {
+                                setBusyKey(`tx_${tx.id}`);
+                                try {
+                                  await updateTransactionAdmin(tx, 'verified', profile);
+                                  await loadAll();
+                                  notify(
+                                    tx.type === 'subscription'
+                                      ? 'পেমেন্ট যাচাই সম্পন্ন এবং প্রিমিয়াম সদস্যপদ চালু হয়েছে।'
+                                      : 'পেমেন্ট যাচাই সম্পন্ন হয়েছে।',
+                                    'success'
+                                  );
+                                } catch (err) {
+                                  notify(friendlyFirebaseError(err), 'error');
+                                } finally {
+                                  setBusyKey(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold disabled:opacity-50"
+                            >
+                              Approve
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyKey === `tx_${tx.id}`}
+                              onClick={async () => {
+                                setBusyKey(`tx_${tx.id}`);
+                                try {
+                                  await updateTransactionAdmin(tx, 'failed', profile);
+                                  await loadAll();
+                                  notify('পেমেন্ট অনুরোধ বাতিল করা হয়েছে।', 'info');
+                                } catch (err) {
+                                  notify(friendlyFirebaseError(err), 'error');
+                                } finally {
+                                  setBusyKey(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold disabled:opacity-50"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-[var(--gg-muted)]">—</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                   {transactions.length === 0 && (
-                    <tr><td colSpan={4} className="py-6 text-center text-[var(--gg-muted)]">কোনো ট্রানজেকশন নেই।</td></tr>
+                    <tr><td colSpan={6} className="py-6 text-center text-[var(--gg-muted)]">কোনো ট্রানজেকশন নেই।</td></tr>
                   )}
                 </tbody>
               </table>
@@ -1653,6 +1843,126 @@ export const AdminPanelView: React.FC = () => {
             />
           </div>
 
+          <div className="pt-4 border-t border-[var(--gg-line)] space-y-3">
+            <div>
+              <h2 className="font-literary text-xl font-bold">সাবস্ক্রিপশন মূল্য ও SecurePay BD পেমেন্ট লিংক</h2>
+              <p className="text-xs text-[var(--gg-muted)] mt-0.5">
+                মাসিক/বার্ষিক প্রিমিয়াম মূল্য নির্ধারণ করুন এবং SecurePay BD ড্যাশবোর্ড থেকে তৈরি করা পেমেন্ট লিংকগুলো বসান। এখানে কোনো API Key রাখবেন না।
+              </p>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-[var(--gg-ink-soft)]">মাসিক প্রিমিয়াম মূল্য (৳)</span>
+                <input
+                  type="number"
+                  min="1"
+                  value={monthlyPriceInput}
+                  onChange={(e) => setMonthlyPriceInput(e.target.value)}
+                  placeholder="149"
+                  className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-[var(--gg-ink-soft)]">বার্ষিক প্রিমিয়াম মূল্য (৳)</span>
+                <input
+                  type="number"
+                  min="1"
+                  value={yearlyPriceInput}
+                  onChange={(e) => setYearlyPriceInput(e.target.value)}
+                  placeholder="1490"
+                  className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm tabular-nums"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-[var(--gg-ink-soft)]">মাসিক প্রিমিয়াম পেমেন্ট লিংক</span>
+                <input
+                  type="url"
+                  value={payMonthlyUrl}
+                  onChange={(e) => setPayMonthlyUrl(e.target.value)}
+                  placeholder="https://securepaybd.xyz/product/HU9SDZELZAGYQKCY"
+                  className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold text-[var(--gg-ink-soft)]">বার্ষিক প্রিমিয়াম পেমেন্ট লিংক</span>
+                <input
+                  type="url"
+                  value={payYearlyUrl}
+                  onChange={(e) => setPayYearlyUrl(e.target.value)}
+                  placeholder="https://securepaybd.xyz/product/..."
+                  className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                />
+              </label>
+              <label className="block space-y-1 sm:col-span-2">
+                <span className="text-xs font-semibold text-[var(--gg-ink-soft)]">ডোনেশন / সাপোর্ট পেমেন্ট লিংক (বিকল্প)</span>
+                <input
+                  type="url"
+                  value={payDonationUrl}
+                  onChange={(e) => setPayDonationUrl(e.target.value)}
+                  placeholder="https://securepaybd.xyz/product/..."
+                  className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                />
+              </label>
+              <div className="sm:col-span-2 space-y-1.5 pt-2 border-t border-[var(--gg-line)]/60">
+                <span className="text-xs font-semibold text-[var(--gg-ink-soft)] block">
+                  Cloudflare Worker URL (SecurePay BD অটো-অ্যাপ্রুভ ও ডাইনামিক প্রাইস)
+                </span>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={payWorkerUrl}
+                    onChange={(e) => {
+                      setPayWorkerUrl(e.target.value);
+                      setWorkerHealth(null);
+                    }}
+                    placeholder="https://golpoghor-pay.yourname.workers.dev"
+                    className="flex-1 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    disabled={!payWorkerUrl.trim() || busyKey === 'check_worker'}
+                    onClick={async () => {
+                      const norm = normalizeHttpUrl(payWorkerUrl.trim());
+                      if (!isSafeHttpUrl(norm)) {
+                        return notify('সঠিক http:// বা https:// Worker URL দিন।', 'warning');
+                      }
+                      setBusyKey('check_worker');
+                      try {
+                        const res = await checkGatewayWorkerHealth(norm);
+                        setWorkerHealth(res);
+                        if (!res.ok) {
+                          notify('Worker-এ সংযোগ পাওয়া যায়নি। URL ও Deploy স্ট্যাটাস যাচাই করুন।', 'warning');
+                        } else if (res.autoApproveReady) {
+                          notify('Worker চালু আছে এবং পূর্ণ অটো-অ্যাপ্রুভ প্রস্তুত!', 'success');
+                        } else if (res.configured) {
+                          notify('Worker ও SECUREPAY_API_KEY চালু আছে (পূর্ণ অটো-অ্যাপ্রুভের জন্য FIREBASE_SERVICE_ACCOUNT যুক্ত করুন)।', 'info');
+                        } else {
+                          notify('Worker চালু আছে, তবে SECUREPAY_API_KEY সেট করা হয়নি।', 'warning');
+                        }
+                      } finally {
+                        setBusyKey(null);
+                      }
+                    }}
+                    className="px-4 py-2 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface-alt)] text-xs font-semibold shrink-0 disabled:opacity-50"
+                  >
+                    {busyKey === 'check_worker' ? 'চেক হচ্ছে…' : 'কানেকশন চেক'}
+                  </button>
+                </div>
+                {workerHealth && (
+                  <p className={`text-xs ${workerHealth.ok ? 'text-[var(--gg-brand)]' : 'text-[var(--gg-danger)]'}`}>
+                    {!workerHealth.ok
+                      ? 'সংযোগ ব্যর্থ — Worker অফলাইন বা URL ভুল।'
+                      : workerHealth.autoApproveReady
+                        ? 'সক্রিয় — অটো-অ্যাপ্রুভ ও ডাইনামিক প্রাইস চালু।'
+                        : workerHealth.configured
+                          ? 'আংশিক সক্রিয় — ডাইনামিক পেমেন্ট চালু; অটো-অ্যাপ্রুভের জন্য FIREBASE_SERVICE_ACCOUNT যোগ করুন।'
+                          : 'Worker চালু, কিন্তু SECUREPAY_API_KEY Secret সেট করা হয়নি।'}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
           <div className="pt-4 border-t border-[var(--gg-line)] space-y-2">
             <div>
               <h2 className="font-literary text-xl font-bold">রাইটার ভেরিফিকেশন শর্তাবলি (Criteria Note)</h2>
@@ -1706,6 +2016,24 @@ export const AdminPanelView: React.FC = () => {
               if (cleanedContactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanedContactEmail)) {
                 return notify('সঠিক যোগাযোগের ইমেইল ঠিকানা দিন।', 'warning');
               }
+              const normPayMonthly = payMonthlyUrl.trim() ? normalizeHttpUrl(payMonthlyUrl) : '';
+              const normPayYearly = payYearlyUrl.trim() ? normalizeHttpUrl(payYearlyUrl) : '';
+              const normPayDonation = payDonationUrl.trim() ? normalizeHttpUrl(payDonationUrl) : '';
+              const normPayWorker = payWorkerUrl.trim() ? normalizeHttpUrl(payWorkerUrl).replace(/\/+$/, '') : '';
+              if (
+                (normPayMonthly && !isSafeHttpUrl(normPayMonthly)) ||
+                (normPayYearly && !isSafeHttpUrl(normPayYearly)) ||
+                (normPayDonation && !isSafeHttpUrl(normPayDonation)) ||
+                (normPayWorker && !isSafeHttpUrl(normPayWorker))
+              ) {
+                return notify('পেমেন্ট লিংকগুলো সঠিক http:// বা https:// URL হতে হবে।', 'warning');
+              }
+
+              const parsedMonthly = Number(monthlyPriceInput);
+              const parsedYearly = Number(yearlyPriceInput);
+              if (!Number.isFinite(parsedMonthly) || parsedMonthly < 1 || !Number.isFinite(parsedYearly) || parsedYearly < 1) {
+                return notify('মাসিক ও বার্ষিক প্রিমিয়াম মূল্য সঠিক সংখ্যা (৳১ বা বেশি) দিন।', 'warning');
+              }
 
               setBusyKey('save_settings');
               try {
@@ -1715,12 +2043,18 @@ export const AdminPanelView: React.FC = () => {
                     maintenanceMode: maintMode,
                     socialLinks: cleanedSocials,
                     contactEmail: cleanedContactEmail,
+                    premiumMonthlyPrice: Math.round(parsedMonthly),
+                    premiumYearlyPrice: Math.round(parsedYearly),
+                    paymentMonthlyUrl: normPayMonthly,
+                    paymentYearlyUrl: normPayYearly,
+                    paymentDonationUrl: normPayDonation,
+                    paymentWorkerUrl: normPayWorker,
                     verificationCriteria: verCriteria.trim(),
                   },
                   profile.uid
                 );
                 await refreshSettings();
-                notify('অ্যাপ সেটিংস, যোগাযোগের ইমেইল, ভেরিফিকেশন শর্তাবলি ও সোশ্যাল মিডিয়া লিংক সংরক্ষিত হয়েছে।', 'success');
+                notify('অ্যাপ সেটিংস, সাবস্ক্রিপশন মূল্য, পেমেন্ট লিংক, যোগাযোগের ইমেইল ও সোশ্যাল মিডিয়া লিংক সংরক্ষিত হয়েছে।', 'success');
               } catch (err) {
                 notify(friendlyFirebaseError(err), 'error');
               } finally {

@@ -1,19 +1,92 @@
-import React, { useState } from 'react';
-import { Check, Crown, ShieldAlert, CreditCard } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowUpRight, Check, Crown, CreditCard, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { createPaymentIntent } from '../../firebase/service';
+import { createGatewayPayment, verifyGatewayPayment } from '../../firebase/paymentApi';
 import { friendlyFirebaseError } from '../../firebase/config';
+import { isSafeHttpUrl } from '../../utils/storyUtils';
+
+const DEFAULT_SECUREPAY_MONTHLY_URL = 'https://securepaybd.xyz/product/HU9SDZELZAGYQKCY';
 
 export const MembershipView: React.FC = () => {
-  const { user, profile, settings, requireAuth, notify } = useApp();
+  const { user, profile, settings, requireAuth, notify, refreshProfile } = useApp();
   const [provider, setProvider] = useState<'bkash' | 'nagad' | 'card' | 'bank'>('bkash');
+  const [trxId, setTrxId] = useState('');
+  const [trxPlan, setTrxPlan] = useState<'monthly' | 'yearly'>('monthly');
   const [submitting, setSubmitting] = useState(false);
+  const [verifyingReturn, setVerifyingReturn] = useState(false);
+  const handledReturnRef = useRef(false);
 
   const monthly = settings.premiumMonthlyPrice || 149;
   const yearly = settings.premiumYearlyPrice || 1490;
 
-  const handleCheckoutRequest = async (plan: 'monthly' | 'yearly') => {
+  const workerUrlRaw = (settings.paymentWorkerUrl || '').trim();
+  const workerUrl = isSafeHttpUrl(workerUrlRaw) ? workerUrlRaw : '';
+  const monthlyUrlRaw = (settings.paymentMonthlyUrl || DEFAULT_SECUREPAY_MONTHLY_URL).trim();
+  const yearlyUrlRaw = (settings.paymentYearlyUrl || '').trim();
+  const monthlyCheckoutUrl = isSafeHttpUrl(monthlyUrlRaw) ? monthlyUrlRaw : null;
+  const yearlyCheckoutUrl = isSafeHttpUrl(yearlyUrlRaw) ? yearlyUrlRaw : null;
+
+  useEffect(() => {
+    if (handledReturnRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const payStatus = params.get('payStatus');
+    if (!payStatus) return;
+
+    const cleanParams = () => {
+      const next = new URLSearchParams(window.location.search);
+      next.delete('payStatus');
+      next.delete('txId');
+      next.delete('transaction_id');
+      next.delete('trx_id');
+      const qs = next.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+    };
+
+    if (payStatus === 'cancel') {
+      handledReturnRef.current = true;
+      cleanParams();
+      notify('পেমেন্টটি বাতিল করা হয়েছে। আপনি চাইলে আবার চেষ্টা করতে পারেন।', 'info');
+      return;
+    }
+
+    if (payStatus !== 'success') return;
+    const returnedTrx = (params.get('transaction_id') || params.get('trx_id') || '').trim();
+    const returnedTxId = (params.get('txId') || '').trim();
+
+    if (!user || !workerUrl || !returnedTrx) {
+      if (payStatus === 'success' && !returnedTrx) {
+        handledReturnRef.current = true;
+        cleanParams();
+        notify('পেমেন্ট সম্পন্ন হয়ে থাকলে নিচের ফর্মে আপনার TrxID জমা দিন।', 'info');
+      }
+      return;
+    }
+
+    handledReturnRef.current = true;
+    setVerifyingReturn(true);
+    verifyGatewayPayment(workerUrl, returnedTrx, returnedTxId)
+      .then(async (res) => {
+        if (res.ok && res.autoApproved) {
+          await refreshProfile();
+          notify('অভিনন্দন! আপনার পেমেন্ট স্বয়ংক্রিয়ভাবে যাচাই হয়েছে এবং প্রিমিয়াম চালু হয়েছে।', 'success');
+        } else if (res.ok) {
+          notify('আপনার পেমেন্ট SecurePay BD-তে নিশ্চিত হয়েছে। অ্যাডমিন দ্রুত প্রিমিয়াম চালু করবেন।', 'success');
+        } else {
+          notify(res.message || res.error || 'অটো-যাচাই সম্পন্ন হয়নি। নিচে TrxID জমা দিন।', 'warning');
+        }
+      })
+      .finally(() => {
+        setVerifyingReturn(false);
+        cleanParams();
+      });
+  }, [user, workerUrl, notify, refreshProfile]);
+
+  const handlePayNow = async (plan: 'monthly' | 'yearly') => {
     if (!requireAuth() || !user || !profile) return;
+    const amount = plan === 'monthly' ? monthly : yearly;
+    const checkoutUrl = plan === 'monthly' ? monthlyCheckoutUrl : yearlyCheckoutUrl;
+
     setSubmitting(true);
     try {
       const txId = await createPaymentIntent({
@@ -21,16 +94,85 @@ export const MembershipView: React.FC = () => {
         userName: profile.name,
         type: 'subscription',
         provider,
-        amount: plan === 'monthly' ? monthly : yearly,
+        amount,
         currency: 'BDT',
         targetId: plan,
       });
+
+      if (workerUrl) {
+        const gwRes = await createGatewayPayment(workerUrl, {
+          type: 'subscription',
+          plan,
+          provider,
+          targetId: plan,
+          txId,
+          cusName: profile.name,
+          returnBaseUrl: `${window.location.origin}${window.location.pathname}`,
+        });
+        if (gwRes.ok && gwRes.payment_url) {
+          window.location.assign(gwRes.payment_url);
+          return;
+        }
+        // Fallback to static hosted link when Worker is offline
+        if (checkoutUrl) {
+          notify('অটো-পেমেন্ট সার্ভার এখন অফলাইন, বিকল্প পেমেন্ট পেইজে নিয়ে যাওয়া হচ্ছে…', 'info');
+          window.location.assign(checkoutUrl);
+          return;
+        }
+        notify(gwRes.error || 'অটো-পেমেন্ট সার্ভার অফলাইন। ম্যানুয়ালি TrxID জমা দিন।', 'warning');
+        return;
+      }
+
+      if (checkoutUrl) {
+        window.location.assign(checkoutUrl);
+        return;
+      }
+
       notify(
-        `পেমেন্ট অনুরোধ (${txId.slice(0, 8)}) সংরক্ষিত হয়েছে। মার্চেন্ট গেটওয়ে ও সার্ভার ভেরিফিকেশন কনফিগার না হওয়া পর্যন্ত কোনো চার্জ নেওয়া হবে না।`,
-        'info'
+        `পেমেন্ট অনুরোধ (${txId.slice(0, 8)}) সংরক্ষিত হয়েছে। অ্যাডমিন যাচাই করে প্রিমিয়াম চালু করবেন।`,
+        'success'
       );
     } catch (e) {
       notify(friendlyFirebaseError(e), 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmitTrx = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!requireAuth() || !user || !profile) return;
+    const cleanRef = trxId.trim().slice(0, 80);
+    if (!cleanRef) {
+      return notify('পেমেন্ট করার পর পাওয়া Transaction ID (TrxID) লিখুন।', 'warning');
+    }
+    setSubmitting(true);
+    try {
+      const txId = await createPaymentIntent({
+        userId: user.uid,
+        userName: profile.name,
+        type: 'subscription',
+        provider,
+        amount: trxPlan === 'monthly' ? monthly : yearly,
+        currency: 'BDT',
+        targetId: trxPlan,
+        referenceId: cleanRef,
+      });
+
+      if (workerUrl) {
+        const res = await verifyGatewayPayment(workerUrl, cleanRef, txId);
+        if (res.ok && res.autoApproved) {
+          setTrxId('');
+          await refreshProfile();
+          notify('পেমেন্ট স্বয়ংক্রিয়ভাবে যাচাই সম্পন্ন হয়েছে! আপনার প্রিমিয়াম সদস্যপদ চালু হয়েছে।', 'success');
+          return;
+        }
+      }
+
+      setTrxId('');
+      notify('আপনার TrxID জমা হয়েছে। অটো-যাচাই সম্পন্ন না হলে অ্যাডমিন ম্যানুয়ালি যাচাই করে প্রিমিয়াম চালু করবেন।', 'success');
+    } catch (err) {
+      notify(friendlyFirebaseError(err), 'error');
     } finally {
       setSubmitting(false);
     }
@@ -46,15 +188,24 @@ export const MembershipView: React.FC = () => {
         </p>
       </div>
 
-      {/* Honest Payment Architecture Notice */}
-      <div className="rounded-2xl border border-[var(--gg-gold)]/40 bg-[var(--gg-gold-soft)] p-5 flex items-start gap-3">
-        <ShieldAlert className="w-5 h-5 text-[var(--gg-gold)] shrink-0 mt-0.5" aria-hidden="true" />
-        <div className="text-sm leading-relaxed">
-          <p className="font-bold text-[var(--gg-ink)]">পেমেন্ট গেটওয়ে আর্কিটেকচার প্রস্তুত — লাইভ মার্চেন্ট কনফিগারেশন প্রয়োজন</p>
-          <p className="text-[var(--gg-ink-soft)] mt-1">
-            নিরাপত্তার স্বার্থে কোনো PIN, OTP বা কার্ড তথ্য এখানে সংগ্রহ করা হয় না। bKash, Nagad বা কার্ড পেমেন্ট সার্ভার-সাইড Cloud Functions দিয়ে ভেরিফাই হওয়ার পরই প্রিমিয়াম অ্যাক্সেস সক্রিয় হবে।
-          </p>
-        </div>
+      {/* SecurePay BD Checkout Notice */}
+      <div className="rounded-2xl border border-[var(--gg-brand)]/35 bg-[var(--gg-brand-soft)] p-4 flex items-start gap-3">
+        <ShieldCheck className="w-5 h-5 text-[var(--gg-brand)] shrink-0 mt-0.5" aria-hidden="true" />
+        <p className="text-sm text-[var(--gg-ink-soft)] leading-relaxed">
+          {verifyingReturn ? (
+            <strong className="text-[var(--gg-ink)]">আপনার পেমেন্ট স্বয়ংক্রিয়ভাবে যাচাই করা হচ্ছে…</strong>
+          ) : workerUrl ? (
+            <>
+              <strong className="text-[var(--gg-ink)]">স্বয়ংক্রিয় পেমেন্ট চালু আছে:</strong> পছন্দের প্ল্যানে ক্লিক করলে সঠিক মূল্যসহ{' '}
+              <strong>SecurePay BD</strong> পেমেন্ট পেইজে নিয়ে যাবে এবং পেমেন্ট শেষে প্রিমিয়াম স্বয়ংক্রিয়ভাবে চালু হবে।
+            </>
+          ) : (
+            <>
+              <strong className="text-[var(--gg-ink)]">সহজ পেমেন্ট:</strong> পছন্দের প্ল্যানে ক্লিক করলেই সরাসরি{' '}
+              <strong>SecurePay BD</strong> পেমেন্ট পেইজে নিয়ে যাওয়া হবে। পেমেন্ট শেষ হলে নিচের ফর্মে TrxID জমা দিন—অ্যাডমিন যাচাই করলেই প্রিমিয়াম চালু হয়ে যাবে।
+            </>
+          )}
+        </p>
       </div>
 
       {/* Payment Method Selector */}
@@ -116,10 +267,11 @@ export const MembershipView: React.FC = () => {
           <button
             type="button"
             disabled={submitting}
-            onClick={() => handleCheckoutRequest('monthly')}
-            className="w-full py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-50"
+            onClick={() => handlePayNow('monthly')}
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50"
           >
-            মাসিক অনুরোধ তৈরি করুন
+            {submitting ? 'পেমেন্ট পেইজে যাওয়া হচ্ছে…' : monthlyCheckoutUrl ? 'মাসিক পেমেন্ট করুন' : 'মাসিক অনুরোধ তৈরি করুন'}
+            {monthlyCheckoutUrl && !submitting && <ArrowUpRight className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
 
@@ -138,13 +290,48 @@ export const MembershipView: React.FC = () => {
           <button
             type="button"
             disabled={submitting}
-            onClick={() => handleCheckoutRequest('yearly')}
-            className="w-full py-2.5 rounded-xl bg-[var(--gg-gold)] text-white text-sm font-semibold disabled:opacity-50"
+            onClick={() => handlePayNow('yearly')}
+            className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[var(--gg-gold)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50"
           >
-            বার্ষিক অনুরোধ তৈরি করুন
+            {submitting ? 'পেমেন্ট পেইজে যাওয়া হচ্ছে…' : yearlyCheckoutUrl ? 'বার্ষিক পেমেন্ট করুন' : 'বার্ষিক অনুরোধ তৈরি করুন'}
+            {yearlyCheckoutUrl && !submitting && <ArrowUpRight className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
       </div>
+
+      {/* Already paid TrxID submission */}
+      <form
+        onSubmit={handleSubmitTrx}
+        className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
+      >
+        <div className="sm:mr-auto min-w-0">
+          <p className="text-sm font-bold text-[var(--gg-ink)]">ইতিমধ্যে পেমেন্ট করে ফেলেছেন?</p>
+          <p className="text-xs text-[var(--gg-muted)]">দ্রুত যাচাইয়ের জন্য আপনার TrxID এখানে জমা দিন।</p>
+        </div>
+        <select
+          aria-label="প্ল্যান নির্বাচন করুন"
+          value={trxPlan}
+          onChange={(e) => setTrxPlan(e.target.value as 'monthly' | 'yearly')}
+          className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-xs"
+        >
+          <option value="monthly">মাসিক (৳{monthly})</option>
+          <option value="yearly">বার্ষিক (৳{yearly})</option>
+        </select>
+        <input
+          type="text"
+          value={trxId}
+          onChange={(e) => setTrxId(e.target.value)}
+          placeholder="Transaction ID (TrxID)"
+          className="sm:w-48 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-xs"
+        />
+        <button
+          type="submit"
+          disabled={submitting}
+          className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50 shrink-0"
+        >
+          TrxID জমা দিন
+        </button>
+      </form>
     </div>
   );
 };

@@ -519,13 +519,92 @@ export async function fetchMyWithdrawals(writerId: string): Promise<WithdrawalRe
 }
 
 export async function createPaymentIntent(tx: Omit<PaymentTransaction, 'id' | 'status' | 'createdAt'>): Promise<string> {
-  // Always creates an unverified pending_gateway record; server-side Cloud Function must verify provider callbacks.
+  // Always creates an unverified pending_gateway record; admin or verified server callback must approve it.
   const refDoc = await addDoc(collection(db, 'transactions'), {
     ...tx,
     status: 'pending_gateway',
     createdAt: serverTimestamp(),
   });
   return refDoc.id;
+}
+
+export async function updateTransactionAdmin(
+  tx: PaymentTransaction,
+  status: 'verified' | 'failed',
+  actor: UserProfile
+): Promise<void> {
+  await updateDoc(doc(db, 'transactions', tx.id), {
+    status,
+    reviewedBy: actor.uid,
+    reviewedAt: serverTimestamp(),
+  });
+
+  if (status === 'verified' && tx.type === 'subscription' && tx.userId) {
+    const days = tx.targetId === 'yearly' ? 365 : 30;
+    const expiry = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+    await updateDoc(doc(db, 'users', tx.userId), {
+      membershipTier: 'premium',
+      membershipExpiry: expiry,
+      updatedAt: serverTimestamp(),
+    });
+    await addDoc(collection(db, 'notifications'), {
+      userId: tx.userId,
+      type: 'subscription',
+      title: 'প্রিমিয়াম সদস্যপদ সক্রিয় হয়েছে!',
+      body: `আপনার ${tx.targetId === 'yearly' ? 'বার্ষিক' : 'মাসিক'} পেমেন্ট (৳${tx.amount}) যাচাই সম্পন্ন হয়েছে।`,
+      linkView: 'membership',
+      read: false,
+      createdAt: serverTimestamp(),
+    });
+  }
+
+  await logAdminAction(
+    actor,
+    `payment_${status}`,
+    'transaction',
+    tx.id,
+    `${tx.userName || tx.userId} · ৳${tx.amount} · ${tx.targetId || tx.type}`
+  );
+}
+
+export async function grantUserSubscriptionAdmin(
+  target: Pick<UserProfile, 'uid' | 'name'>,
+  plan: 'monthly' | 'yearly' | 'free',
+  actor: UserProfile
+): Promise<void> {
+  if (plan === 'free') {
+    await updateDoc(doc(db, 'users', target.uid), {
+      membershipTier: 'free',
+      membershipExpiry: null,
+      updatedAt: serverTimestamp(),
+    });
+    await logAdminAction(actor, 'subscription_revoked', 'user', target.uid, `${target.name} set to free`);
+    return;
+  }
+
+  const days = plan === 'yearly' ? 365 : 30;
+  const expiry = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+  await updateDoc(doc(db, 'users', target.uid), {
+    membershipTier: 'premium',
+    membershipExpiry: expiry,
+    updatedAt: serverTimestamp(),
+  });
+  await addDoc(collection(db, 'notifications'), {
+    userId: target.uid,
+    type: 'subscription',
+    title: 'প্রিমিয়াম সদস্যপদ সক্রিয় হয়েছে!',
+    body: `অ্যাডমিন আপনার অ্যাকাউন্টে ${plan === 'yearly' ? 'বার্ষিক' : 'মাসিক'} প্রিমিয়াম সদস্যপদ চালু করেছেন।`,
+    linkView: 'membership',
+    read: false,
+    createdAt: serverTimestamp(),
+  });
+  await logAdminAction(
+    actor,
+    'subscription_granted',
+    'user',
+    target.uid,
+    `${target.name} granted ${plan} (${days} days)`
+  );
 }
 
 // ---- STORAGE UPLOADS ----

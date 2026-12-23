@@ -352,6 +352,10 @@ export interface AppSettings {
   socialLinks?: SiteSocialLinks;
   verificationCriteria?: string;
   contactEmail?: string;
+  paymentMonthlyUrl?: string;
+  paymentYearlyUrl?: string;
+  paymentDonationUrl?: string;
+  paymentWorkerUrl?: string;
 }
 
 export interface ToastItem {
