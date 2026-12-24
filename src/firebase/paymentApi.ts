@@ -136,3 +136,31 @@ export async function verifyGatewayPayment(
     return { ok: false, error: 'অটো-ভেরিফাই সার্ভার অফলাইন আছে। ম্যানুয়ালি Approve করুন।' };
   }
 }
+
+export async function startFreeTrialViaWorker(
+  workerUrl: string | undefined
+): Promise<{ ok: boolean; expiry?: string; error?: string; status?: number }> {
+  const base = cleanWorkerBase(workerUrl);
+  if (!base) return { ok: false, error: 'Payment Worker URL সেট করা হয়নি।' };
+  const idToken = await auth.currentUser?.getIdToken();
+  if (!idToken) return { ok: false, error: 'লগইন সেশন পাওয়া যায়নি।' };
+
+  try {
+    const res = await fetchWithTimeout(
+      `${base}/start-trial`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({}),
+      },
+      10000
+    );
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; expiry?: string; error?: string };
+    return { ok: Boolean(res.ok && data.ok), expiry: data.expiry, error: data.error, status: res.status };
+  } catch {
+    return { ok: false, error: 'সার্ভারের সাথে সংযোগ পাওয়া যায়নি।' };
+  }
+}

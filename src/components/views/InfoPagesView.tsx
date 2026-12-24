@@ -202,21 +202,9 @@ export const InfoPageView: React.FC<{ page: InfoPageKey }> = ({ page }) => {
             </div>
 
             <div className="space-y-2">
-              <h2 className="font-literary text-xl font-bold text-[var(--gg-ink)]">৩. বিজ্ঞাপন ও Google AdSense কুকি নীতি (Advertising & Cookies)</h2>
+              <h2 className="font-literary text-xl font-bold text-[var(--gg-ink)]">৩. বিজ্ঞাপন ও কুকি নীতি (Advertising & Cookies)</h2>
               <p>
-                ভবিষ্যতে ও বর্তমানে প্ল্যাটফর্ম পরিচালনার জন্য গল্পঘরে Google AdSense এবং/অথবা অনুমোদিত তৃতীয় পক্ষের বিজ্ঞাপন দেখানো হতে পারে। Google সহ তৃতীয় পক্ষের ভেন্ডররা আপনার পূর্ববর্তী ভিজিটের ভিত্তিতে প্রাসঙ্গিক বিজ্ঞাপন দেখাতে কুকিজ (যেমন DoubleClick cookie) ব্যবহার করে।
-              </p>
-              <p>
-                আপনি চাইলে{' '}
-                <a
-                  href="https://adssettings.google.com"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-[var(--gg-brand)] font-semibold hover:underline"
-                >
-                  Google Ads Settings
-                </a>{' '}
-                পেইজে গিয়ে ব্যক্তিগতকৃত বিজ্ঞাপন (Personalized Ads) বন্ধ করতে পারেন অথবা আপনার ব্রাউজার সেটিংস থেকে কুকিজ নিয়ন্ত্রণ/মুছে ফেলতে পারেন।
+                প্ল্যাটফর্ম পরিচালনার জন্য গল্পঘরে অনুমোদিত স্পন্সরড ব্যানার বা সরাসরি বিজ্ঞাপন দেখানো হতে পারে। আপনি চাইলে আপনার ব্রাউজার সেটিংস থেকে যেকোনো সময় কুকিজ নিয়ন্ত্রণ বা মুছে ফেলতে পারেন।
               </p>
             </div>
 

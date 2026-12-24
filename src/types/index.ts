@@ -67,6 +67,8 @@ export interface UserProfile {
   socialLinks?: SocialLinks;
   membershipTier?: 'free' | 'premium';
   membershipExpiry?: string | null;
+  freeTrialUsed?: boolean;
+  freeTrialStartedAt?: string | null;
   verificationStatus?: 'none' | 'pending' | 'approved' | 'rejected';
   verificationNote?: string;
   notificationPrefs?: NotificationPrefs;
@@ -356,6 +358,7 @@ export interface AppSettings {
   paymentYearlyUrl?: string;
   paymentDonationUrl?: string;
   paymentWorkerUrl?: string;
+  minWithdrawalAmount?: number;
 }
 
 export interface ToastItem {

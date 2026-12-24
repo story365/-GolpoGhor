@@ -21,6 +21,7 @@ import {
   deleteAdPlacementAdmin,
   deleteStoryAdmin,
   deleteSupportMessageAdmin,
+  deleteTransactionAdmin,
   fetchAllAdminData,
   grantUserSubscriptionAdmin,
   moderateStoryAdmin,
@@ -129,7 +130,9 @@ export const AdminPanelView: React.FC = () => {
   const [workerHealth, setWorkerHealth] = useState<{ ok: boolean; configured: boolean; autoApproveReady: boolean } | null>(null);
   const [monthlyPriceInput, setMonthlyPriceInput] = useState(String(settings.premiumMonthlyPrice || 149));
   const [yearlyPriceInput, setYearlyPriceInput] = useState(String(settings.premiumYearlyPrice || 1490));
+  const [minWithdrawInput, setMinWithdrawInput] = useState(String(settings.minWithdrawalAmount || 500));
   const [txSearch, setTxSearch] = useState('');
+  const [txFilter, setTxFilter] = useState<'all' | 'with_trx'>('all');
   const [grantUserId, setGrantUserId] = useState('');
   const [grantPlan, setGrantPlan] = useState<'monthly' | 'yearly' | 'free'>('monthly');
   const [verCriteria, setVerCriteria] = useState(settings.verificationCriteria || '');
@@ -156,6 +159,7 @@ export const AdminPanelView: React.FC = () => {
     setPayWorkerUrl(settings.paymentWorkerUrl || '');
     setMonthlyPriceInput(String(settings.premiumMonthlyPrice || 149));
     setYearlyPriceInput(String(settings.premiumYearlyPrice || 1490));
+    setMinWithdrawInput(String(settings.minWithdrawalAmount || 500));
     setVerCriteria(settings.verificationCriteria || '');
   }, [settings]);
 
@@ -1014,13 +1018,31 @@ export const AdminPanelView: React.FC = () => {
                   ম্যানুয়াল Approve চালু আছে। SecurePay BD অটো-অ্যাপ্রুভ করতে আলাদা ব্যাকএন্ড (যেমন Cloudflare Worker) যুক্ত করতে হয়; সেটি অফলাইন থাকলে এখান থেকে ম্যানুয়ালি Approve করুন।
                 </p>
               </div>
-              <input
-                type="search"
-                value={txSearch}
-                onChange={(e) => setTxSearch(e.target.value)}
-                placeholder="TrxID বা নাম খুঁজুন…"
-                className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-xs w-full sm:w-56"
-              />
+              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+                <div className="inline-flex rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] p-0.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setTxFilter('all')}
+                    className={`px-2.5 py-1 rounded-lg font-semibold ${txFilter === 'all' ? 'bg-[var(--gg-brand)] text-white' : 'text-[var(--gg-muted)]'}`}
+                  >
+                    সব ({transactions.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTxFilter('with_trx')}
+                    className={`px-2.5 py-1 rounded-lg font-semibold ${txFilter === 'with_trx' ? 'bg-[var(--gg-brand)] text-white' : 'text-[var(--gg-muted)]'}`}
+                  >
+                    TrxID জমা ({transactions.filter((t) => !!t.referenceId?.trim()).length})
+                  </button>
+                </div>
+                <input
+                  type="search"
+                  value={txSearch}
+                  onChange={(e) => setTxSearch(e.target.value)}
+                  placeholder="TrxID বা নাম খুঁজুন…"
+                  className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-xs flex-1 sm:w-52"
+                />
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm text-left tabular-nums">
@@ -1029,14 +1051,27 @@ export const AdminPanelView: React.FC = () => {
                     <th className="py-2 pr-4">ব্যবহারকারী</th>
                     <th className="py-2 pr-4">ধরন / মাধ্যম</th>
                     <th className="py-2 pr-4">পরিমাণ</th>
-                    <th className="py-2 pr-4">Transaction ID</th>
+                    <th className="py-2 pr-4">Transaction ID (TrxID)</th>
                     <th className="py-2 pr-4">স্ট্যাটাস</th>
                     <th className="py-2 text-right">পদক্ষেপ</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--gg-line)]">
-                  {transactions
+                  {[...transactions]
+                    .sort((a, b) => {
+                      const getMs = (v: unknown) => {
+                        if (!v) return 0;
+                        if (typeof v === 'string') return Date.parse(v) || 0;
+                        if (typeof v === 'number') return v;
+                        if (typeof v === 'object' && 'seconds' in (v as Record<string, unknown>)) {
+                          return Number((v as { seconds: number }).seconds) * 1000;
+                        }
+                        return 0;
+                      };
+                      return getMs(b.createdAt) - getMs(a.createdAt);
+                    })
                     .filter((tx) => {
+                      if (txFilter === 'with_trx' && !tx.referenceId?.trim()) return false;
                       const q = txSearch.trim().toLowerCase();
                       if (!q) return true;
                       return (
@@ -1054,7 +1089,17 @@ export const AdminPanelView: React.FC = () => {
                       </td>
                       <td className="py-2.5 pr-4">৳{tx.amount}</td>
                       <td className="py-2.5 pr-4 text-xs font-mono-num">
-                        {tx.referenceId || tx.id.slice(0, 8)}
+                        {tx.referenceId?.trim() ? (
+                          <div>
+                            <p className="font-bold text-[var(--gg-ink)] select-all">{tx.referenceId.trim()}</p>
+                            <p className="text-[10px] text-[var(--gg-muted)]">Order: {tx.id.slice(0, 8)}</p>
+                          </div>
+                        ) : (
+                          <div>
+                            <p className="text-[var(--gg-muted)]">TrxID জমা হয়নি</p>
+                            <p className="text-[10px] text-[var(--gg-muted)]">Order: {tx.id.slice(0, 8)}</p>
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 pr-4 text-xs">{tx.status}</td>
                       <td className="py-2.5 text-right whitespace-nowrap">
@@ -1131,6 +1176,32 @@ export const AdminPanelView: React.FC = () => {
                               className="px-2.5 py-1 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold disabled:opacity-50"
                             >
                               Reject
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyKey === `tx_${tx.id}`}
+                              onClick={async () => {
+                                const ok = await askConfirm({
+                                  title: 'এই রেকর্ডটি মুছে ফেলবেন?',
+                                  message: 'ডুপ্লিকেট বা বাতিল পেমেন্ট ক্লিক রেকর্ডটি স্থায়ীভাবে মুছে যাবে।',
+                                  confirmText: 'Delete',
+                                  destructive: true,
+                                });
+                                if (!ok) return;
+                                setBusyKey(`tx_${tx.id}`);
+                                try {
+                                  await deleteTransactionAdmin(tx.id, profile);
+                                  await loadAll();
+                                  notify('রেকর্ডটি মুছে ফেলা হয়েছে।', 'info');
+                                } catch (err) {
+                                  notify(friendlyFirebaseError(err), 'error');
+                                } finally {
+                                  setBusyKey(null);
+                                }
+                              }}
+                              className="px-2 py-1 rounded-lg border border-[var(--gg-line)] text-[var(--gg-muted)] text-xs hover:text-[var(--gg-danger)] disabled:opacity-50"
+                            >
+                              মুছুন
                             </button>
                           </div>
                         ) : (
@@ -1960,6 +2031,17 @@ export const AdminPanelView: React.FC = () => {
                   </p>
                 )}
               </div>
+              <label className="block space-y-1 sm:col-span-2 pt-2 border-t border-[var(--gg-line)]/60">
+                <span className="text-xs font-semibold text-[var(--gg-ink-soft)]">লেখকের ন্যূনতম উইথড্র পরিমাণ (৳ · সর্বনিম্ন ১০০)</span>
+                <input
+                  type="number"
+                  min="100"
+                  value={minWithdrawInput}
+                  onChange={(e) => setMinWithdrawInput(e.target.value)}
+                  placeholder="500"
+                  className="w-full sm:w-64 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm tabular-nums"
+                />
+              </label>
             </div>
           </div>
 
@@ -2031,8 +2113,12 @@ export const AdminPanelView: React.FC = () => {
 
               const parsedMonthly = Number(monthlyPriceInput);
               const parsedYearly = Number(yearlyPriceInput);
+              const parsedMinWithdraw = Number(minWithdrawInput);
               if (!Number.isFinite(parsedMonthly) || parsedMonthly < 1 || !Number.isFinite(parsedYearly) || parsedYearly < 1) {
                 return notify('মাসিক ও বার্ষিক প্রিমিয়াম মূল্য সঠিক সংখ্যা (৳১ বা বেশি) দিন।', 'warning');
+              }
+              if (!Number.isFinite(parsedMinWithdraw) || parsedMinWithdraw < 100) {
+                return notify('ন্যূনতম উইথড্র পরিমাণ অবশ্যই ১০০ টাকা বা বেশি হতে হবে।', 'warning');
               }
 
               setBusyKey('save_settings');
@@ -2045,6 +2131,7 @@ export const AdminPanelView: React.FC = () => {
                     contactEmail: cleanedContactEmail,
                     premiumMonthlyPrice: Math.round(parsedMonthly),
                     premiumYearlyPrice: Math.round(parsedYearly),
+                    minWithdrawalAmount: Math.round(parsedMinWithdraw),
                     paymentMonthlyUrl: normPayMonthly,
                     paymentYearlyUrl: normPayYearly,
                     paymentDonationUrl: normPayDonation,

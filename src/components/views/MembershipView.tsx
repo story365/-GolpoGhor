@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Check, Crown, CreditCard, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { createPaymentIntent } from '../../firebase/service';
-import { createGatewayPayment, verifyGatewayPayment } from '../../firebase/paymentApi';
+import { createPaymentIntent, claimFreeTrialDirect } from '../../firebase/service';
+import { createGatewayPayment, startFreeTrialViaWorker, verifyGatewayPayment } from '../../firebase/paymentApi';
 import { friendlyFirebaseError } from '../../firebase/config';
 import { isSafeHttpUrl } from '../../utils/storyUtils';
 
@@ -14,6 +14,7 @@ export const MembershipView: React.FC = () => {
   const [trxId, setTrxId] = useState('');
   const [trxPlan, setTrxPlan] = useState<'monthly' | 'yearly'>('monthly');
   const [submitting, setSubmitting] = useState(false);
+  const [startingTrial, setStartingTrial] = useState(false);
   const [verifyingReturn, setVerifyingReturn] = useState(false);
   const handledReturnRef = useRef(false);
 
@@ -139,10 +140,45 @@ export const MembershipView: React.FC = () => {
     }
   };
 
+  const handleStartFreeTrial = async () => {
+    if (!requireAuth() || !user || !profile) return;
+    if (profile.freeTrialUsed) {
+      return notify('আপনি ইতিমধ্যে আপনার ৩ দিনের ফ্রি ট্রায়াল ব্যবহার করেছেন।', 'warning');
+    }
+    if (profile.membershipTier === 'premium') {
+      return notify('আপনার প্রিমিয়াম সদস্যপদ ইতিমধ্যে চালু আছে।', 'info');
+    }
+    setStartingTrial(true);
+    try {
+      if (workerUrl) {
+        const res = await startFreeTrialViaWorker(workerUrl);
+        if (res.ok) {
+          await refreshProfile();
+          notify('অভিনন্দন! আপনার ৩ দিনের ফ্রি ট্রায়াল চালু হয়েছে।', 'success');
+          return;
+        }
+        // If Worker explicitly rejected (409 already used / active), show that message immediately
+        if (res.status === 409) {
+          notify(res.error || 'ফ্রি ট্রায়াল ইতিমধ্যে ব্যবহৃত হয়েছে।', 'warning');
+          return;
+        }
+      }
+
+      // Direct Firestore fallback (enforced strictly once by firestore.rules)
+      await claimFreeTrialDirect(user.uid);
+      await refreshProfile();
+      notify('অভিনন্দন! আপনার ৩ দিনের ফ্রি ট্রায়াল চালু হয়েছে।', 'success');
+    } catch (err) {
+      notify(friendlyFirebaseError(err), 'error');
+    } finally {
+      setStartingTrial(false);
+    }
+  };
+
   const handleSubmitTrx = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!requireAuth() || !user || !profile) return;
-    const cleanRef = trxId.trim().slice(0, 80);
+    const cleanRef = trxId.trim().slice(0, 120);
     if (!cleanRef) {
       return notify('পেমেন্ট করার পর পাওয়া Transaction ID (TrxID) লিখুন।', 'warning');
     }
@@ -233,6 +269,41 @@ export const MembershipView: React.FC = () => {
         ))}
       </div>
 
+      {/* 3-Day Free Trial Banner (1 time per user) */}
+      <div className="rounded-2xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="space-y-1">
+          <p className="text-sm font-bold text-[var(--gg-ink)] inline-flex items-center gap-1.5">
+            <Crown className="w-4 h-4 text-[var(--gg-gold)]" aria-hidden="true" />
+            ৩ দিনের ফ্রি ট্রায়াল (প্রতি ইউজার ১ বার)
+          </p>
+          <p className="text-xs text-[var(--gg-ink-soft)] leading-relaxed">
+            {profile?.membershipTier === 'premium'
+              ? `আপনার প্রিমিয়াম সদস্যপদ ইতিমধ্যে চালু আছে${profile.membershipExpiry ? ` (মেয়াদ: ${new Date(profile.membershipExpiry).toLocaleDateString('bn-BD')})` : ''}।`
+              : profile?.freeTrialUsed
+                ? 'আপনি ইতিমধ্যে আপনার ১ বারের ফ্রি ট্রায়াল ব্যবহার করেছেন।'
+                : 'পেমেন্ট ছাড়াই ৩ দিন বিজ্ঞাপনমুক্ত পাঠ ও সকল প্রিমিয়াম গল্প উপভোগ করুন। একজন ব্যবহারকারী একবারই নিতে পারবেন।'}
+          </p>
+        </div>
+        {profile?.membershipTier === 'premium' ? (
+          <span className="px-4 py-2 rounded-xl bg-[var(--gg-brand)]/15 text-[var(--gg-brand)] text-xs font-bold shrink-0 text-center">
+            প্রিমিয়াম সক্রিয়
+          </span>
+        ) : profile?.freeTrialUsed ? (
+          <span className="px-4 py-2 rounded-xl bg-[var(--gg-surface)] border border-[var(--gg-line)] text-[var(--gg-muted)] text-xs font-semibold shrink-0 text-center">
+            ট্রায়াল ব্যবহৃত
+          </span>
+        ) : (
+          <button
+            type="button"
+            disabled={startingTrial}
+            onClick={handleStartFreeTrial}
+            className="px-5 py-2.5 rounded-xl bg-[var(--gg-gold)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50 shrink-0"
+          >
+            {startingTrial ? 'চালু হচ্ছে…' : '৩ দিনের ফ্রি ট্রায়াল শুরু করুন'}
+          </button>
+        )}
+      </div>
+
       {/* Plans Grid */}
       <div className="grid md:grid-cols-3 gap-5">
         <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 flex flex-col justify-between gap-6">
@@ -270,8 +341,8 @@ export const MembershipView: React.FC = () => {
             onClick={() => handlePayNow('monthly')}
             className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50"
           >
-            {submitting ? 'পেমেন্ট পেইজে যাওয়া হচ্ছে…' : monthlyCheckoutUrl ? 'মাসিক পেমেন্ট করুন' : 'মাসিক অনুরোধ তৈরি করুন'}
-            {monthlyCheckoutUrl && !submitting && <ArrowUpRight className="w-4 h-4" aria-hidden="true" />}
+            {submitting ? 'পেমেন্ট পেইজে যাওয়া হচ্ছে…' : workerUrl || monthlyCheckoutUrl ? 'মাসিক পেমেন্ট করুন' : 'মাসিক অনুরোধ তৈরি করুন'}
+            {(workerUrl || monthlyCheckoutUrl) && !submitting && <ArrowUpRight className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
 
@@ -293,8 +364,8 @@ export const MembershipView: React.FC = () => {
             onClick={() => handlePayNow('yearly')}
             className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[var(--gg-gold)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50"
           >
-            {submitting ? 'পেমেন্ট পেইজে যাওয়া হচ্ছে…' : yearlyCheckoutUrl ? 'বার্ষিক পেমেন্ট করুন' : 'বার্ষিক অনুরোধ তৈরি করুন'}
-            {yearlyCheckoutUrl && !submitting && <ArrowUpRight className="w-4 h-4" aria-hidden="true" />}
+            {submitting ? 'পেমেন্ট পেইজে যাওয়া হচ্ছে…' : workerUrl || yearlyCheckoutUrl ? 'বার্ষিক পেমেন্ট করুন' : 'বার্ষিক অনুরোধ তৈরি করুন'}
+            {(workerUrl || yearlyCheckoutUrl) && !submitting && <ArrowUpRight className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
       </div>

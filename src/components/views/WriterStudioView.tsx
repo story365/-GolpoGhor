@@ -19,6 +19,7 @@ import {
   fetchMyStories,
   fetchMyVerificationRequest,
   fetchMyWithdrawals,
+  fetchMyWriterEarnings,
   fetchStoryById,
   saveStoryDoc,
   submitVerificationRequest,
@@ -26,7 +27,7 @@ import {
   updateSeriesPricing,
   uploadImageAsset,
 } from '../../firebase/service';
-import type { Story, StoryStatus, VerificationRequest, WithdrawalRequest } from '../../types';
+import type { PaymentTransaction, Story, StoryStatus, VerificationRequest, WithdrawalRequest } from '../../types';
 import {
   canPublishRole,
   estimateReadingTime,
@@ -80,24 +81,31 @@ export const WriterStudioView: React.FC = () => {
   const [myVerReq, setMyVerReq] = useState<VerificationRequest | null>(null);
   const [submittingVer, setSubmittingVer] = useState(false);
 
-  // Withdrawal state
+  // Withdrawal & earnings state
   const [wdMethod, setWdMethod] = useState<'bkash' | 'nagad' | 'bank'>('bkash');
   const [wdAccount, setWdAccount] = useState('');
   const [wdAmount, setWdAmount] = useState('');
   const [myWithdrawals, setMyWithdrawals] = useState<WithdrawalRequest[]>([]);
+  const [myEarnings, setMyEarnings] = useState<PaymentTransaction[]>([]);
+  const [earningsPermissionBlocked, setEarningsPermissionBlocked] = useState(false);
 
   const loadMine = async () => {
     if (!user) return;
     setLoading(true);
     try {
-      const [storiesList, wdList, verReq] = await Promise.allSettled([
+      const [storiesList, wdList, verReq, earningsRes] = await Promise.allSettled([
         fetchMyStories(user.uid),
         fetchMyWithdrawals(user.uid),
         fetchMyVerificationRequest(user.uid),
+        fetchMyWriterEarnings(user.uid),
       ]);
       if (storiesList.status === 'fulfilled') setMyStories(storiesList.value);
       if (wdList.status === 'fulfilled') setMyWithdrawals(wdList.value);
       if (verReq.status === 'fulfilled') setMyVerReq(verReq.value);
+      if (earningsRes.status === 'fulfilled') {
+        setMyEarnings(earningsRes.value.transactions);
+        setEarningsPermissionBlocked(earningsRes.value.permissionBlocked);
+      }
     } catch {
       // Keep current list
     } finally {
@@ -171,6 +179,20 @@ export const WriterStudioView: React.FC = () => {
   }, [myStories]);
 
   const mySeriesGroups = useMemo(() => groupSeriesAndStandalone(myStories).series, [myStories]);
+
+  const minWithdraw = Math.max(100, Math.round(Number(settings.minWithdrawalAmount) || 500));
+
+  const earningsSummary = useMemo(() => {
+    const totalEarned = myEarnings.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+    const paidOut = myWithdrawals
+      .filter((w) => w.status === 'approved' || w.status === 'paid')
+      .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+    const pendingWithdraw = myWithdrawals
+      .filter((w) => w.status === 'pending')
+      .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+    const available = Math.max(0, totalEarned - paidOut - pendingWithdraw);
+    return { totalEarned, paidOut, pendingWithdraw, available };
+  }, [myEarnings, myWithdrawals]);
 
   const resetEditor = () => {
     setEditId(null);
@@ -305,8 +327,11 @@ export const WriterStudioView: React.FC = () => {
   const handleWithdrawal = async () => {
     if (!user || !profile) return;
     const amt = Number(wdAmount);
-    if (!wdAccount.trim() || !Number.isFinite(amt) || amt < 100) {
-      return notify('সঠিক অ্যাকাউন্ট তথ্য ও ন্যূনতম ১০০ টাকা পরিমাণ লিখুন।', 'warning');
+    if (!wdAccount.trim() || !Number.isFinite(amt) || amt < minWithdraw) {
+      return notify(`সঠিক অ্যাকাউন্ট তথ্য ও ন্যূনতম ৳${minWithdraw} পরিমাণ লিখুন।`, 'warning');
+    }
+    if (!earningsPermissionBlocked && amt > earningsSummary.available) {
+      return notify(`আপনার উত্তোলনযোগ্য ব্যালেন্স ৳${earningsSummary.available}। এর বেশি উত্তোলন করা যাবে না।`, 'warning');
     }
     const masked =
       wdAccount.length > 4
@@ -998,11 +1023,41 @@ export const WriterStudioView: React.FC = () => {
       )}
 
       {tab === 'earnings' && (
-        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 space-y-5">
-          <h2 className="font-literary text-xl font-bold">লেখক আয় ও উত্তোলন</h2>
-          <div className="p-4 rounded-xl border border-[var(--gg-gold)]/40 bg-[var(--gg-gold-soft)] text-sm">
-            <strong>স্বচ্ছতা বিজ্ঞপ্তি:</strong> প্রকৃত আয় শুধুমাত্র সার্ভার-ভেরিফায়েড মনিটাইজেশন ও পেমেন্ট গেটওয়ে (bKash/Nagad/Card) চালু হলেই হিসাব করা হবে। কোনো অনুমানভিত্তিক বা নকল ব্যালেন্স দেখানো হচ্ছে না।
+        <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-literary text-xl font-bold">লেখক আয় ও উত্তোলন</h2>
+              <p className="text-xs text-[var(--gg-muted)] mt-0.5">
+                ন্যূনতম উত্তোলন পরিমাণ: <strong className="text-[var(--gg-ink)]">৳{minWithdraw}</strong>
+              </p>
+            </div>
           </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
+            <div className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] p-4">
+              <p className="text-xs text-[var(--gg-muted)]">মোট যাচাইকৃত আয়</p>
+              <p className="text-2xl font-bold mt-1 text-[var(--gg-brand)]">৳{earningsSummary.totalEarned}</p>
+            </div>
+            <div className="rounded-xl border border-[var(--gg-brand)]/40 bg-[var(--gg-brand-soft)] p-4">
+              <p className="text-xs text-[var(--gg-ink-soft)]">উত্তোলনযোগ্য ব্যালেন্স</p>
+              <p className="text-2xl font-bold mt-1 text-[var(--gg-brand)]">৳{earningsSummary.available}</p>
+            </div>
+            <div className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] p-4">
+              <p className="text-xs text-[var(--gg-muted)]">অপেক্ষমাণ উত্তোলন</p>
+              <p className="text-2xl font-bold mt-1 text-[var(--gg-gold)]">৳{earningsSummary.pendingWithdraw}</p>
+            </div>
+            <div className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] p-4">
+              <p className="text-xs text-[var(--gg-muted)]">উত্তোলন সম্পন্ন</p>
+              <p className="text-2xl font-bold mt-1">৳{earningsSummary.paidOut}</p>
+            </div>
+          </div>
+
+          {earningsPermissionBlocked && (
+            <div className="p-4 rounded-xl border border-[var(--gg-gold)]/40 bg-[var(--gg-gold-soft)] text-xs leading-relaxed">
+              <strong>নোট:</strong> পাঠকদের পেমেন্ট থেকে সরাসরি আয় হিসাব দেখতে অ্যাডমিনকে সর্বশেষ <code>firestore.rules</code> ডিপ্লয় করতে হবে। আপাতত আপনি নিচের ফর্ম থেকে উত্তোলনের আবেদন পাঠাতে পারবেন।
+            </div>
+          )}
+
           <div className="grid sm:grid-cols-3 gap-4 max-w-2xl">
             <label className="block">
               <span className="text-xs font-semibold block mb-1.5">মাধ্যম</span>
@@ -1027,13 +1082,13 @@ export const WriterStudioView: React.FC = () => {
               />
             </label>
             <label className="block">
-              <span className="text-xs font-semibold block mb-1.5">পরিমাণ (BDT)</span>
+              <span className="text-xs font-semibold block mb-1.5">পরিমাণ (BDT · ন্যূনতম ৳{minWithdraw})</span>
               <input
                 type="number"
-                min={100}
+                min={minWithdraw}
                 value={wdAmount}
                 onChange={(e) => setWdAmount(e.target.value)}
-                placeholder="500"
+                placeholder={String(minWithdraw)}
                 className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm"
               />
             </label>
@@ -1041,10 +1096,33 @@ export const WriterStudioView: React.FC = () => {
           <button
             type="button"
             onClick={handleWithdrawal}
-            className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+            className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold hover:opacity-90"
           >
             উইথড্র আবেদন পাঠান
           </button>
+
+          <div className="pt-5 border-t border-[var(--gg-line)] space-y-3">
+            <h3 className="font-literary text-lg font-bold">আমার যাচাইকৃত আয় ({myEarnings.length})</h3>
+            {myEarnings.length === 0 ? (
+              <p className="text-xs text-[var(--gg-muted)]">এখনো কোনো যাচাইকৃত ডোনেশন বা গল্প বিক্রির আয় নেই।</p>
+            ) : (
+              <div className="divide-y divide-[var(--gg-line)]">
+                {myEarnings.map((tx) => (
+                  <div key={tx.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-sm tabular-nums">
+                    <div>
+                      <p className="font-semibold">
+                        {tx.type === 'donation' ? 'পাঠক সহায়তা' : 'গল্প / সিরিজ বিক্রি'} · {tx.userName || 'পাঠক'}
+                      </p>
+                      <p className="text-xs text-[var(--gg-muted)] font-mono-num">
+                        {tx.provider} {tx.referenceId ? `· TrxID: ${tx.referenceId}` : ''}
+                      </p>
+                    </div>
+                    <span className="font-bold text-[var(--gg-brand)]">+৳{tx.amount}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           <div className="pt-5 border-t border-[var(--gg-line)] space-y-3">
             <h3 className="font-literary text-lg font-bold">আমার উত্তোলন আবেদনসমূহ ({myWithdrawals.length})</h3>

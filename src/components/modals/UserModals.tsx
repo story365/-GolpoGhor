@@ -310,7 +310,7 @@ export const DonateModal: React.FC = () => {
     if (!requireAuth() || !user || !profile) return;
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt < 20) return notify('ন্যূনতম ২০ টাকা পরিমাণ দিন।', 'warning');
-    const cleanRef = trxId.trim().slice(0, 80);
+    const cleanRef = trxId.trim().slice(0, 120);
 
     setSubmitting(true);
     try {

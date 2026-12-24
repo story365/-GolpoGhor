@@ -563,8 +563,45 @@ export async function updateTransactionAdmin(
     `payment_${status}`,
     'transaction',
     tx.id,
-    `${tx.userName || tx.userId} · ৳${tx.amount} · ${tx.targetId || tx.type}`
+    `${tx.userName || tx.userId} · ৳${tx.amount} · ${tx.referenceId || tx.targetId || tx.type}`
   );
+}
+
+export async function deleteTransactionAdmin(id: string, actor: UserProfile): Promise<void> {
+  await deleteDoc(doc(db, 'transactions', id));
+  await logAdminAction(actor, 'payment_delete', 'transaction', id, 'Deleted duplicate or stale transaction');
+}
+
+export async function fetchMyWriterEarnings(
+  writerId: string
+): Promise<{ transactions: PaymentTransaction[]; permissionBlocked: boolean }> {
+  try {
+    const q = query(collection(db, 'transactions'), where('targetId', '==', writerId), limit(200));
+    const snap = await getDocs(q);
+    const list = snap.docs
+      .map((d) => ({ id: d.id, ...d.data() } as PaymentTransaction))
+      .filter((tx) => tx.status === 'verified' && (tx.type === 'donation' || tx.type === 'story_purchase'));
+    return { transactions: list, permissionBlocked: false };
+  } catch (err) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'permission-denied') {
+      return { transactions: [], permissionBlocked: true };
+    }
+    throw err;
+  }
+}
+
+export async function claimFreeTrialDirect(uid: string): Promise<string> {
+  const nowIso = new Date().toISOString();
+  const expiryIso = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+  await updateDoc(doc(db, 'users', uid), {
+    membershipTier: 'premium',
+    membershipExpiry: expiryIso,
+    freeTrialUsed: true,
+    freeTrialStartedAt: nowIso,
+    updatedAt: serverTimestamp(),
+  });
+  return expiryIso;
 }
 
 export async function grantUserSubscriptionAdmin(

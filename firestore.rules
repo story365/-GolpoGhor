@@ -94,6 +94,17 @@ service cloud.firestore {
           && request.resource.data.role == resource.data.get('role', 'reader')
           && request.resource.data.verified == resource.data.get('verified', false)
           && request.resource.data.banned == resource.data.get('banned', false)
+        ) || (
+          isOwner(uid)
+          && activeUser()
+          && resource.data.get('freeTrialUsed', false) == false
+          && resource.data.get('membershipTier', 'free') != 'premium'
+          && request.resource.data.freeTrialUsed == true
+          && request.resource.data.membershipTier == 'premium'
+          && request.resource.data.role == resource.data.get('role', 'reader')
+          && request.resource.data.verified == resource.data.get('verified', false)
+          && request.resource.data.banned == resource.data.get('banned', false)
+          && changedOnly(['membershipTier', 'membershipExpiry', 'freeTrialUsed', 'freeTrialStartedAt', 'updatedAt'])
         )
       );
 
@@ -404,7 +415,12 @@ service cloud.firestore {
 
     // ---- TRANSACTIONS (Server-Side Verified Only!) ----
     match /transactions/{txId} {
-      allow read: if isAdmin() || (activeUser() && resource.data.userId == request.auth.uid);
+      allow read: if isAdmin() || (
+        activeUser() && (
+          resource.data.userId == request.auth.uid ||
+          resource.data.get('targetId', '') == request.auth.uid
+        )
+      );
       allow create: if isValidId(txId)
         && activeUser()
         && request.resource.data.userId == request.auth.uid

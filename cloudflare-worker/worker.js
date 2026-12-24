@@ -724,6 +724,59 @@ async function handleWebhook(request, env, url) {
   return new Response('OK', { status: 200 });
 }
 
+async function handleStartTrial(request, env, corsHeaders) {
+  const authUser = await verifyFirebaseIdToken(request, env);
+  if (!authUser) {
+    return jsonResponse({ ok: false, error: 'অনুগ্রহ করে প্রথমে লগইন করুন।' }, 401, corsHeaders);
+  }
+  const sa = parseServiceAccount(env);
+  if (!sa) {
+    return jsonResponse({ ok: false, error: 'FIREBASE_SERVICE_ACCOUNT কনফিগার করা হয়নি।' }, 503, corsHeaders);
+  }
+
+  const accessToken = await getServiceAccessToken(sa);
+  const userDoc = await fsGetDoc(env, sa, accessToken, `users/${authUser.uid}`);
+  if (!userDoc) {
+    return jsonResponse({ ok: false, error: 'ব্যবহারকারী প্রোফাইল পাওয়া যায়নি।' }, 404, corsHeaders);
+  }
+  if (userDoc.freeTrialUsed === true) {
+    return jsonResponse({ ok: false, error: 'আপনি ইতিমধ্যে আপনার ৩ দিনের ফ্রি ট্রায়াল ব্যবহার করেছেন।' }, 409, corsHeaders);
+  }
+  const existingExpiry = userDoc.membershipExpiry ? Date.parse(String(userDoc.membershipExpiry)) : 0;
+  if (userDoc.membershipTier === 'premium' && existingExpiry > Date.now()) {
+    return jsonResponse({ ok: false, error: 'আপনার প্রিমিয়াম সদস্যপদ ইতিমধ্যে চালু আছে।' }, 409, corsHeaders);
+  }
+
+  const nowIso = new Date().toISOString();
+  const expiryIso = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
+  await fsPatchWithTimestamp(
+    env,
+    sa,
+    accessToken,
+    `users/${authUser.uid}`,
+    {
+      membershipTier: 'premium',
+      membershipExpiry: expiryIso,
+      freeTrialUsed: true,
+      freeTrialStartedAt: nowIso,
+      updatedAt: nowIso,
+    },
+    ['updatedAt']
+  );
+
+  await fsCreateDoc(env, sa, accessToken, 'notifications', {
+    userId: authUser.uid,
+    type: 'subscription',
+    title: '৩ দিনের ফ্রি ট্রায়াল চালু হয়েছে!',
+    body: 'অভিনন্দন! আগামী ৩ দিন আপনি সকল প্রিমিয়াম সুবিধা উপভোগ করতে পারবেন।',
+    linkView: 'membership',
+    read: false,
+    createdAt: nowIso,
+  });
+
+  return jsonResponse({ ok: true, expiry: expiryIso }, 200, corsHeaders);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -764,6 +817,9 @@ export default {
       }
       if (url.pathname === '/verify' && request.method === 'POST') {
         return await handleVerify(request, env, corsHeaders);
+      }
+      if (url.pathname === '/start-trial' && request.method === 'POST') {
+        return await handleStartTrial(request, env, corsHeaders);
       }
       return jsonResponse({ ok: false, error: 'Not found' }, 404, corsHeaders);
     } catch {
