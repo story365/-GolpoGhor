@@ -1080,12 +1080,23 @@ export const AdminPanelView: React.FC = () => {
                         tx.id.toLowerCase().includes(q)
                       );
                     })
-                    .map((tx) => (
+                    .map((tx) => {
+                      const recipientWriter =
+                        tx.type === 'donation'
+                          ? users.find((u) => u.uid === (tx.writerId || tx.targetId))?.name ||
+                            authorStoryStats.get(tx.writerId || tx.targetId || '')?.name ||
+                            tx.targetId
+                          : tx.targetId;
+                      return (
                     <tr key={tx.id}>
                       <td className="py-2.5 pr-4">{tx.userName || tx.userId}</td>
                       <td className="py-2.5 pr-4 text-xs">
                         {tx.type} · {tx.provider}
-                        {tx.targetId ? ` (${tx.targetId})` : ''}
+                        {recipientWriter ? (
+                          <span className="block text-[11px] text-[var(--gg-muted)]">
+                            {tx.type === 'donation' ? `প্রাপক লেখক: ${recipientWriter}` : `প্ল্যান/লক্ষ্য: ${recipientWriter}`}
+                          </span>
+                        ) : null}
                       </td>
                       <td className="py-2.5 pr-4">৳{tx.amount}</td>
                       <td className="py-2.5 pr-4 text-xs font-mono-num">
@@ -1209,7 +1220,8 @@ export const AdminPanelView: React.FC = () => {
                         )}
                       </td>
                     </tr>
-                  ))}
+                      );
+                    })}
                   {transactions.length === 0 && (
                     <tr><td colSpan={6} className="py-6 text-center text-[var(--gg-muted)]">কোনো ট্রানজেকশন নেই।</td></tr>
                   )}

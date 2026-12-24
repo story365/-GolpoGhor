@@ -285,6 +285,7 @@ export interface PaymentTransaction {
   status: 'pending_gateway' | 'verified' | 'failed' | 'refunded';
   referenceId?: string;
   targetId?: string;
+  writerId?: string;
   createdAt?: unknown;
 }
 

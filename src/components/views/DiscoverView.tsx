@@ -4,6 +4,7 @@ import { useApp } from '../../contexts/AppContext';
 import {
   filterAndSortStories,
   groupSeriesAndStandalone,
+  isActivePremium,
   paginate,
   STORY_CATEGORIES,
   STORY_LANGUAGES,
@@ -46,9 +47,9 @@ export const DiscoverView: React.FC = () => {
   const pagedStandalone = useMemo(() => paginate(grouped.standalone, page, 9), [grouped.standalone, page]);
 
   const discoverAd = useMemo(() => {
-    if (profile?.membershipTier === 'premium') return null;
+    if (isActivePremium(profile)) return null;
     return ads.find((a) => a.active && a.placement === 'discover_banner') || null;
-  }, [ads, profile?.membershipTier]);
+  }, [ads, profile]);
 
   const commitSearch = (term: string) => {
     setQuery(term);

@@ -35,6 +35,7 @@ import {
   estimateReadingTime,
   formatStoryDate,
   getTableOfContents,
+  isActivePremium,
   isAdminRole,
   isSafeHttpUrl,
 } from '../../utils/storyUtils';
@@ -222,22 +223,24 @@ export const ReaderView: React.FC = () => {
   const toc = useMemo(() => (story ? getTableOfContents(story.body) : []), [story]);
   const { words, minutes } = useMemo(() => estimateReadingTime(story?.body || ''), [story?.body]);
 
+  const hasPremium = isActivePremium(profile);
+
   const isLocked = !!(
     story?.isPremium &&
-    profile?.membershipTier !== 'premium' &&
+    !hasPremium &&
     user?.uid !== story.authorId &&
     !isAdminRole(profile?.role)
   );
 
   const storyTopAd = useMemo(() => {
-    if (profile?.membershipTier === 'premium') return null;
+    if (hasPremium) return null;
     return ads.find((a) => a.active && a.placement === 'story_top') || null;
-  }, [ads, profile?.membershipTier]);
+  }, [ads, hasPremium]);
 
   const inlineAd = useMemo(() => {
-    if (profile?.membershipTier === 'premium') return null;
+    if (hasPremium) return null;
     return ads.find((a) => a.active && a.placement === 'story_inline') || null;
-  }, [ads, profile?.membershipTier]);
+  }, [ads, hasPremium]);
 
   const avgRating = useMemo(() => {
     if (!reviews.length) return story?.averageRating || 0;

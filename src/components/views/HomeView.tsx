@@ -6,6 +6,7 @@ import {
   dedupeStoriesBySeries,
   filterAndSortStories,
   groupSeriesAndStandalone,
+  isActivePremium,
   STORY_CATEGORIES,
 } from '../../utils/storyUtils';
 import { SeriesCard, StoryCard } from '../stories/StoryCard';
@@ -74,14 +75,14 @@ export const HomeView: React.FC = () => {
   const grouped = useMemo(() => groupSeriesAndStandalone(filteredCatalog), [filteredCatalog]);
 
   const homeAd = useMemo(() => {
-    if (profile?.membershipTier === 'premium') return null;
+    if (isActivePremium(profile)) return null;
     return ads.find((a) => a.active && a.placement === 'home_banner') || null;
-  }, [ads, profile?.membershipTier]);
+  }, [ads, profile]);
 
   const sidebarAd = useMemo(() => {
-    if (profile?.membershipTier === 'premium') return null;
+    if (isActivePremium(profile)) return null;
     return ads.find((a) => a.active && a.placement === 'sidebar') || null;
-  }, [ads, profile?.membershipTier]);
+  }, [ads, profile]);
 
   const totalReads = useMemo(() => stories.reduce((sum, s) => sum + (s.reads || 0), 0), [stories]);
   const totalWriters = newWriters.length;

@@ -322,6 +322,7 @@ export const DonateModal: React.FC = () => {
         amount: amt,
         currency: 'BDT',
         targetId: donateTarget.authorId,
+        writerId: donateTarget.authorId,
         ...(cleanRef ? { referenceId: cleanRef } : {}),
       });
 
@@ -329,7 +330,7 @@ export const DonateModal: React.FC = () => {
         const verifyRes = await verifyGatewayPayment(workerUrl, cleanRef, txId);
         if (verifyRes.ok && verifyRes.autoApproved) {
           setTrxId('');
-          notify(`ধন্যবাদ! আপনার ৳${amt} সহায়তা স্বয়ংক্রিয়ভাবে যাচাই সম্পন্ন হয়েছে।`, 'success');
+          notify(`ধন্যবাদ! আপনার ৳${amt} সহায়তা স্বয়ংক্রিয়ভাবে যাচাই হয়েছে এবং লেখকের ড্যাশবোর্ডে যুক্ত হয়েছে।`, 'success');
           closeDonateModal();
           return;
         }
@@ -361,7 +362,7 @@ export const DonateModal: React.FC = () => {
       setTrxId('');
       notify(
         cleanRef
-          ? `সহায়তা TrxID (${cleanRef}) জমা হয়েছে। অ্যাডমিন যাচাই করে নিশ্চিত করবেন।`
+          ? `সহায়তা TrxID (${cleanRef}) জমা হয়েছে। অ্যাডমিন যাচাই করে লেখকের ড্যাশবোর্ডে যুক্ত করবেন।`
           : `সহায়তা অনুরোধ (${txId.slice(0, 8)}) সংরক্ষিত হয়েছে।`,
         'success'
       );
@@ -377,9 +378,11 @@ export const DonateModal: React.FC = () => {
     <Modal title={`${donateTarget.authorName}-কে সহায়তা`} eyebrow="Writer Support" onClose={closeDonateModal} maxWidth="max-w-md">
       <div className="space-y-4">
         <p className="text-xs text-[var(--gg-muted)] leading-relaxed">
-          {donationCheckoutUrl
-            ? 'পরিমাণ নির্বাচন করে বাটনে ক্লিক করলে সরাসরি SecurePay BD পেমেন্ট পেইজে নিয়ে যাবে। পেমেন্ট শেষে TrxID জমা দিতে পারবেন।'
-            : 'নিরাপত্তার জন্য এখানে কোনো PIN বা OTP নেওয়া হয় না। অ্যাডমিন প্যানেলে ডোনেশন পেমেন্ট লিংক যুক্ত করলে সরাসরি পেমেন্ট পেইজে চলে যাবে।'}
+          {workerUrl
+            ? 'পরিমাণ নির্বাচন করে বাটনে ক্লিক করলে সঠিক মূল্যসহ সরাসরি SecurePay BD পেমেন্ট পেইজে নিয়ে যাবে। পেমেন্ট সম্পন্ন হলে লেখকের ড্যাশবোর্ডে স্বয়ংক্রিয়ভাবে যুক্ত হবে।'
+            : donationCheckoutUrl
+              ? 'পরিমাণ নির্বাচন করে বাটনে ক্লিক করলে সরাসরি SecurePay BD পেমেন্ট পেইজে নিয়ে যাবে। পেমেন্ট শেষে TrxID জমা দিন।'
+              : 'নিরাপত্তার জন্য এখানে কোনো PIN বা OTP নেওয়া হয় না। অ্যাডমিন প্যানেলে পেমেন্ট গেটওয়ে যুক্ত করলে সরাসরি পেমেন্ট পেইজে চলে যাবে।'}
         </p>
         <div className="flex gap-2">
           {['50', '100', '250', '500'].map((preset) => (
@@ -421,7 +424,7 @@ export const DonateModal: React.FC = () => {
             ? 'প্রসেস হচ্ছে…'
             : trxId.trim()
               ? 'TrxID জমা দিন'
-              : donationCheckoutUrl
+              : workerUrl || donationCheckoutUrl
                 ? `৳${amount} সহায়তা পেমেন্ট করুন`
                 : 'অনুরোধ তৈরি করুন'}
         </button>

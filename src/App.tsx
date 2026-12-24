@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import { Header } from './components/layout/Header';
 import { MobileNav } from './components/layout/MobileNav';
@@ -21,13 +21,30 @@ import { DonateModal, ProfileModal, ReportModal, SupportModal } from './componen
 import { DailyWelcomeAdModal } from './components/modals/DailyWelcomeAdModal';
 import { ToastContainer } from './components/ui/Toast';
 import { ConfirmDialog, Modal } from './components/ui/Modal';
-import { isNewerVersion, isSafeHttpUrl, isStaffRole } from './utils/storyUtils';
+import { isActivePremium, isNewerVersion, isSafeHttpUrl, isStaffRole } from './utils/storyUtils';
 import { APP_VERSION } from './firebase/config';
+import { verifyGatewayPayment } from './firebase/paymentApi';
 
 const DISMISSED_NOTICE_KEY = 'gg_dismissed_notice_id';
 
 const AppShell: React.FC = () => {
-  const { view, settings, profile, ads, confirmState, latestNewStoryAlert, dismissNewStoryAlert, navigate, swUpdateReady, applyUpdate } = useApp();
+  const {
+    view,
+    user,
+    settings,
+    profile,
+    ads,
+    confirmState,
+    latestNewStoryAlert,
+    dismissNewStoryAlert,
+    navigate,
+    notify,
+    refreshProfile,
+    refreshNotifications,
+    swUpdateReady,
+    applyUpdate,
+  } = useApp();
+  const handledPayReturnRef = useRef(false);
   const [dismissedNoticeId, setDismissedNoticeId] = useState<string>(() => {
     try {
       return localStorage.getItem(DISMISSED_NOTICE_KEY) || '';
@@ -36,6 +53,68 @@ const AppShell: React.FC = () => {
     }
   });
   const [updateBannerHidden, setUpdateBannerHidden] = useState(false);
+
+  // Global SecurePay BD return verification (covers donations returning to ?view=home and subscriptions)
+  useEffect(() => {
+    if (handledPayReturnRef.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const payStatus = params.get('payStatus');
+    if (!payStatus) return;
+
+    const cleanParams = () => {
+      const next = new URLSearchParams(window.location.search);
+      next.delete('payStatus');
+      next.delete('txId');
+      next.delete('transaction_id');
+      next.delete('trx_id');
+      const qs = next.toString();
+      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+    };
+
+    if (payStatus === 'cancel') {
+      handledPayReturnRef.current = true;
+      cleanParams();
+      notify('পেমেন্টটি বাতিল করা হয়েছে। আপনি চাইলে আবার চেষ্টা করতে পারেন।', 'info');
+      return;
+    }
+
+    if (payStatus !== 'success') return;
+    const returnedTrx = (params.get('transaction_id') || params.get('trx_id') || '').trim();
+    const returnedTxId = (params.get('txId') || '').trim();
+    const workerUrlRaw = (settings.paymentWorkerUrl || '').trim();
+    const workerUrl = isSafeHttpUrl(workerUrlRaw) ? workerUrlRaw : '';
+
+    if (!returnedTrx) {
+      handledPayReturnRef.current = true;
+      cleanParams();
+      notify('পেমেন্ট সম্পন্ন হয়ে থাকলে আপনার TrxID জমা দিন।', 'info');
+      return;
+    }
+
+    if (!user || !workerUrl) return;
+
+    handledPayReturnRef.current = true;
+    notify('আপনার পেমেন্ট স্বয়ংক্রিয়ভাবে যাচাই করা হচ্ছে…', 'info');
+    verifyGatewayPayment(workerUrl, returnedTrx, returnedTxId)
+      .then(async (res) => {
+        if (res.ok && res.autoApproved) {
+          await Promise.all([refreshProfile(), refreshNotifications()]);
+          notify(
+            view === 'membership'
+              ? 'অভিনন্দন! আপনার পেমেন্ট স্বয়ংক্রিয়ভাবে যাচাই হয়েছে এবং প্রিমিয়াম চালু হয়েছে।'
+              : 'ধন্যবাদ! আপনার পেমেন্ট/সহায়তা স্বয়ংক্রিয়ভাবে যাচাই সম্পন্ন হয়েছে।',
+            'success'
+          );
+        } else if (res.ok) {
+          notify('আপনার পেমেন্ট SecurePay BD-তে নিশ্চিত হয়েছে। অ্যাডমিন দ্রুত অনুমোদন করবেন।', 'success');
+        } else {
+          notify(res.message || res.error || 'অটো-যাচাই সম্পন্ন হয়নি। অনুগ্রহ করে TrxID জমা দিন।', 'warning');
+        }
+      })
+      .finally(() => {
+        cleanParams();
+      });
+  }, [user, settings.paymentWorkerUrl, view, notify, refreshProfile, refreshNotifications]);
 
   const showNoticeModal = !!(
     settings.noticeActive &&
@@ -63,9 +142,9 @@ const AppShell: React.FC = () => {
   const maintenanceBlocked = settings.maintenanceMode && !isStaffRole(profile?.role);
 
   const dailyInterstitialAd = useMemo(() => {
-    if (profile?.membershipTier === 'premium') return null;
+    if (isActivePremium(profile)) return null;
     return ads.find((a) => a.active && a.placement === 'daily_interstitial') || null;
-  }, [ads, profile?.membershipTier]);
+  }, [ads, profile]);
 
   const renderView = () => {
     if (maintenanceBlocked) {

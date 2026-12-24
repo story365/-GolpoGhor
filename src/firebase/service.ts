@@ -42,7 +42,13 @@ import type {
   VerificationRequest,
   WithdrawalRequest,
 } from '../types';
-import { buildDirectThreadId, getTimestampSeconds, isValidBannerAd } from '../utils/storyUtils';
+import {
+  buildDirectThreadId,
+  getTimestampSeconds,
+  getTransactionSortMs,
+  isEarnedWriterTransaction,
+  isValidBannerAd,
+} from '../utils/storyUtils';
 
 // ---- SETTINGS ----
 export async function fetchAppSettings(): Promise<AppSettings> {
@@ -556,6 +562,19 @@ export async function updateTransactionAdmin(
       read: false,
       createdAt: serverTimestamp(),
     });
+  } else if (status === 'verified' && (tx.type === 'donation' || tx.type === 'story_purchase')) {
+    const recipientWriterId = tx.writerId || (tx.type === 'donation' ? tx.targetId : '');
+    if (recipientWriterId) {
+      await addDoc(collection(db, 'notifications'), {
+        userId: recipientWriterId,
+        type: 'payment',
+        title: tx.type === 'donation' ? 'একজন পাঠক আপনাকে সহায়তা পাঠিয়েছেন!' : 'আপনার গল্প / সিরিজ বিক্রি হয়েছে!',
+        body: `${tx.userName || 'একজন পাঠক'} আপনাকে ৳${tx.amount} পাঠিয়েছেন${tx.referenceId ? ` (TrxID: ${tx.referenceId})` : ''}।`,
+        linkView: 'studio',
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
   }
 
   await logAdminAction(
@@ -575,20 +594,38 @@ export async function deleteTransactionAdmin(id: string, actor: UserProfile): Pr
 export async function fetchMyWriterEarnings(
   writerId: string
 ): Promise<{ transactions: PaymentTransaction[]; permissionBlocked: boolean }> {
-  try {
-    const q = query(collection(db, 'transactions'), where('targetId', '==', writerId), limit(200));
-    const snap = await getDocs(q);
-    const list = snap.docs
-      .map((d) => ({ id: d.id, ...d.data() } as PaymentTransaction))
-      .filter((tx) => tx.status === 'verified' && (tx.type === 'donation' || tx.type === 'story_purchase'));
-    return { transactions: list, permissionBlocked: false };
-  } catch (err) {
-    const code = (err as { code?: string })?.code || '';
-    if (code === 'permission-denied') {
-      return { transactions: [], permissionBlocked: true };
+  const results = await Promise.allSettled([
+    getDocs(query(collection(db, 'transactions'), where('targetId', '==', writerId), limit(200))),
+    getDocs(query(collection(db, 'transactions'), where('writerId', '==', writerId), limit(200))),
+  ]);
+
+  const byId = new Map<string, PaymentTransaction>();
+  let anyFulfilled = false;
+  let sawPermissionDenied = false;
+
+  for (const res of results) {
+    if (res.status === 'fulfilled') {
+      anyFulfilled = true;
+      for (const d of res.value.docs) {
+        const tx = { id: d.id, ...(d.data() as Omit<PaymentTransaction, 'id'>) } as PaymentTransaction;
+        if (isEarnedWriterTransaction(tx)) {
+          byId.set(tx.id, tx);
+        }
+      }
+    } else {
+      const code = (res.reason as { code?: string })?.code || '';
+      if (code === 'permission-denied') sawPermissionDenied = true;
     }
-    throw err;
   }
+
+  if (!anyFulfilled && sawPermissionDenied) {
+    return { transactions: [], permissionBlocked: true };
+  }
+
+  const list = Array.from(byId.values()).sort(
+    (a, b) => getTransactionSortMs(b.createdAt) - getTransactionSortMs(a.createdAt)
+  );
+  return { transactions: list, permissionBlocked: false };
 }
 
 export async function claimFreeTrialDirect(uid: string): Promise<string> {

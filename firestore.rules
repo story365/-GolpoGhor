@@ -91,19 +91,20 @@ service cloud.firestore {
           && activeUser()
           && changedOnly(['name', 'bio', 'avatarUrl', 'coverUrl', 'notificationPrefs', 'updatedAt'])
           && validText(request.resource.data.name, 1, 80)
-          && request.resource.data.role == resource.data.get('role', 'reader')
-          && request.resource.data.verified == resource.data.get('verified', false)
-          && request.resource.data.banned == resource.data.get('banned', false)
+          && request.resource.data.get('role', 'reader') == resource.data.get('role', 'reader')
+          && request.resource.data.get('verified', false) == resource.data.get('verified', false)
+          && request.resource.data.get('banned', false) == resource.data.get('banned', false)
         ) || (
           isOwner(uid)
           && activeUser()
           && resource.data.get('freeTrialUsed', false) == false
-          && resource.data.get('membershipTier', 'free') != 'premium'
           && request.resource.data.freeTrialUsed == true
           && request.resource.data.membershipTier == 'premium'
-          && request.resource.data.role == resource.data.get('role', 'reader')
-          && request.resource.data.verified == resource.data.get('verified', false)
-          && request.resource.data.banned == resource.data.get('banned', false)
+          && request.resource.data.membershipExpiry is string
+          && request.resource.data.freeTrialStartedAt is string
+          && request.resource.data.get('role', 'reader') == resource.data.get('role', 'reader')
+          && request.resource.data.get('verified', false) == resource.data.get('verified', false)
+          && request.resource.data.get('banned', false) == resource.data.get('banned', false)
           && changedOnly(['membershipTier', 'membershipExpiry', 'freeTrialUsed', 'freeTrialStartedAt', 'updatedAt'])
         )
       );
@@ -418,7 +419,8 @@ service cloud.firestore {
       allow read: if isAdmin() || (
         activeUser() && (
           resource.data.userId == request.auth.uid ||
-          resource.data.get('targetId', '') == request.auth.uid
+          resource.data.targetId == request.auth.uid ||
+          resource.data.writerId == request.auth.uid
         )
       );
       allow create: if isValidId(txId)

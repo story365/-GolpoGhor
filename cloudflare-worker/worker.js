@@ -448,16 +448,19 @@ async function finalizeApprovedTransaction({ env, sa, accessToken, txId, txDoc, 
       read: false,
       createdAt: nowIso,
     });
-  } else if (txDoc.type === 'donation' && txDoc.targetId && SAFE_ID_RE.test(txDoc.targetId)) {
-    await fsCreateDoc(env, sa, accessToken, 'notifications', {
-      userId: txDoc.targetId,
-      type: 'payment',
-      title: 'একজন পাঠক আপনাকে সহায়তা পাঠিয়েছেন!',
-      body: `${txDoc.userName || 'একজন পাঠক'} আপনাকে ৳${paidAmount} সহায়তা পাঠিয়েছেন (TrxID: ${trxId})।`,
-      linkView: 'notifications',
-      read: false,
-      createdAt: nowIso,
-    });
+  } else if ((txDoc.type === 'donation' || txDoc.type === 'story_purchase') && (txDoc.writerId || txDoc.targetId)) {
+    const recipientWriterId = txDoc.writerId || (txDoc.type === 'donation' ? txDoc.targetId : '');
+    if (recipientWriterId && SAFE_ID_RE.test(recipientWriterId)) {
+      await fsCreateDoc(env, sa, accessToken, 'notifications', {
+        userId: recipientWriterId,
+        type: 'payment',
+        title: txDoc.type === 'donation' ? 'একজন পাঠক আপনাকে সহায়তা পাঠিয়েছেন!' : 'আপনার গল্প / সিরিজ বিক্রি হয়েছে!',
+        body: `${txDoc.userName || 'একজন পাঠক'} আপনাকে ৳${paidAmount} পাঠিয়েছেন (TrxID: ${trxId})।`,
+        linkView: 'studio',
+        read: false,
+        createdAt: nowIso,
+      });
+    }
   }
 
   return { approved: true, alreadyVerified: false, paidAmount, paymentMethod: normalizedProvider };
@@ -494,6 +497,7 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
 
   // Authoritative server-side amount lookup (never trust client-supplied prices for plans/stories)
   let amount = 0;
+  let writerId = type === 'donation' ? targetId : '';
   if (type === 'subscription') {
     if (sa && accessToken) {
       const appSettings = await fsGetDoc(env, sa, accessToken, 'settings/app');
@@ -513,6 +517,9 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
       return jsonResponse({ ok: false, error: 'এই গল্পের জন্য কোনো পেইড প্রাইস পাওয়া যায়নি।' }, 400, corsHeaders);
     }
     amount = Number(storyDoc.price);
+    if (typeof storyDoc.authorId === 'string' && SAFE_ID_RE.test(storyDoc.authorId)) {
+      writerId = storyDoc.authorId;
+    }
   } else {
     const rawAmt = Number(body.amount);
     if (!Number.isFinite(rawAmt) || rawAmt < 20 || rawAmt > 100000) {
@@ -528,8 +535,11 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
       if (!existing || existing.userId !== authUser.uid || existing.status !== 'pending_gateway') {
         return jsonResponse({ ok: false, error: 'লেনদেন রেকর্ডটি পাওয়া যায়নি।' }, 403, corsHeaders);
       }
-      if (Number(existing.amount) !== amount) {
-        await fsPatchDoc(env, sa, accessToken, `transactions/${txId}`, { amount });
+      const patch = {};
+      if (Number(existing.amount) !== amount) patch.amount = amount;
+      if (writerId && existing.writerId !== writerId) patch.writerId = writerId;
+      if (Object.keys(patch).length > 0) {
+        await fsPatchDoc(env, sa, accessToken, `transactions/${txId}`, patch);
       }
     } else {
       txId = `sp_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
@@ -547,6 +557,7 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
           currency: 'BDT',
           status: 'pending_gateway',
           targetId,
+          ...(writerId ? { writerId } : {}),
           createdAt: new Date().toISOString(),
         },
         txId

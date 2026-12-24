@@ -486,3 +486,60 @@ export function isValidBannerAd(ad: {
   }
   return typeof ad.targetUrl === 'string' && isSafeHttpUrl(ad.targetUrl);
 }
+
+export function isActivePremium(
+  profile: { membershipTier?: string | null; membershipExpiry?: string | null } | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!profile || profile.membershipTier !== 'premium') return false;
+  const expiryRaw = profile.membershipExpiry;
+  if (!expiryRaw) return true;
+  const parsed = Date.parse(String(expiryRaw));
+  if (!Number.isFinite(parsed)) return true;
+  return parsed > nowMs;
+}
+
+export function isEarnedWriterTransaction(tx: {
+  status?: unknown;
+  type?: unknown;
+}): boolean {
+  const status = String(tx.status || '').toLowerCase();
+  const type = String(tx.type || '').toLowerCase();
+  const verified = status === 'verified' || status === 'paid' || status === 'completed';
+  return verified && (type === 'donation' || type === 'story_purchase');
+}
+
+export function getTransactionSortMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof value === 'string') return Date.parse(value) || 0;
+  if (typeof value === 'number') return value > 1e12 ? value : value * 1000;
+  if (typeof value === 'object' && value !== null) {
+    const obj = value as { seconds?: number; toMillis?: () => number };
+    if (typeof obj.toMillis === 'function') return obj.toMillis();
+    if (typeof obj.seconds === 'number') return obj.seconds * 1000;
+  }
+  return 0;
+}
+
+export function calculateWriterEarningsSummary(
+  transactions: { amount?: number | string; status?: unknown; type?: unknown }[],
+  withdrawals: { amount?: number | string; status?: unknown }[]
+): {
+  totalEarned: number;
+  paidOut: number;
+  pendingWithdraw: number;
+  available: number;
+} {
+  const totalEarned = transactions
+    .filter((tx) => isEarnedWriterTransaction(tx))
+    .reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+  const paidOut = withdrawals
+    .filter((w) => w.status === 'approved' || w.status === 'paid')
+    .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+  const pendingWithdraw = withdrawals
+    .filter((w) => w.status === 'pending')
+    .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
+  const available = Math.max(0, totalEarned - paidOut - pendingWithdraw);
+  return { totalEarned, paidOut, pendingWithdraw, available };
+}
+

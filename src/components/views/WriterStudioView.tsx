@@ -13,6 +13,7 @@ import {
   Heading2,
   Quote,
   Lock,
+  RefreshCw,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
@@ -29,8 +30,10 @@ import {
 } from '../../firebase/service';
 import type { PaymentTransaction, Story, StoryStatus, VerificationRequest, WithdrawalRequest } from '../../types';
 import {
+  calculateWriterEarningsSummary,
   canPublishRole,
   estimateReadingTime,
+  formatStoryDate,
   groupSeriesAndStandalone,
   isPartEligible,
   isSafeHttpUrl,
@@ -118,6 +121,12 @@ export const WriterStudioView: React.FC = () => {
   }, [user?.uid]);
 
   useEffect(() => {
+    if (tab === 'earnings' && user?.uid) {
+      void loadMine();
+    }
+  }, [tab]);
+
+  useEffect(() => {
     if (!editingStoryId) return;
     setTab('editor');
     setEditId(editingStoryId);
@@ -182,17 +191,10 @@ export const WriterStudioView: React.FC = () => {
 
   const minWithdraw = Math.max(100, Math.round(Number(settings.minWithdrawalAmount) || 500));
 
-  const earningsSummary = useMemo(() => {
-    const totalEarned = myEarnings.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
-    const paidOut = myWithdrawals
-      .filter((w) => w.status === 'approved' || w.status === 'paid')
-      .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
-    const pendingWithdraw = myWithdrawals
-      .filter((w) => w.status === 'pending')
-      .reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
-    const available = Math.max(0, totalEarned - paidOut - pendingWithdraw);
-    return { totalEarned, paidOut, pendingWithdraw, available };
-  }, [myEarnings, myWithdrawals]);
+  const earningsSummary = useMemo(
+    () => calculateWriterEarningsSummary(myEarnings, myWithdrawals),
+    [myEarnings, myWithdrawals]
+  );
 
   const resetEditor = () => {
     setEditId(null);
@@ -1031,6 +1033,15 @@ export const WriterStudioView: React.FC = () => {
                 ন্যূনতম উত্তোলন পরিমাণ: <strong className="text-[var(--gg-ink)]">৳{minWithdraw}</strong>
               </p>
             </div>
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void loadMine()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] text-xs font-semibold hover:border-[var(--gg-brand)] disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+              রিফ্রেশ
+            </button>
           </div>
 
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 tabular-nums">
@@ -1114,7 +1125,9 @@ export const WriterStudioView: React.FC = () => {
                         {tx.type === 'donation' ? 'পাঠক সহায়তা' : 'গল্প / সিরিজ বিক্রি'} · {tx.userName || 'পাঠক'}
                       </p>
                       <p className="text-xs text-[var(--gg-muted)] font-mono-num">
-                        {tx.provider} {tx.referenceId ? `· TrxID: ${tx.referenceId}` : ''}
+                        {tx.provider}
+                        {tx.referenceId ? ` · TrxID: ${tx.referenceId}` : ''}
+                        {formatStoryDate(tx.createdAt) ? ` · ${formatStoryDate(tx.createdAt)}` : ''}
                       </p>
                     </div>
                     <span className="font-bold text-[var(--gg-brand)]">+৳{tx.amount}</span>

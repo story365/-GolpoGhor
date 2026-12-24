@@ -1,16 +1,16 @@
 import React, { useMemo } from 'react';
 import { ArrowLeft, BadgeCheck, BookOpen, Lock } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { estimateReadingTime } from '../../utils/storyUtils';
+import { estimateReadingTime, isActivePremium } from '../../utils/storyUtils';
 import { AdSlot } from '../ads/AdSlot';
 
 export const SeriesView: React.FC = () => {
   const { activeSeriesKey, stories, history, ads, profile, navigate, goBack } = useApp();
 
   const seriesAd = useMemo(() => {
-    if (profile?.membershipTier === 'premium') return null;
+    if (isActivePremium(profile)) return null;
     return ads.find((a) => a.active && a.placement === 'series_banner') || null;
-  }, [ads, profile?.membershipTier]);
+  }, [ads, profile]);
 
   const episodes = useMemo(() => {
     if (!activeSeriesKey) return [];

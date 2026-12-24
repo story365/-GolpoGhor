@@ -24,7 +24,7 @@ import {
 } from '../../firebase/service';
 import type { CommunityPost, CommunityReply, DirectMessage, DirectThread, ReadingClub } from '../../types';
 import { friendlyFirebaseError } from '../../firebase/config';
-import { buildDirectThreadId, formatStoryDate } from '../../utils/storyUtils';
+import { buildDirectThreadId, formatStoryDate, isActivePremium } from '../../utils/storyUtils';
 import { AdSlot } from '../ads/AdSlot';
 
 type CommTab = 'feed' | 'clubs' | 'messages';
@@ -43,9 +43,9 @@ export const CommunityView: React.FC = () => {
   } = useApp();
 
   const communityAd = useMemo(() => {
-    if (profile?.membershipTier === 'premium') return null;
+    if (isActivePremium(profile)) return null;
     return ads.find((a) => a.active && a.placement === 'community_banner') || null;
-  }, [ads, profile?.membershipTier]);
+  }, [ads, profile]);
 
   const [tab, setTab] = useState<CommTab>(activeDmPeer ? 'messages' : 'feed');
 

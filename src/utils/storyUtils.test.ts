@@ -4,13 +4,17 @@ import {
   AD_PLACEMENT_SPECS,
   buildDirectThreadId,
   buildRecommendations,
+  calculateWriterEarningsSummary,
   canPublishRole,
   canSkipDailyAd,
   dedupeStoriesBySeries,
   estimateReadingTime,
   filterAndSortStories,
   getLocalDateKey,
+  getTransactionSortMs,
   groupSeriesAndStandalone,
+  isActivePremium,
+  isEarnedWriterTransaction,
   isNewerVersion,
   isPartEligible,
   isSafeHttpUrl,
@@ -226,4 +230,46 @@ test('daily welcome ad date gating and skip countdown helpers behave reliably', 
   assert.equal(canSkipDailyAd(0, 15, 5), true);
 });
 
+test('isActivePremium respects membershipExpiry and treats expired trials as inactive', () => {
+  const now = Date.parse('2026-12-23T12:00:00.000Z');
+  assert.equal(isActivePremium(null, now), false);
+  assert.equal(isActivePremium({ membershipTier: 'free' }, now), false);
+  assert.equal(isActivePremium({ membershipTier: 'premium', membershipExpiry: null }, now), true);
+  assert.equal(
+    isActivePremium({ membershipTier: 'premium', membershipExpiry: '2026-12-26T12:00:00.000Z' }, now),
+    true
+  );
+  assert.equal(
+    isActivePremium({ membershipTier: 'premium', membershipExpiry: '2026-12-22T12:00:00.000Z' }, now),
+    false
+  );
+});
 
+test('calculateWriterEarningsSummary counts only verified donations/purchases and subtracts withdrawals', () => {
+  assert.equal(isEarnedWriterTransaction({ status: 'verified', type: 'donation' }), true);
+  assert.equal(isEarnedWriterTransaction({ status: 'paid', type: 'story_purchase' }), true);
+  assert.equal(isEarnedWriterTransaction({ status: 'pending_gateway', type: 'donation' }), false);
+  assert.equal(isEarnedWriterTransaction({ status: 'verified', type: 'subscription' }), false);
+
+  const summary = calculateWriterEarningsSummary(
+    [
+      { amount: 250, status: 'verified', type: 'donation' },
+      { amount: 100, status: 'paid', type: 'story_purchase' },
+      { amount: 500, status: 'pending_gateway', type: 'donation' },
+      { amount: 149, status: 'verified', type: 'subscription' },
+    ],
+    [
+      { amount: 100, status: 'paid' },
+      { amount: 50, status: 'pending' },
+      { amount: 200, status: 'rejected' },
+    ]
+  );
+  assert.deepEqual(summary, {
+    totalEarned: 350,
+    paidOut: 100,
+    pendingWithdraw: 50,
+    available: 200,
+  });
+
+  assert.ok(getTransactionSortMs('2026-12-23T12:00:00.000Z') > getTransactionSortMs({ seconds: 1000 }));
+});

@@ -1,10 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { ArrowUpRight, Check, Crown, CreditCard, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { createPaymentIntent, claimFreeTrialDirect } from '../../firebase/service';
 import { createGatewayPayment, startFreeTrialViaWorker, verifyGatewayPayment } from '../../firebase/paymentApi';
 import { friendlyFirebaseError } from '../../firebase/config';
-import { isSafeHttpUrl } from '../../utils/storyUtils';
+import { isActivePremium, isSafeHttpUrl } from '../../utils/storyUtils';
 
 const DEFAULT_SECUREPAY_MONTHLY_URL = 'https://securepaybd.xyz/product/HU9SDZELZAGYQKCY';
 
@@ -15,8 +15,7 @@ export const MembershipView: React.FC = () => {
   const [trxPlan, setTrxPlan] = useState<'monthly' | 'yearly'>('monthly');
   const [submitting, setSubmitting] = useState(false);
   const [startingTrial, setStartingTrial] = useState(false);
-  const [verifyingReturn, setVerifyingReturn] = useState(false);
-  const handledReturnRef = useRef(false);
+  const premiumActive = isActivePremium(profile);
 
   const monthly = settings.premiumMonthlyPrice || 149;
   const yearly = settings.premiumYearlyPrice || 1490;
@@ -27,61 +26,6 @@ export const MembershipView: React.FC = () => {
   const yearlyUrlRaw = (settings.paymentYearlyUrl || '').trim();
   const monthlyCheckoutUrl = isSafeHttpUrl(monthlyUrlRaw) ? monthlyUrlRaw : null;
   const yearlyCheckoutUrl = isSafeHttpUrl(yearlyUrlRaw) ? yearlyUrlRaw : null;
-
-  useEffect(() => {
-    if (handledReturnRef.current) return;
-    const params = new URLSearchParams(window.location.search);
-    const payStatus = params.get('payStatus');
-    if (!payStatus) return;
-
-    const cleanParams = () => {
-      const next = new URLSearchParams(window.location.search);
-      next.delete('payStatus');
-      next.delete('txId');
-      next.delete('transaction_id');
-      next.delete('trx_id');
-      const qs = next.toString();
-      window.history.replaceState(null, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
-    };
-
-    if (payStatus === 'cancel') {
-      handledReturnRef.current = true;
-      cleanParams();
-      notify('পেমেন্টটি বাতিল করা হয়েছে। আপনি চাইলে আবার চেষ্টা করতে পারেন।', 'info');
-      return;
-    }
-
-    if (payStatus !== 'success') return;
-    const returnedTrx = (params.get('transaction_id') || params.get('trx_id') || '').trim();
-    const returnedTxId = (params.get('txId') || '').trim();
-
-    if (!user || !workerUrl || !returnedTrx) {
-      if (payStatus === 'success' && !returnedTrx) {
-        handledReturnRef.current = true;
-        cleanParams();
-        notify('পেমেন্ট সম্পন্ন হয়ে থাকলে নিচের ফর্মে আপনার TrxID জমা দিন।', 'info');
-      }
-      return;
-    }
-
-    handledReturnRef.current = true;
-    setVerifyingReturn(true);
-    verifyGatewayPayment(workerUrl, returnedTrx, returnedTxId)
-      .then(async (res) => {
-        if (res.ok && res.autoApproved) {
-          await refreshProfile();
-          notify('অভিনন্দন! আপনার পেমেন্ট স্বয়ংক্রিয়ভাবে যাচাই হয়েছে এবং প্রিমিয়াম চালু হয়েছে।', 'success');
-        } else if (res.ok) {
-          notify('আপনার পেমেন্ট SecurePay BD-তে নিশ্চিত হয়েছে। অ্যাডমিন দ্রুত প্রিমিয়াম চালু করবেন।', 'success');
-        } else {
-          notify(res.message || res.error || 'অটো-যাচাই সম্পন্ন হয়নি। নিচে TrxID জমা দিন।', 'warning');
-        }
-      })
-      .finally(() => {
-        setVerifyingReturn(false);
-        cleanParams();
-      });
-  }, [user, workerUrl, notify, refreshProfile]);
 
   const handlePayNow = async (plan: 'monthly' | 'yearly') => {
     if (!requireAuth() || !user || !profile) return;
@@ -145,13 +89,15 @@ export const MembershipView: React.FC = () => {
     if (profile.freeTrialUsed) {
       return notify('আপনি ইতিমধ্যে আপনার ৩ দিনের ফ্রি ট্রায়াল ব্যবহার করেছেন।', 'warning');
     }
-    if (profile.membershipTier === 'premium') {
+    if (premiumActive) {
       return notify('আপনার প্রিমিয়াম সদস্যপদ ইতিমধ্যে চালু আছে।', 'info');
     }
     setStartingTrial(true);
+    let workerStatus: number | undefined;
     try {
       if (workerUrl) {
         const res = await startFreeTrialViaWorker(workerUrl);
+        workerStatus = res.status;
         if (res.ok) {
           await refreshProfile();
           notify('অভিনন্দন! আপনার ৩ দিনের ফ্রি ট্রায়াল চালু হয়েছে।', 'success');
@@ -169,7 +115,17 @@ export const MembershipView: React.FC = () => {
       await refreshProfile();
       notify('অভিনন্দন! আপনার ৩ দিনের ফ্রি ট্রায়াল চালু হয়েছে।', 'success');
     } catch (err) {
-      notify(friendlyFirebaseError(err), 'error');
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'permission-denied') {
+        notify(
+          workerStatus === 404
+            ? 'ফ্রি ট্রায়াল চালু করতে অ্যাডমিনকে নতুন Cloudflare Worker (worker.js) অথবা Firebase-এ সর্বশেষ firestore.rules ডিপ্লয় করতে হবে।'
+            : 'ফ্রি ট্রায়াল চালুর অনুমতি পাওয়া যায়নি। Firebase-এ সর্বশেষ firestore.rules ডিপ্লয় করুন অথবা Worker আপডেট করুন।',
+          'error'
+        );
+      } else {
+        notify(friendlyFirebaseError(err), 'error');
+      }
     } finally {
       setStartingTrial(false);
     }
@@ -228,9 +184,7 @@ export const MembershipView: React.FC = () => {
       <div className="rounded-2xl border border-[var(--gg-brand)]/35 bg-[var(--gg-brand-soft)] p-4 flex items-start gap-3">
         <ShieldCheck className="w-5 h-5 text-[var(--gg-brand)] shrink-0 mt-0.5" aria-hidden="true" />
         <p className="text-sm text-[var(--gg-ink-soft)] leading-relaxed">
-          {verifyingReturn ? (
-            <strong className="text-[var(--gg-ink)]">আপনার পেমেন্ট স্বয়ংক্রিয়ভাবে যাচাই করা হচ্ছে…</strong>
-          ) : workerUrl ? (
+          {workerUrl ? (
             <>
               <strong className="text-[var(--gg-ink)]">স্বয়ংক্রিয় পেমেন্ট চালু আছে:</strong> পছন্দের প্ল্যানে ক্লিক করলে সঠিক মূল্যসহ{' '}
               <strong>SecurePay BD</strong> পেমেন্ট পেইজে নিয়ে যাবে এবং পেমেন্ট শেষে প্রিমিয়াম স্বয়ংক্রিয়ভাবে চালু হবে।
@@ -277,14 +231,14 @@ export const MembershipView: React.FC = () => {
             ৩ দিনের ফ্রি ট্রায়াল (প্রতি ইউজার ১ বার)
           </p>
           <p className="text-xs text-[var(--gg-ink-soft)] leading-relaxed">
-            {profile?.membershipTier === 'premium'
-              ? `আপনার প্রিমিয়াম সদস্যপদ ইতিমধ্যে চালু আছে${profile.membershipExpiry ? ` (মেয়াদ: ${new Date(profile.membershipExpiry).toLocaleDateString('bn-BD')})` : ''}।`
+            {premiumActive
+              ? `আপনার প্রিমিয়াম সদস্যপদ ইতিমধ্যে চালু আছে${profile?.membershipExpiry ? ` (মেয়াদ: ${new Date(profile.membershipExpiry).toLocaleDateString('bn-BD')})` : ''}।`
               : profile?.freeTrialUsed
                 ? 'আপনি ইতিমধ্যে আপনার ১ বারের ফ্রি ট্রায়াল ব্যবহার করেছেন।'
                 : 'পেমেন্ট ছাড়াই ৩ দিন বিজ্ঞাপনমুক্ত পাঠ ও সকল প্রিমিয়াম গল্প উপভোগ করুন। একজন ব্যবহারকারী একবারই নিতে পারবেন।'}
           </p>
         </div>
-        {profile?.membershipTier === 'premium' ? (
+        {premiumActive ? (
           <span className="px-4 py-2 rounded-xl bg-[var(--gg-brand)]/15 text-[var(--gg-brand)] text-xs font-bold shrink-0 text-center">
             প্রিমিয়াম সক্রিয়
           </span>
@@ -317,7 +271,7 @@ export const MembershipView: React.FC = () => {
             </ul>
           </div>
           <p className="text-xs font-semibold text-[var(--gg-muted)] text-center py-2.5 rounded-xl bg-[var(--gg-surface-alt)]">
-            {profile?.membershipTier === 'premium' ? 'ফ্রি প্ল্যান' : 'বর্তমান প্ল্যান'}
+            {premiumActive ? 'ফ্রি প্ল্যান' : 'বর্তমান প্ল্যান'}
           </p>
         </div>
 
