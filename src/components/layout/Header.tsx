@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, ShieldCheck, SunMedium, Moon, BookOpenText, Download, MessageCircle } from 'lucide-react';
+import { BadgeCheck, Bell, ShieldCheck, SunMedium, Moon, BookOpenText, Download, MessageCircle, Crown } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { DEFAULT_LOGO_PATH } from '../../firebase/config';
-import { isStaffRole } from '../../utils/storyUtils';
+import { hasPremiumBadge, hasVerificationBadge, isStaffRole } from '../../utils/storyUtils';
 import { usePWAInstall } from '../../utils/pwa';
 import { Modal } from '../ui/Modal';
 import type { AppView } from '../../types';
@@ -199,12 +199,15 @@ export const Header: React.FC = () => {
               onClick={() => navigate('notifications')}
               className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-[var(--gg-ink-soft)] hover:bg-[var(--gg-brand-soft)] hover:text-[var(--gg-brand)] transition-colors shrink-0"
               aria-label={`Notifications${unreadNotifCount ? ` (${unreadNotifCount} unread)` : ''}`}
+              title={unreadNotifCount ? `${unreadNotifCount}টি অপঠিত নোটিফিকেশন` : 'নোটিফিকেশন'}
             >
               <Bell className="w-4 h-4" />
               {unreadNotifCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-[var(--gg-danger)] text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                  {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
-                </span>
+                <span
+                  data-testid="notif-unread-dot"
+                  className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-[var(--gg-danger)] ring-2 ring-[var(--gg-surface)]"
+                  aria-hidden="true"
+                />
               )}
             </button>
           )}
@@ -212,9 +215,17 @@ export const Header: React.FC = () => {
           <button
             type="button"
             onClick={() => (user ? openProfileModal() : openAuthModal('login'))}
-            className="px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap shrink-0 max-w-[110px] sm:max-w-[120px] truncate"
+            className="inline-flex items-center gap-1 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap shrink-0 max-w-[130px]"
           >
-            {user ? (profile?.name || user.displayName || 'Account').split(' ')[0] : 'লগইন'}
+            <span className="truncate">
+              {user ? (profile?.name || user.displayName || 'Account').split(' ')[0] : 'লগইন'}
+            </span>
+            {user && hasPremiumBadge(profile) && (
+              <Crown className="w-3.5 h-3.5 text-[#f4d18c] shrink-0" aria-label="Premium member" />
+            )}
+            {user && hasVerificationBadge(profile) && (
+              <BadgeCheck className="w-3.5 h-3.5 text-sky-200 shrink-0" aria-label="Verified badge" />
+            )}
           </button>
         </div>
       </div>

@@ -8,9 +8,11 @@ import {
   fetchBookmarkIds,
   fetchFollowingIds,
   fetchMyNotifications,
+  fetchMyPurchasedTransactions,
   fetchPublishedStories,
   fetchUserProfile,
   likeStoryAtomic,
+  subscribeMyNotifications,
   subscribePublishedStories,
   toggleBookmarkDoc,
   toggleFollowWriter,
@@ -21,6 +23,7 @@ import type {
   AppSettings,
   AppView,
   ConfirmOptions,
+  PaymentTransaction,
   ReadingProgress,
   Story,
   ThemeMode,
@@ -36,7 +39,7 @@ import {
 } from '../utils/offlineCache';
 import { applyServiceWorkerUpdate, registerServiceWorker } from '../utils/pwa';
 import { audioReader } from '../utils/tts';
-import { isStaffRole } from '../utils/storyUtils';
+import { countUnreadNotifications, isStaffRole } from '../utils/storyUtils';
 import {
   buildRouteUrl,
   createEmptyRoute,
@@ -83,6 +86,8 @@ interface AppContextValue {
   notifications: AppNotification[];
   unreadNotifCount: number;
   refreshNotifications: () => Promise<void>;
+  myPurchases: PaymentTransaction[];
+  refreshMyPurchases: () => Promise<void>;
   favorites: Set<string>;
   toggleFavorite: (storyId: string) => void;
   blockedUsers: Set<string>;
@@ -125,6 +130,9 @@ interface AppContextValue {
   donateTarget: { authorId: string; authorName: string } | null;
   openDonateModal: (target: AppContextValue['donateTarget']) => void;
   closeDonateModal: () => void;
+  purchaseTarget: { story: Story; isSeries: boolean } | null;
+  openPurchaseModal: (target: AppContextValue['purchaseTarget']) => void;
+  closePurchaseModal: () => void;
   swUpdateReady: boolean;
   applyUpdate: () => void;
   requireAuth: () => boolean;
@@ -174,6 +182,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [following, setFollowing] = useState<Set<string>>(new Set());
   const [history, setHistory] = useState<Record<string, ReadingProgress>>(() => getReadingHistory());
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  const [myPurchases, setMyPurchases] = useState<PaymentTransaction[]>([]);
 
   const [favorites, setFavorites] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]')); } catch { return new Set(); }
@@ -195,6 +204,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [supportModalOpen, setSupportModalOpen] = useState(false);
   const [reportTarget, setReportTarget] = useState<AppContextValue['reportTarget']>(null);
   const [donateTarget, setDonateTarget] = useState<AppContextValue['donateTarget']>(null);
+  const [purchaseTarget, setPurchaseTarget] = useState<AppContextValue['purchaseTarget']>(null);
   const [swUpdateReady, setSwUpdateReady] = useState(false);
 
   const notify = useCallback((message: string, type: ToastItem['type'] = 'info') => {
@@ -313,6 +323,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const refreshMyPurchases = useCallback(async () => {
+    if (!auth.currentUser) {
+      setMyPurchases([]);
+      return;
+    }
+    try {
+      const list = await fetchMyPurchasedTransactions(auth.currentUser.uid);
+      setMyPurchases(list);
+    } catch {
+      // Ignore if offline
+    }
+  }, []);
+
   const refreshProfile = useCallback(async () => {
     const u = auth.currentUser;
     if (!u) {
@@ -349,8 +372,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     let active = true;
+    let unsubNotifs: (() => void) | null = null;
     const unsub = onAuthStateChanged(auth, async (u) => {
       if (!active) return;
+      if (unsubNotifs) {
+        unsubNotifs();
+        unsubNotifs = null;
+      }
       setUser(u);
       if (u) {
         await refreshProfile();
@@ -363,12 +391,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } catch {
           // Ignore subcollection error if offline
         }
+        await refreshMyPurchases();
         await refreshNotifications();
+        if (active) {
+          unsubNotifs = subscribeMyNotifications(
+            u.uid,
+            (list) => {
+              if (active) setNotifications(list);
+            },
+            () => {
+              // Non-fatal fallback; manual refresh still works
+            }
+          );
+        }
       } else {
         setProfile(null);
         setBookmarks(new Set());
         setFollowing(new Set());
         setNotifications([]);
+        setMyPurchases([]);
       }
       if (active) setAuthReady(true);
     });
@@ -418,10 +459,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     return () => {
       active = false;
+      if (unsubNotifs) unsubNotifs();
       unsub();
       unsubStories();
     };
-  }, [notify, refreshAds, refreshNotifications, refreshProfile, refreshSettings]);
+  }, [notify, refreshAds, refreshMyPurchases, refreshNotifications, refreshProfile, refreshSettings]);
 
   // Keep browser & installed PWA Back/Forward buttons synced with SPA views
   useEffect(() => {
@@ -716,7 +758,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [notify]);
 
   const unreadNotifCount = useMemo(
-    () => notifications.filter((n) => !n.read).length,
+    () => countUnreadNotifications(notifications),
     [notifications]
   );
 
@@ -750,6 +792,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     notifications,
     unreadNotifCount,
     refreshNotifications,
+    myPurchases,
+    refreshMyPurchases,
     favorites,
     toggleFavorite,
     blockedUsers,
@@ -786,6 +830,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     donateTarget,
     openDonateModal: (target) => setDonateTarget(target),
     closeDonateModal: () => setDonateTarget(null),
+    purchaseTarget,
+    openPurchaseModal: (target) => setPurchaseTarget(target),
+    closePurchaseModal: () => setPurchaseTarget(null),
     swUpdateReady,
     applyUpdate: applyServiceWorkerUpdate,
     requireAuth,

@@ -17,7 +17,7 @@ import { AdminPanelView } from './components/views/AdminPanelView';
 import { InfoPageView } from './components/views/InfoPagesView';
 import { AuthModal } from './components/modals/AuthModal';
 import { StaffAuthModal } from './components/modals/StaffAuthModal';
-import { DonateModal, ProfileModal, ReportModal, SupportModal } from './components/modals/UserModals';
+import { DonateModal, ProfileModal, PurchaseModal, ReportModal, SupportModal } from './components/modals/UserModals';
 import { DailyWelcomeAdModal } from './components/modals/DailyWelcomeAdModal';
 import { ToastContainer } from './components/ui/Toast';
 import { ConfirmDialog, Modal } from './components/ui/Modal';
@@ -41,6 +41,7 @@ const AppShell: React.FC = () => {
     notify,
     refreshProfile,
     refreshNotifications,
+    refreshMyPurchases,
     swUpdateReady,
     applyUpdate,
   } = useApp();
@@ -98,11 +99,11 @@ const AppShell: React.FC = () => {
     verifyGatewayPayment(workerUrl, returnedTrx, returnedTxId)
       .then(async (res) => {
         if (res.ok && res.autoApproved) {
-          await Promise.all([refreshProfile(), refreshNotifications()]);
+          await Promise.all([refreshProfile(), refreshNotifications(), refreshMyPurchases()]);
           notify(
             view === 'membership'
               ? 'অভিনন্দন! আপনার পেমেন্ট স্বয়ংক্রিয়ভাবে যাচাই হয়েছে এবং প্রিমিয়াম চালু হয়েছে।'
-              : 'ধন্যবাদ! আপনার পেমেন্ট/সহায়তা স্বয়ংক্রিয়ভাবে যাচাই সম্পন্ন হয়েছে।',
+              : 'ধন্যবাদ! আপনার পেমেন্ট যাচাই সম্পন্ন হয়েছে।',
             'success'
           );
         } else if (res.ok) {
@@ -114,7 +115,7 @@ const AppShell: React.FC = () => {
       .finally(() => {
         cleanParams();
       });
-  }, [user, settings.paymentWorkerUrl, view, notify, refreshProfile, refreshNotifications]);
+  }, [user, settings.paymentWorkerUrl, view, notify, refreshProfile, refreshNotifications, refreshMyPurchases]);
 
   const showNoticeModal = !!(
     settings.noticeActive &&
@@ -296,6 +297,7 @@ const AppShell: React.FC = () => {
       <SupportModal />
       <ReportModal />
       <DonateModal />
+      <PurchaseModal />
       {confirmState && (
         <ConfirmDialog
           title={confirmState.title}

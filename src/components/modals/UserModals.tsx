@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { updateProfile } from 'firebase/auth';
-import { BadgeCheck, ShieldCheck, Crown, LogOut } from 'lucide-react';
+import { BadgeCheck, Bell, Crown, Lock, LogOut, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
   fetchPublicProfile,
@@ -13,7 +13,7 @@ import {
 } from '../../firebase/service';
 import { createGatewayPayment, verifyGatewayPayment } from '../../firebase/paymentApi';
 import type { SupportMessage } from '../../types';
-import { isSafeHttpUrl, isStaffRole } from '../../utils/storyUtils';
+import { hasPremiumBadge, hasVerificationBadge, isSafeHttpUrl, isStaffRole } from '../../utils/storyUtils';
 import { friendlyFirebaseError } from '../../firebase/config';
 import { Modal } from '../ui/Modal';
 
@@ -27,6 +27,7 @@ export const ProfileModal: React.FC = () => {
     refreshStories,
     navigate,
     openSupportModal,
+    unreadNotifCount,
     logout,
     notify,
   } = useApp();
@@ -72,14 +73,29 @@ export const ProfileModal: React.FC = () => {
     }
   };
 
+  const showVerified = hasVerificationBadge(profile);
+  const showPremium = hasPremiumBadge(profile);
+
   return (
     <Modal title={profile.name} eyebrow={`${profile.role} Account`} onClose={closeProfileModal}>
       <div className="space-y-4">
-        <div className="text-xs text-[var(--gg-muted)] space-y-1">
-          <p className="flex items-center gap-1.5">
+        <div className="text-xs text-[var(--gg-muted)] space-y-1.5">
+          <p className="flex flex-wrap items-center gap-1.5">
             <span>{profile.email}</span>
-            {profile.verified && <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" />}
+            {showVerified && (
+              <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" aria-label="Verified badge" />
+            )}
+            {showPremium && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[var(--gg-gold-soft)] text-[var(--gg-gold)] text-[11px] font-bold">
+                <Crown className="w-3 h-3" aria-hidden="true" /> প্রিমিয়াম
+              </span>
+            )}
           </p>
+          {showPremium && profile.membershipExpiry && (
+            <p className="text-[11px] text-[var(--gg-gold)]">
+              প্রিমিয়াম মেয়াদ: {new Date(profile.membershipExpiry).toLocaleDateString('bn-BD')}
+            </p>
+          )}
           <p className="font-mono-num break-all">UID: {profile.uid}</p>
         </div>
 
@@ -130,6 +146,16 @@ export const ProfileModal: React.FC = () => {
             className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[var(--gg-gold-soft)] text-[var(--gg-gold)] text-sm font-semibold"
           >
             <Crown className="w-4 h-4" /> প্রিমিয়াম
+          </button>
+          <button
+            type="button"
+            onClick={() => { closeProfileModal(); navigate('notifications'); }}
+            className="relative inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border border-[var(--gg-line)] text-sm font-semibold"
+          >
+            <Bell className="w-4 h-4" /> নোটিফিকেশন
+            {unreadNotifCount > 0 && (
+              <span className="w-2.5 h-2.5 rounded-full bg-[var(--gg-danger)] shrink-0" aria-label={`${unreadNotifCount} unread notifications`} />
+            )}
           </button>
           {isStaffRole(profile.role) && (
             <button
@@ -432,3 +458,157 @@ export const DonateModal: React.FC = () => {
     </Modal>
   );
 };
+
+export const PurchaseModal: React.FC = () => {
+  const {
+    purchaseTarget,
+    closePurchaseModal,
+    user,
+    profile,
+    settings,
+    requireAuth,
+    refreshMyPurchases,
+    refreshNotifications,
+    notify,
+  } = useApp();
+  const [provider, setProvider] = useState<'bkash' | 'nagad' | 'card'>('bkash');
+  const [trxId, setTrxId] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  if (!purchaseTarget) return null;
+
+  const { story, isSeries } = purchaseTarget;
+  const amount = Math.max(10, Math.round(Number(story.price) || 0));
+  const titleLabel = isSeries ? story.seriesTitle || story.title : story.title;
+  const workerUrlRaw = (settings.paymentWorkerUrl || '').trim();
+  const workerUrl = isSafeHttpUrl(workerUrlRaw) ? workerUrlRaw : '';
+  const fallbackCheckoutRaw = (settings.paymentMonthlyUrl || '').trim();
+  const fallbackCheckoutUrl = isSafeHttpUrl(fallbackCheckoutRaw) ? fallbackCheckoutRaw : null;
+
+  const handlePurchase = async () => {
+    if (!requireAuth() || !user || !profile) return;
+    if (!amount || amount <= 0) {
+      return notify('এই লেখাটির মূল্য নির্ধারিত হয়নি।', 'warning');
+    }
+    const cleanRef = trxId.trim().slice(0, 120);
+    setSubmitting(true);
+    try {
+      const txId = await createPaymentIntent({
+        userId: user.uid,
+        userName: profile.name,
+        type: 'story_purchase',
+        provider,
+        amount,
+        currency: 'BDT',
+        targetId: story.id,
+        writerId: story.authorId,
+        ...(story.seriesKey ? { seriesKey: story.seriesKey } : {}),
+        ...(cleanRef ? { referenceId: cleanRef } : {}),
+      });
+
+      if (cleanRef && workerUrl) {
+        const res = await verifyGatewayPayment(workerUrl, cleanRef, txId);
+        if (res.ok && res.autoApproved) {
+          setTrxId('');
+          await Promise.all([refreshMyPurchases(), refreshNotifications()]);
+          notify(`অভিনন্দন! "${titleLabel}" সফলভাবে আনলক হয়েছে।`, 'success');
+          closePurchaseModal();
+          return;
+        }
+      }
+
+      if (!cleanRef && workerUrl) {
+        const gwRes = await createGatewayPayment(workerUrl, {
+          type: 'story_purchase',
+          amount,
+          provider,
+          targetId: story.id,
+          txId,
+          cusName: profile.name,
+          returnBaseUrl: `${window.location.origin}${window.location.pathname}`,
+        });
+        if (gwRes.ok && gwRes.payment_url) {
+          closePurchaseModal();
+          window.location.assign(gwRes.payment_url);
+          return;
+        }
+      }
+
+      if (!cleanRef && fallbackCheckoutUrl) {
+        closePurchaseModal();
+        window.location.assign(fallbackCheckoutUrl);
+        return;
+      }
+
+      setTrxId('');
+      notify(
+        cleanRef
+          ? `পেমেন্ট TrxID (${cleanRef}) জমা হয়েছে। অ্যাডমিন যাচাই করলে লেখা/সিরিজ আনলক হবে।`
+          : `ক্রয় অনুরোধ (${txId.slice(0, 8)}) সংরক্ষিত হয়েছে।`,
+        'success'
+      );
+      closePurchaseModal();
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={isSeries ? 'পেইড সিরিজ কিনুন' : 'পেইড লেখা কিনুন'}
+      eyebrow={`লেখক: ${story.author}`}
+      onClose={closePurchaseModal}
+      maxWidth="max-w-md"
+    >
+      <div className="space-y-4">
+        <div className="rounded-xl border border-[var(--gg-gold)]/40 bg-[var(--gg-gold-soft)] p-3.5 space-y-1">
+          <p className="font-literary font-bold text-base text-[var(--gg-ink)] flex items-center gap-1.5">
+            <Lock className="w-4 h-4 text-[var(--gg-gold)] shrink-0" aria-hidden="true" />
+            {titleLabel}
+          </p>
+          <p className="text-sm font-bold text-[var(--gg-gold)] tabular-nums">
+            মূল্য: ৳{amount} {isSeries ? '(সম্পূর্ণ সিরিজ)' : ''}
+          </p>
+          <p className="text-xs text-[var(--gg-ink-soft)] leading-relaxed">
+            প্রিমিয়াম সদস্যপদ থাকলেও পেইড সিরিজ ও পেইড গল্প আলাদাভাবে কিনতে হয়। একবার কিনলে স্থায়ীভাবে পড়তে পারবেন।
+          </p>
+        </div>
+
+        <select
+          aria-label="পেমেন্ট মাধ্যম"
+          value={provider}
+          onChange={(e) => setProvider(e.target.value as 'bkash' | 'nagad' | 'card')}
+          className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+        >
+          <option value="bkash">bKash</option>
+          <option value="nagad">Nagad</option>
+          <option value="card">Card</option>
+        </select>
+
+        <input
+          type="text"
+          value={trxId}
+          onChange={(e) => setTrxId(e.target.value)}
+          placeholder="ইতিমধ্যে পেমেন্ট করে থাকলে TrxID লিখুন (ঐচ্ছিক)"
+          className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-xs"
+        />
+
+        <button
+          type="button"
+          disabled={submitting}
+          onClick={handlePurchase}
+          className="w-full py-2.5 rounded-xl bg-[var(--gg-gold)] text-[#112e25] text-sm font-bold hover:opacity-90 disabled:opacity-50"
+        >
+          {submitting
+            ? 'প্রসেস হচ্ছে…'
+            : trxId.trim()
+              ? 'TrxID জমা দিন ও আনলক করুন'
+              : `৳${amount} দিয়ে কিনুন`}
+        </button>
+      </div>
+    </Modal>
+  );
+};
+

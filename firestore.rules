@@ -386,7 +386,28 @@ service cloud.firestore {
     // ---- NOTIFICATIONS ----
     match /notifications/{notifId} {
       allow read: if (activeUser() && resource.data.userId == request.auth.uid) || isAdmin();
-      allow create: if isAdmin();
+      allow create: if isAdmin()
+        || (
+          isModerator()
+          && request.resource.data.type == 'moderation'
+          && request.resource.data.read == false
+          && validText(request.resource.data.title, 1, 140)
+          && validText(request.resource.data.body, 1, 600)
+        )
+        || (
+          isValidId(notifId)
+          && activeUser()
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.userId is string
+          && request.resource.data.userId != request.auth.uid
+          && request.resource.data.type in ['comment', 'follow', 'message']
+          && request.resource.data.read == false
+          && validText(request.resource.data.title, 1, 140)
+          && validText(request.resource.data.body, 1, 300)
+          && request.resource.data.keys().hasOnly([
+            'userId', 'senderId', 'type', 'title', 'body', 'linkView', 'linkId', 'read', 'createdAt'
+          ])
+        );
       allow update: if isValidId(notifId)
         && activeUser()
         && resource.data.userId == request.auth.uid

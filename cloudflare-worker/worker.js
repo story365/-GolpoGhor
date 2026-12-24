@@ -461,6 +461,23 @@ async function finalizeApprovedTransaction({ env, sa, accessToken, txId, txDoc, 
         createdAt: nowIso,
       });
     }
+    if (txDoc.userId && SAFE_ID_RE.test(txDoc.userId)) {
+      const linkView = txDoc.type === 'story_purchase' ? (txDoc.seriesKey ? 'series' : 'reader') : 'home';
+      const linkId = txDoc.type === 'story_purchase' ? String(txDoc.seriesKey || txDoc.targetId || '') : '';
+      await fsCreateDoc(env, sa, accessToken, 'notifications', {
+        userId: txDoc.userId,
+        type: 'payment',
+        title: txDoc.type === 'story_purchase' ? 'পেইড সিরিজ/গল্প আনলক হয়েছে!' : 'আপনার সহায়তা সম্পন্ন হয়েছে!',
+        body:
+          txDoc.type === 'story_purchase'
+            ? `আপনার পেমেন্ট (৳${paidAmount}) স্বয়ংক্রিয়ভাবে যাচাই হয়েছে। এখন আপনি সম্পূর্ণ লেখা/সিরিজ পড়তে পারবেন।`
+            : `আপনার ৳${paidAmount} সহায়তা সফলভাবে লেখকের ড্যাশবোর্ডে যুক্ত হয়েছে।`,
+        linkView,
+        ...(linkId ? { linkId } : {}),
+        read: false,
+        createdAt: nowIso,
+      });
+    }
   }
 
   return { approved: true, alreadyVerified: false, paidAmount, paymentMethod: normalizedProvider };
@@ -498,6 +515,7 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
   // Authoritative server-side amount lookup (never trust client-supplied prices for plans/stories)
   let amount = 0;
   let writerId = type === 'donation' ? targetId : '';
+  let seriesKey = '';
   if (type === 'subscription') {
     if (sa && accessToken) {
       const appSettings = await fsGetDoc(env, sa, accessToken, 'settings/app');
@@ -520,6 +538,9 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
     if (typeof storyDoc.authorId === 'string' && SAFE_ID_RE.test(storyDoc.authorId)) {
       writerId = storyDoc.authorId;
     }
+    if (typeof storyDoc.seriesKey === 'string' && storyDoc.seriesKey.trim()) {
+      seriesKey = storyDoc.seriesKey.trim().slice(0, 128);
+    }
   } else {
     const rawAmt = Number(body.amount);
     if (!Number.isFinite(rawAmt) || rawAmt < 20 || rawAmt > 100000) {
@@ -538,6 +559,7 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
       const patch = {};
       if (Number(existing.amount) !== amount) patch.amount = amount;
       if (writerId && existing.writerId !== writerId) patch.writerId = writerId;
+      if (seriesKey && existing.seriesKey !== seriesKey) patch.seriesKey = seriesKey;
       if (Object.keys(patch).length > 0) {
         await fsPatchDoc(env, sa, accessToken, `transactions/${txId}`, patch);
       }
@@ -558,6 +580,7 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
           status: 'pending_gateway',
           targetId,
           ...(writerId ? { writerId } : {}),
+          ...(seriesKey ? { seriesKey } : {}),
           createdAt: new Date().toISOString(),
         },
         txId
@@ -779,7 +802,7 @@ async function handleStartTrial(request, env, corsHeaders) {
     userId: authUser.uid,
     type: 'subscription',
     title: '৩ দিনের ফ্রি ট্রায়াল চালু হয়েছে!',
-    body: 'অভিনন্দন! আগামী ৩ দিন আপনি সকল প্রিমিয়াম সুবিধা উপভোগ করতে পারবেন।',
+    body: 'অভিনন্দন! আগামী ৩ দিন আপনি বিজ্ঞাপনমুক্ত সাইট, প্রিমিয়াম ব্যাজ ও ভেরিফিকেশন ব্যাজ উপভোগ করতে পারবেন। (পেইড সিরিজ আলাদাভাবে কিনতে হবে।)',
     linkView: 'membership',
     read: false,
     createdAt: nowIso,

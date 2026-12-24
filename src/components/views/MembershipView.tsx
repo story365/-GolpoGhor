@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Check, Crown, CreditCard, ShieldCheck } from 'lucide-react';
+import { ArrowUpRight, BadgeCheck, Check, Crown, CreditCard, Lock, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { createPaymentIntent, claimFreeTrialDirect } from '../../firebase/service';
 import { createGatewayPayment, startFreeTrialViaWorker, verifyGatewayPayment } from '../../firebase/paymentApi';
 import { friendlyFirebaseError } from '../../firebase/config';
-import { isActivePremium, isSafeHttpUrl } from '../../utils/storyUtils';
+import { hasPremiumBadge, hasVerificationBadge, isActivePremium, isSafeHttpUrl } from '../../utils/storyUtils';
 
 const DEFAULT_SECUREPAY_MONTHLY_URL = 'https://securepaybd.xyz/product/HU9SDZELZAGYQKCY';
 
@@ -176,7 +176,16 @@ export const MembershipView: React.FC = () => {
         <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">Commercial & Monetization</p>
         <h1 className="font-literary text-3xl md:text-4xl font-bold">গল্পঘর প্রিমিয়াম সদস্যপদ</h1>
         <p className="text-sm text-[var(--gg-muted)] mt-2 leading-relaxed">
-          বিজ্ঞাপনমুক্ত পাঠ, প্রিমিয়াম ধারাবাহিক গল্প এবং লেখকদের সরাসরি সহায়তা করার সুবিধা।
+          সম্পূর্ণ বিজ্ঞাপনমুক্ত সাইট, প্রিমিয়াম ব্যাজ, ভেরিফিকেশন ব্যাজ এবং ভবিষ্যতে লেভেল সিস্টেম চালু হলে লেভেল-আপ সুবিধা।
+        </p>
+      </div>
+
+      {/* Paid Series Exclusion Notice */}
+      <div className="rounded-2xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] p-4 flex items-start gap-3">
+        <Lock className="w-5 h-5 text-[var(--gg-gold)] shrink-0 mt-0.5" aria-hidden="true" />
+        <p className="text-sm text-[var(--gg-ink-soft)] leading-relaxed">
+          <strong className="text-[var(--gg-ink)]">গুরুত্বপূর্ণ তথ্য:</strong> প্রিমিয়াম সদস্যপদের মাধ্যমে{' '}
+          <strong>পেইড সিরিজ বা পেইড গল্প পড়া যাবে না</strong>। পেইড সিরিজ পড়তে হলে আলাদাভাবে সেই সিরিজ কিনতে হবে।
         </p>
       </div>
 
@@ -235,8 +244,22 @@ export const MembershipView: React.FC = () => {
               ? `আপনার প্রিমিয়াম সদস্যপদ ইতিমধ্যে চালু আছে${profile?.membershipExpiry ? ` (মেয়াদ: ${new Date(profile.membershipExpiry).toLocaleDateString('bn-BD')})` : ''}।`
               : profile?.freeTrialUsed
                 ? 'আপনি ইতিমধ্যে আপনার ১ বারের ফ্রি ট্রায়াল ব্যবহার করেছেন।'
-                : 'পেমেন্ট ছাড়াই ৩ দিন বিজ্ঞাপনমুক্ত পাঠ ও সকল প্রিমিয়াম গল্প উপভোগ করুন। একজন ব্যবহারকারী একবারই নিতে পারবেন।'}
+                : 'পেমেন্ট ছাড়াই ৩ দিন বিজ্ঞাপনমুক্ত সাইট, প্রিমিয়াম ব্যাজ ও ভেরিফিকেশন ব্যাজ উপভোগ করুন। (পেইড সিরিজ এতে অন্তর্ভুক্ত নয়।)'}
           </p>
+          {(hasPremiumBadge(profile) || hasVerificationBadge(profile)) && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              {hasPremiumBadge(profile) && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--gg-surface)] border border-[var(--gg-gold)]/40 text-[var(--gg-gold)] text-[11px] font-bold">
+                  <Crown className="w-3 h-3" aria-hidden="true" /> প্রিমিয়াম ব্যাজ সক্রিয়
+                </span>
+              )}
+              {hasVerificationBadge(profile) && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--gg-surface)] border border-[var(--gg-info)]/40 text-[var(--gg-info)] text-[11px] font-bold">
+                  <BadgeCheck className="w-3.5 h-3.5" aria-hidden="true" /> ভেরিফিকেশন ব্যাজ সক্রিয়
+                </span>
+              )}
+            </div>
+          )}
         </div>
         {premiumActive ? (
           <span className="px-4 py-2 rounded-xl bg-[var(--gg-brand)]/15 text-[var(--gg-brand)] text-xs font-bold shrink-0 text-center">
@@ -284,10 +307,14 @@ export const MembershipView: React.FC = () => {
               ৳{monthly} <span className="text-sm font-normal text-[var(--gg-muted)]">/ মাস</span>
             </p>
             <ul className="mt-5 space-y-2.5 text-sm text-[var(--gg-ink-soft)]">
-              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-brand)] shrink-0 mt-0.5" /> বিজ্ঞাপনমুক্ত পাঠের অভিজ্ঞতা</li>
-              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-brand)] shrink-0 mt-0.5" /> প্রিমিয়াম গল্প ও পর্বে প্রবেশাধিকার</li>
-              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-brand)] shrink-0 mt-0.5" /> প্রিমিয়াম মেম্বার ব্যাজ</li>
+              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-brand)] shrink-0 mt-0.5" /> সম্পূর্ণ বিজ্ঞাপনমুক্ত (Ads free) সাইট</li>
+              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-brand)] shrink-0 mt-0.5" /> প্রিমিয়াম ব্যাজ (Premium Badge)</li>
+              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-brand)] shrink-0 mt-0.5" /> ভেরিফিকেশন ব্যাজ (Verification Badge)</li>
+              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-brand)] shrink-0 mt-0.5" /> ভবিষ্যতে লেভেল সিস্টেম আসলে লেভেল-আপ সুবিধা</li>
             </ul>
+            <p className="mt-4 text-xs text-[var(--gg-muted)]">
+              * পেইড সিরিজ পড়তে হলে আলাদাভাবে কিনতে হবে।
+            </p>
           </div>
           <button
             type="button"
@@ -307,10 +334,13 @@ export const MembershipView: React.FC = () => {
               ৳{yearly} <span className="text-sm font-normal text-[var(--gg-muted)]">/ বছর</span>
             </p>
             <ul className="mt-5 space-y-2.5 text-sm text-[var(--gg-ink-soft)]">
-              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-gold)] shrink-0 mt-0.5" /> মাসিকের সকল প্রিমিয়াম সুবিধা</li>
-              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-gold)] shrink-0 mt-0.5" /> ২ মাস সমপরিমাণ সাশ্রয়</li>
-              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-gold)] shrink-0 mt-0.5" /> অগ্রাধিকার সাপোর্ট</li>
+              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-gold)] shrink-0 mt-0.5" /> মাসিকের সকল সুবিধা (Ads free, প্রিমিয়াম ও ভেরিফিকেশন ব্যাজ)</li>
+              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-gold)] shrink-0 mt-0.5" /> ভবিষ্যতে লেভেল সিস্টেম আসলে লেভেল-আপ সুবিধা</li>
+              <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-gold)] shrink-0 mt-0.5" /> ২ মাস সমপরিমাণ সাশ্রয় ও অগ্রাধিকার সাপোর্ট</li>
             </ul>
+            <p className="mt-4 text-xs text-[var(--gg-muted)]">
+              * পেইড সিরিজ পড়তে হলে আলাদাভাবে কিনতে হবে।
+            </p>
           </div>
           <button
             type="button"

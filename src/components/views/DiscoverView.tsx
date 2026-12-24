@@ -153,7 +153,7 @@ export const DiscoverView: React.FC = () => {
             >
               <option value="all">সব লেখা</option>
               <option value="free">বিনামূল্যে পঠনযোগ্য</option>
-              <option value="premium">প্রিমিয়াম</option>
+              <option value="premium">পেইড গল্প ও সিরিজ</option>
             </select>
           </label>
         </div>

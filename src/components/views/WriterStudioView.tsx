@@ -35,6 +35,7 @@ import {
   estimateReadingTime,
   formatStoryDate,
   groupSeriesAndStandalone,
+  hasVerificationBadge,
   isPartEligible,
   isSafeHttpUrl,
   normalizeHttpUrl,
@@ -755,7 +756,7 @@ export const WriterStudioView: React.FC = () => {
                     className="w-4 h-4 accent-[var(--gg-gold)]"
                   />
                   <Lock className="w-4 h-4 text-[var(--gg-gold)]" />
-                  এটি একটি পেইড / প্রিমিয়াম লেখা বা পর্ব করুন
+                  এটি একটি পেইড লেখা বা সিরিজ পর্ব করুন
                 </label>
                 {isPremium && (
                   <div className="grid sm:grid-cols-2 gap-3 items-center">
@@ -772,7 +773,7 @@ export const WriterStudioView: React.FC = () => {
                       />
                     </label>
                     <p className="text-xs text-[var(--gg-muted)] sm:pt-5">
-                      প্রিমিয়াম সদস্যরা এই লেখা পড়তে পারবেন। (রাইটারের নিজের লেখা ও অ্যাডমিনের জন্য সবসময় খোলা থাকে।)
+                      পেইড লেখা বা সিরিজ পড়তে পাঠকদের আলাদাভাবে কিনতে হবে (প্রিমিয়াম সদস্যপদে এটি অন্তর্ভুক্ত নয়)। রাইটার ও অ্যাডমিনের জন্য সবসময় খোলা থাকে।
                     </p>
                   </div>
                 )}
@@ -826,7 +827,7 @@ export const WriterStudioView: React.FC = () => {
                   আমার সিরিজসমূহ — Paid / Free করুন
                 </h2>
                 <p className="text-xs text-[var(--gg-muted)] mt-1">
-                  যেকোনো সিরিজের সব পর্ব একসাথে পেইড (প্রিমিয়াম) অথবা ফ্রি করতে পারবেন।
+                  যেকোনো সিরিজের সব পর্ব একসাথে পেইড অথবা ফ্রি করতে পারবেন। পেইড সিরিজ পড়তে পাঠককে আলাদাভাবে কিনতে হবে।
                 </p>
               </div>
               <div className="divide-y divide-[var(--gg-line)]">
@@ -956,10 +957,12 @@ export const WriterStudioView: React.FC = () => {
             </p>
           </div>
 
-          {profile?.verified ? (
+          {hasVerificationBadge(profile) ? (
             <p className="text-sm text-[var(--gg-brand)] font-semibold flex items-center gap-2">
               <BadgeCheck className="w-5 h-5 text-[var(--gg-info)]" />
-              আপনার অ্যাকাউন্টটি Verified Writer হিসেবে স্বীকৃত।
+              {profile?.verified
+                ? 'আপনার অ্যাকাউন্টটি Verified Writer হিসেবে স্বীকৃত।'
+                : 'আপনার প্রিমিয়াম সদস্যপদ সক্রিয় থাকায় ভেরিফিকেশন ব্যাজ চালু আছে।'}
             </p>
           ) : (
             <>

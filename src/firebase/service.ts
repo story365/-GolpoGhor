@@ -48,6 +48,8 @@ import {
   getTransactionSortMs,
   isEarnedWriterTransaction,
   isValidBannerAd,
+  isVerifiedStoryPurchase,
+  sortNotificationsNewestFirst,
 } from '../utils/storyUtils';
 
 // ---- SETTINGS ----
@@ -285,6 +287,20 @@ export async function toggleFollowWriter(uid: string, targetUid: string, isFollo
       setDoc(followingRef, { uid: targetUid, createdAt: serverTimestamp() }),
       setDoc(followerRef, { uid, createdAt: serverTimestamp() }),
     ]);
+    try {
+      await addDoc(collection(db, 'notifications'), {
+        userId: targetUid,
+        senderId: uid,
+        type: 'follow',
+        title: 'নতুন অনুসারী পেয়েছেন!',
+        body: 'একজন পাঠক আপনাকে ফলো করা শুরু করেছেন।',
+        linkView: 'studio',
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    } catch {
+      // Non-blocking notification
+    }
   }
 }
 
@@ -304,6 +320,28 @@ export async function addStoryComment(storyId: string, uid: string, name: string
   };
   if (parentId) payload.parentId = parentId;
   await addDoc(collection(db, 'stories', storyId, 'comments'), payload);
+  // Best-effort notification to the story author (non-blocking)
+  try {
+    const storySnap = await getDoc(doc(db, 'stories', storyId));
+    if (storySnap.exists()) {
+      const s = storySnap.data() as Story;
+      if (s.authorId && s.authorId !== uid) {
+        await addDoc(collection(db, 'notifications'), {
+          userId: s.authorId,
+          senderId: uid,
+          type: 'comment',
+          title: 'আপনার গল্পে নতুন মন্তব্য!',
+          body: `${name.slice(0, 80)} "${s.title}" গল্পে মন্তব্য করেছেন: ${text.slice(0, 120)}`,
+          linkView: 'reader',
+          linkId: storyId,
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch {
+    // Non-blocking if rules restrict client notifications
+  }
 }
 
 export async function editStoryComment(storyId: string, commentId: string, text: string): Promise<void> {
@@ -451,6 +489,22 @@ export async function sendDirectMessage(
     text: text.slice(0, 2000),
     createdAt: serverTimestamp(),
   });
+  if (recipientUid !== sender.uid) {
+    try {
+      await addDoc(collection(db, 'notifications'), {
+        userId: recipientUid,
+        senderId: sender.uid,
+        type: 'message',
+        title: `${sender.name.slice(0, 80)} আপনাকে মেসেজ পাঠিয়েছেন`,
+        body: text.slice(0, 140),
+        linkView: 'community',
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    } catch {
+      // Non-blocking notification
+    }
+  }
   return threadId;
 }
 
@@ -465,30 +519,65 @@ export async function submitReport(report: Omit<ContentReport, 'id' | 'status' |
 
 // ---- NOTIFICATIONS ----
 export async function fetchMyNotifications(uid: string): Promise<AppNotification[]> {
-  const q = query(collection(db, 'notifications'), where('userId', '==', uid), limit(60));
+  const q = query(collection(db, 'notifications'), where('userId', '==', uid), limit(100));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => ({ id: d.id, ...d.data() } as AppNotification));
+  return sortNotificationsNewestFirst(
+    snap.docs.map((d) => ({ id: d.id, ...d.data() } as AppNotification))
+  );
+}
+
+export function subscribeMyNotifications(
+  uid: string,
+  onData: (list: AppNotification[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(collection(db, 'notifications'), where('userId', '==', uid), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = sortNotificationsNewestFirst(
+        snap.docs.map((d) => ({ id: d.id, ...d.data() } as AppNotification))
+      );
+      onData(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
 }
 
 export async function markNotificationRead(id: string): Promise<void> {
   await updateDoc(doc(db, 'notifications', id), { read: true });
 }
 
+export async function markAllNotificationsRead(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  for (let i = 0; i < ids.length; i += 400) {
+    const chunk = ids.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach((id) => batch.update(doc(db, 'notifications', id), { read: true }));
+    await batch.commit();
+  }
+}
+
 export async function sendBroadcastNotification(
   recipients: string[],
   payload: Omit<AppNotification, 'id' | 'userId' | 'read' | 'createdAt'>
 ): Promise<void> {
-  const batch = writeBatch(db);
-  recipients.slice(0, 200).forEach((uid) => {
-    const refDoc = doc(collection(db, 'notifications'));
-    batch.set(refDoc, {
-      ...payload,
-      userId: uid,
-      read: false,
-      createdAt: serverTimestamp(),
+  const unique = Array.from(new Set(recipients.filter(Boolean)));
+  for (let i = 0; i < unique.length; i += 400) {
+    const batch = writeBatch(db);
+    unique.slice(i, i + 400).forEach((uid) => {
+      const refDoc = doc(collection(db, 'notifications'));
+      batch.set(refDoc, {
+        ...payload,
+        userId: uid,
+        read: false,
+        createdAt: serverTimestamp(),
+      });
     });
-  });
-  await batch.commit();
+    await batch.commit();
+  }
 }
 
 // ---- VERIFICATION & WITHDRAWALS ----
@@ -575,6 +664,21 @@ export async function updateTransactionAdmin(
         createdAt: serverTimestamp(),
       });
     }
+    if (tx.userId) {
+      await addDoc(collection(db, 'notifications'), {
+        userId: tx.userId,
+        type: 'payment',
+        title: tx.type === 'story_purchase' ? 'পেইড সিরিজ/গল্প আনলক হয়েছে!' : 'আপনার সহায়তা যাচাই সম্পন্ন হয়েছে!',
+        body:
+          tx.type === 'story_purchase'
+            ? `আপনার পেমেন্ট (৳${tx.amount}) যাচাই হয়েছে। এখন আপনি সম্পূর্ণ লেখা/সিরিজ পড়তে পারবেন।`
+            : `আপনার ৳${tx.amount} সহায়তা সফলভাবে লেখকের ড্যাশবোর্ডে যুক্ত হয়েছে।`,
+        linkView: tx.type === 'story_purchase' ? (tx.seriesKey ? 'series' : 'reader') : 'home',
+        ...(tx.type === 'story_purchase' && (tx.seriesKey || tx.targetId) ? { linkId: tx.seriesKey || tx.targetId } : {}),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
+    }
   }
 
   await logAdminAction(
@@ -626,6 +730,18 @@ export async function fetchMyWriterEarnings(
     (a, b) => getTransactionSortMs(b.createdAt) - getTransactionSortMs(a.createdAt)
   );
   return { transactions: list, permissionBlocked: false };
+}
+
+export async function fetchMyPurchasedTransactions(uid: string): Promise<PaymentTransaction[]> {
+  try {
+    const q = query(collection(db, 'transactions'), where('userId', '==', uid), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as Omit<PaymentTransaction, 'id'>) } as PaymentTransaction))
+      .filter((tx) => isVerifiedStoryPurchase(tx));
+  } catch {
+    return [];
+  }
 }
 
 export async function claimFreeTrialDirect(uid: string): Promise<string> {
@@ -767,6 +883,36 @@ export async function moderateStoryAdmin(
     reviewedBy: actor.uid,
     reviewedAt: serverTimestamp(),
   });
+  try {
+    const storySnap = await getDoc(doc(db, 'stories', id));
+    if (storySnap.exists()) {
+      const s = storySnap.data() as Story;
+      if (s.authorId) {
+        await addDoc(collection(db, 'notifications'), {
+          userId: s.authorId,
+          type: 'moderation',
+          title:
+            status === 'published'
+              ? 'আপনার লেখা প্রকাশিত হয়েছে!'
+              : status === 'rejected'
+                ? 'আপনার লেখাটি রিজেক্ট করা হয়েছে'
+                : 'আপনার লেখার স্ট্যাটাস আপডেট হয়েছে',
+          body:
+            status === 'published'
+              ? `"${s.title}" এখন পাঠকদের জন্য প্রকাশিত হয়েছে।`
+              : status === 'rejected'
+                ? `"${s.title}" প্রকাশিত হয়নি।${adminNote.trim() ? ` কারণ: ${adminNote.trim()}` : ''}`
+                : `"${s.title}" এর বর্তমান অবস্থা: ${status}`,
+          linkView: status === 'published' ? 'reader' : 'studio',
+          ...(status === 'published' ? { linkId: id } : {}),
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch {
+    // Non-blocking notification
+  }
   await logAdminAction(actor, `story_${status}`, 'story', id, adminNote || `Set status to ${status}`);
 }
 
@@ -864,6 +1010,25 @@ export async function replySupportMessageAdmin(id: string, reply: string): Promi
     status: 'replied',
     repliedAt: serverTimestamp(),
   });
+  try {
+    const snap = await getDoc(doc(db, 'supportMessages', id));
+    if (snap.exists()) {
+      const msg = snap.data() as SupportMessage;
+      if (msg.userId) {
+        await addDoc(collection(db, 'notifications'), {
+          userId: msg.userId,
+          type: 'message',
+          title: 'সাপোর্ট মেসেজের উত্তর এসেছে',
+          body: reply.slice(0, 160),
+          linkView: 'notifications',
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch {
+    // Non-blocking notification
+  }
 }
 
 export async function deleteSupportMessageAdmin(id: string): Promise<void> {
@@ -918,5 +1083,29 @@ export async function deleteAdPlacementAdmin(id: string): Promise<void> {
 
 export async function updateWithdrawalAdmin(id: string, status: WithdrawalRequest['status'], note: string, actor: UserProfile): Promise<void> {
   await updateDoc(doc(db, 'withdrawals', id), { status, adminNote: note, reviewedAt: serverTimestamp() });
+  try {
+    const snap = await getDoc(doc(db, 'withdrawals', id));
+    if (snap.exists()) {
+      const w = snap.data() as WithdrawalRequest;
+      if (w.writerId) {
+        await addDoc(collection(db, 'notifications'), {
+          userId: w.writerId,
+          type: 'withdrawal',
+          title:
+            status === 'approved' || status === 'paid'
+              ? 'উইথড্র আবেদন অনুমোদিত হয়েছে!'
+              : status === 'rejected'
+                ? 'উইথড্র আবেদন প্রত্যাখ্যান হয়েছে'
+                : 'উইথড্র আবেদনের স্ট্যাটাস আপডেট হয়েছে',
+          body: `৳${w.amount} (${w.method}) উইথড্র আবেদন — ${status}${note ? ` · ${note}` : ''}`,
+          linkView: 'studio',
+          read: false,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+  } catch {
+    // Non-blocking notification
+  }
   await logAdminAction(actor, 'withdrawal_' + status, 'withdrawal', id, note || `Set status ${status}`);
 }

@@ -6,13 +6,18 @@ import {
   buildRecommendations,
   calculateWriterEarningsSummary,
   canPublishRole,
+  canReadPaidStory,
   canSkipDailyAd,
+  countUnreadNotifications,
   dedupeStoriesBySeries,
   estimateReadingTime,
   filterAndSortStories,
   getLocalDateKey,
   getTransactionSortMs,
   groupSeriesAndStandalone,
+  hasPremiumBadge,
+  hasPurchasedPaidStory,
+  hasVerificationBadge,
   isActivePremium,
   isEarnedWriterTransaction,
   isNewerVersion,
@@ -24,6 +29,7 @@ import {
   paginate,
   seriesSlug,
   shouldShowDailyAd,
+  sortNotificationsNewestFirst,
   validateStoryPayload,
 } from './storyUtils';
 import type { Story } from '../types';
@@ -273,3 +279,84 @@ test('calculateWriterEarningsSummary counts only verified donations/purchases an
 
   assert.ok(getTransactionSortMs('2026-12-23T12:00:00.000Z') > getTransactionSortMs({ seconds: 1000 }));
 });
+
+test('canReadPaidStory strictly blocks unpurchased paid series even for active premium users', () => {
+  const paidEpisode = {
+    id: 'ep2',
+    authorId: 'writer1',
+    isPremium: true,
+    seriesKey: 'writer1__mystery',
+  };
+  const freeStory = { id: 'free1', authorId: 'writer1', isPremium: false };
+
+  // Free stories are readable by anyone
+  assert.equal(canReadPaidStory(freeStory, null, null, []), true);
+  // Logged out or non-buyer cannot read paid episode
+  assert.equal(canReadPaidStory(paidEpisode, null, null, []), false);
+  assert.equal(canReadPaidStory(paidEpisode, 'reader1', 'reader', []), false);
+  // Pending purchase does NOT unlock
+  assert.equal(
+    canReadPaidStory(paidEpisode, 'reader1', 'reader', [
+      { status: 'pending_gateway', type: 'story_purchase', targetId: 'ep2', seriesKey: 'writer1__mystery' },
+    ]),
+    false
+  );
+  // Subscription transaction does NOT unlock paid series!
+  assert.equal(
+    canReadPaidStory(paidEpisode, 'reader1', 'reader', [
+      { status: 'verified', type: 'subscription', targetId: 'monthly' },
+    ]),
+    false
+  );
+  // Buying exact episode unlocks
+  assert.equal(
+    canReadPaidStory(paidEpisode, 'reader1', 'reader', [
+      { status: 'verified', type: 'story_purchase', targetId: 'ep2' },
+    ]),
+    true
+  );
+  // Buying series (via seriesKey or sibling episode id) unlocks episode
+  assert.equal(
+    hasPurchasedPaidStory(paidEpisode, [
+      { status: 'verified', type: 'story_purchase', targetId: 'ep1', seriesKey: 'writer1__mystery' },
+    ]),
+    true
+  );
+  assert.equal(
+    hasPurchasedPaidStory(
+      paidEpisode,
+      [{ status: 'paid', type: 'story_purchase', targetId: 'ep1' }],
+      ['ep1', 'ep2']
+    ),
+    true
+  );
+  // Author and admin can always read
+  assert.equal(canReadPaidStory(paidEpisode, 'writer1', 'author', []), true);
+  assert.equal(canReadPaidStory(paidEpisode, 'admin1', 'admin', []), true);
+});
+
+test('hasPremiumBadge and hasVerificationBadge reflect active premium and admin verification', () => {
+  const now = Date.parse('2026-12-23T12:00:00.000Z');
+  const activePrem = { verified: false, membershipTier: 'premium', membershipExpiry: '2026-12-26T12:00:00.000Z' };
+  const expiredPrem = { verified: false, membershipTier: 'premium', membershipExpiry: '2026-12-22T12:00:00.000Z' };
+  const adminVerified = { verified: true, membershipTier: 'free' };
+
+  assert.equal(hasPremiumBadge(activePrem, now), true);
+  assert.equal(hasVerificationBadge(activePrem, now), true);
+  assert.equal(hasPremiumBadge(expiredPrem, now), false);
+  assert.equal(hasVerificationBadge(expiredPrem, now), false);
+  assert.equal(hasPremiumBadge(adminVerified, now), false);
+  assert.equal(hasVerificationBadge(adminVerified, now), true);
+});
+
+test('notification helpers sort newest first and count unread items accurately', () => {
+  const list = [
+    { id: 'n1', read: true, createdAt: { seconds: 100 } },
+    { id: 'n2', read: false, createdAt: '2026-12-23T10:00:00.000Z' },
+    { id: 'n3', read: false, createdAt: { seconds: 500 } },
+  ];
+  const sorted = sortNotificationsNewestFirst(list);
+  assert.deepEqual(sorted.map((n) => n.id), ['n2', 'n3', 'n1']);
+  assert.equal(countUnreadNotifications(sorted), 2);
+});
+

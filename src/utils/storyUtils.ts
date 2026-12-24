@@ -543,3 +543,69 @@ export function calculateWriterEarningsSummary(
   return { totalEarned, paidOut, pendingWithdraw, available };
 }
 
+export function hasPremiumBadge(
+  profile: { membershipTier?: string | null; membershipExpiry?: string | null } | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  return isActivePremium(profile, nowMs);
+}
+
+export function hasVerificationBadge(
+  profile: { verified?: boolean | null; membershipTier?: string | null; membershipExpiry?: string | null } | null | undefined,
+  nowMs: number = Date.now()
+): boolean {
+  if (!profile) return false;
+  return profile.verified === true || isActivePremium(profile, nowMs);
+}
+
+export function isVerifiedStoryPurchase(tx: {
+  status?: unknown;
+  type?: unknown;
+}): boolean {
+  const status = String(tx.status || '').toLowerCase();
+  const type = String(tx.type || '').toLowerCase();
+  return (status === 'verified' || status === 'paid' || status === 'completed') && type === 'story_purchase';
+}
+
+export function hasPurchasedPaidStory(
+  story: { id: string; seriesKey?: string | null },
+  purchases: { status?: unknown; type?: unknown; targetId?: string | null; seriesKey?: string | null }[],
+  sameSeriesStoryIds?: Iterable<string>
+): boolean {
+  const seriesIdSet = sameSeriesStoryIds ? new Set(sameSeriesStoryIds) : null;
+  for (const tx of purchases) {
+    if (!isVerifiedStoryPurchase(tx)) continue;
+    const tid = String(tx.targetId || '').trim();
+    const txSeries = String(tx.seriesKey || '').trim();
+    if (tid && tid === story.id) return true;
+    if (story.seriesKey) {
+      if (txSeries && txSeries === story.seriesKey) return true;
+      if (tid && tid === story.seriesKey) return true;
+      if (tid && seriesIdSet && seriesIdSet.has(tid)) return true;
+    }
+  }
+  return false;
+}
+
+export function canReadPaidStory(
+  story: { id: string; authorId: string; isPremium?: boolean; seriesKey?: string | null },
+  userUid: string | null | undefined,
+  userRole: UserRole | null | undefined,
+  purchases: { status?: unknown; type?: unknown; targetId?: string | null; seriesKey?: string | null }[],
+  sameSeriesStoryIds?: Iterable<string>
+): boolean {
+  if (!story.isPremium) return true;
+  if (userUid && userUid === story.authorId) return true;
+  if (isAdminRole(userRole)) return true;
+  if (!userUid) return false;
+  // Intentionally NEVER grants access from Premium membership; paid stories/series require purchase.
+  return hasPurchasedPaidStory(story, purchases, sameSeriesStoryIds);
+}
+
+export function sortNotificationsNewestFirst<T extends { createdAt?: unknown }>(list: T[]): T[] {
+  return [...list].sort((a, b) => getTransactionSortMs(b.createdAt) - getTransactionSortMs(a.createdAt));
+}
+
+export function countUnreadNotifications(list: { read?: boolean }[]): number {
+  return list.reduce((sum, n) => sum + (n.read ? 0 : 1), 0);
+}

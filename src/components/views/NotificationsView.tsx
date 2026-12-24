@@ -1,12 +1,37 @@
 import React, { useState } from 'react';
-import { Bell, CheckCheck } from 'lucide-react';
+import { Bell, CheckCheck, RefreshCw } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { markNotificationRead } from '../../firebase/service';
-import { formatStoryDate } from '../../utils/storyUtils';
+import { markAllNotificationsRead, markNotificationRead } from '../../firebase/service';
+import { formatStoryDate, sortNotificationsNewestFirst } from '../../utils/storyUtils';
+import type { AppNotification } from '../../types';
+
+const TYPE_LABELS: Record<AppNotification['type'], string> = {
+  episode: 'নতুন পর্ব',
+  story: 'নতুন গল্প',
+  verification: 'ভেরিফিকেশন',
+  moderation: 'মডারেশন',
+  comment: 'মন্তব্য',
+  follow: 'অনুসারী',
+  message: 'মেসেজ',
+  payment: 'পেমেন্ট',
+  subscription: 'সাবস্ক্রিপশন',
+  withdrawal: 'উইথড্র',
+  announcement: 'ঘোষণা',
+};
 
 export const NotificationsView: React.FC = () => {
-  const { user, notifications, refreshNotifications, navigate, openAuthModal, notify } = useApp();
+  const {
+    user,
+    notifications,
+    unreadNotifCount,
+    refreshNotifications,
+    navigate,
+    openAuthModal,
+    notify,
+  } = useApp();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [busyAll, setBusyAll] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   if (!user) {
     return (
@@ -25,7 +50,8 @@ export const NotificationsView: React.FC = () => {
     );
   }
 
-  const list = filter === 'unread' ? notifications.filter((n) => !n.read) : notifications;
+  const ordered = sortNotificationsNewestFirst(notifications);
+  const list = filter === 'unread' ? ordered.filter((n) => !n.read) : ordered;
 
   const markRead = async (id: string) => {
     try {
@@ -36,14 +62,56 @@ export const NotificationsView: React.FC = () => {
     }
   };
 
+  const handleMarkAllRead = async () => {
+    const unreadIds = ordered.filter((n) => !n.read).map((n) => n.id);
+    if (!unreadIds.length) return;
+    setBusyAll(true);
+    try {
+      await markAllNotificationsRead(unreadIds);
+      await refreshNotifications();
+      notify('সকল নোটিফিকেশন পঠিত হিসেবে চিহ্নিত হয়েছে।', 'success');
+    } catch {
+      notify('সবগুলো আপডেট করা যায়নি।', 'warning');
+    } finally {
+      setBusyAll(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshNotifications();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleOpenNotification = (n: AppNotification) => {
+    if (!n.read) void markRead(n.id);
+    if (!n.linkView) return;
+    if (n.linkView === 'series' && n.linkId) {
+      navigate('series', { seriesKey: n.linkId });
+      return;
+    }
+    navigate(n.linkView, n.linkId ? { storyId: n.linkId } : undefined);
+  };
+
   return (
     <div className="max-w-3xl mx-auto space-y-6 pb-10">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">Notification Center 2.0</p>
-          <h1 className="font-literary text-3xl font-bold">নোটিফিকেশন</h1>
+          <h1 className="font-literary text-3xl font-bold inline-flex items-center gap-2">
+            নোটিফিকেশন
+            {unreadNotifCount > 0 && (
+              <span
+                className="w-2.5 h-2.5 rounded-full bg-[var(--gg-danger)]"
+                aria-label={`${unreadNotifCount} unread notifications`}
+              />
+            )}
+          </h1>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {(['all', 'unread'] as const).map((f) => (
             <button
               key={f}
@@ -53,9 +121,30 @@ export const NotificationsView: React.FC = () => {
                 filter === f ? 'bg-[var(--gg-brand)] text-white' : 'bg-[var(--gg-brand-soft)] text-[var(--gg-ink-soft)]'
               }`}
             >
-              {f === 'all' ? 'সব' : 'অপঠিত'}
+              {f === 'all' ? `সব (${ordered.length})` : `অপঠিত (${unreadNotifCount})`}
             </button>
           ))}
+          {unreadNotifCount > 0 && (
+            <button
+              type="button"
+              disabled={busyAll}
+              onClick={handleMarkAllRead}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-surface)] text-xs font-semibold text-[var(--gg-brand)] hover:border-[var(--gg-brand)] disabled:opacity-50"
+            >
+              <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+              সব পঠিত করুন
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={handleRefresh}
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-surface)] text-xs font-semibold text-[var(--gg-ink-soft)] hover:border-[var(--gg-brand)] disabled:opacity-50"
+            aria-label="Refresh notifications"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} aria-hidden="true" />
+            রিফ্রেশ
+          </button>
         </div>
       </div>
 
@@ -63,24 +152,30 @@ export const NotificationsView: React.FC = () => {
         {list.map((n) => (
           <div
             key={n.id}
-            className={`p-4 flex items-start justify-between gap-4 ${n.read ? 'opacity-75' : 'bg-[var(--gg-brand-soft)]/30'}`}
+            className={`p-4 flex items-start justify-between gap-4 ${n.read ? 'opacity-75' : 'bg-[var(--gg-brand-soft)]/35'}`}
           >
-            <div className="space-y-1 min-w-0">
-              <p className="font-semibold text-sm">{n.title}</p>
-              <p className="text-sm text-[var(--gg-ink-soft)]">{n.body}</p>
-              <p className="text-xs text-[var(--gg-muted)]">
-                {n.type} · {formatStoryDate(n.createdAt)}
-              </p>
+            <div className="flex items-start gap-3 min-w-0">
+              {!n.read && (
+                <span
+                  className="w-2.5 h-2.5 rounded-full bg-[var(--gg-danger)] shrink-0 mt-1.5"
+                  aria-label="Unread"
+                />
+              )}
+              <div className="space-y-1 min-w-0">
+                <p className="font-semibold text-sm">{n.title}</p>
+                <p className="text-sm text-[var(--gg-ink-soft)] leading-relaxed">{n.body}</p>
+                <p className="text-xs text-[var(--gg-muted)]">
+                  {TYPE_LABELS[n.type] || n.type}
+                  {formatStoryDate(n.createdAt) ? ` · ${formatStoryDate(n.createdAt)}` : ''}
+                </p>
+              </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               {n.linkView && (
                 <button
                   type="button"
-                  onClick={() => {
-                    void markRead(n.id);
-                    navigate(n.linkView!, n.linkId ? { storyId: n.linkId } : undefined);
-                  }}
-                  className="text-xs font-semibold text-[var(--gg-brand)] hover:underline"
+                  onClick={() => handleOpenNotification(n)}
+                  className="text-xs font-semibold text-[var(--gg-brand)] hover:underline whitespace-nowrap"
                 >
                   দেখুন
                 </button>
@@ -90,7 +185,7 @@ export const NotificationsView: React.FC = () => {
                   type="button"
                   onClick={() => markRead(n.id)}
                   className="p-1.5 rounded-lg hover:bg-[var(--gg-brand-soft)]"
-                  title="Mark as read"
+                  title="পঠিত হিসেবে চিহ্নিত করুন"
                   aria-label="Mark notification as read"
                 >
                   <CheckCheck className="w-4 h-4 text-[var(--gg-brand)]" />
@@ -100,9 +195,12 @@ export const NotificationsView: React.FC = () => {
           </div>
         ))}
         {list.length === 0 && (
-          <p className="p-10 text-center text-sm text-[var(--gg-muted)]">কোনো নোটিফিকেশন নেই।</p>
+          <p className="p-10 text-center text-sm text-[var(--gg-muted)]">
+            {filter === 'unread' ? 'কোনো অপঠিত নোটিফিকেশন নেই।' : 'কোনো নোটিফিকেশন নেই।'}
+          </p>
         )}
       </div>
     </div>
   );
 };
+

@@ -258,6 +258,7 @@ export interface AppNotification {
   body: string;
   linkView?: AppView;
   linkId?: string;
+  senderId?: string;
   read: boolean;
   createdAt?: unknown;
 }
@@ -286,6 +287,7 @@ export interface PaymentTransaction {
   referenceId?: string;
   targetId?: string;
   writerId?: string;
+  seriesKey?: string;
   createdAt?: unknown;
 }
 

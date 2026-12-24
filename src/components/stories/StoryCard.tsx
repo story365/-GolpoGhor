@@ -40,7 +40,7 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
             <>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 font-medium text-[var(--gg-gold)]">
-                <Lock className="w-3 h-3" aria-hidden="true" /> প্রিমিয়াম
+                <Lock className="w-3 h-3" aria-hidden="true" /> {story.price ? `পেইড ৳${story.price}` : 'পেইড'}
               </span>
             </>
           )}

@@ -1,15 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowLeft, BadgeCheck, MessageCircle, HeartHandshake, ExternalLink } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Crown, ExternalLink, HeartHandshake, MessageCircle } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { fetchFollowerCount, fetchPublicProfile } from '../../firebase/service';
 import type { PublicProfile } from '../../types';
-import { isSafeHttpUrl } from '../../utils/storyUtils';
+import { hasPremiumBadge, hasVerificationBadge, isSafeHttpUrl } from '../../utils/storyUtils';
 import { StoryCard } from '../stories/StoryCard';
 
 export const AuthorProfileView: React.FC = () => {
   const {
     activeAuthor,
     stories,
+    user,
+    profile,
     following,
     handleFollowWriter,
     navigate,
@@ -36,7 +38,12 @@ export const AuthorProfileView: React.FC = () => {
 
   const totalReads = authorStories.reduce((acc, s) => acc + (s.reads || 0), 0);
   const totalLikes = authorStories.reduce((acc, s) => acc + (s.likes || 0), 0);
-  const verified = authorStories.some((s) => s.authorVerified) || pubProfile?.verified;
+  const isOwnProfile = !!(user && user.uid === activeAuthor.id);
+  const verified =
+    authorStories.some((s) => s.authorVerified) ||
+    pubProfile?.verified ||
+    (isOwnProfile && hasVerificationBadge(profile));
+  const isPremiumMember = isOwnProfile && hasPremiumBadge(profile);
   const displayName = pubProfile?.displayName || activeAuthor.name;
   const isFol = following.has(activeAuthor.id);
 
@@ -61,9 +68,14 @@ export const AuthorProfileView: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
           <div className="space-y-3 max-w-2xl">
             <p className="text-xs font-semibold text-[var(--gg-gold)]">লেখক প্রোফাইল</p>
-            <h1 className="font-literary text-3xl md:text-4xl font-bold flex items-center gap-2">
+            <h1 className="font-literary text-3xl md:text-4xl font-bold flex flex-wrap items-center gap-2">
               {displayName}
-              {verified && <BadgeCheck className="w-6 h-6 text-[var(--gg-info)]" aria-label="Verified Writer" />}
+              {verified && <BadgeCheck className="w-6 h-6 text-[var(--gg-info)]" aria-label="Verified badge" />}
+              {isPremiumMember && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--gg-gold-soft)] text-[var(--gg-gold)] text-xs font-bold">
+                  <Crown className="w-3.5 h-3.5" aria-hidden="true" /> প্রিমিয়াম
+                </span>
+              )}
             </h1>
             {pubProfile?.bio && (
               <p className="text-sm md:text-base text-[var(--gg-ink-soft)] leading-relaxed">{pubProfile.bio}</p>

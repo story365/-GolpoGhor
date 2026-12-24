@@ -32,6 +32,7 @@ import {
 } from '../../firebase/service';
 import type { ReaderFontFamily, ReaderWidth, Story, StoryComment, StoryReview } from '../../types';
 import {
+  canReadPaidStory,
   estimateReadingTime,
   formatStoryDate,
   getTableOfContents,
@@ -71,6 +72,8 @@ export const ReaderView: React.FC = () => {
     askPrompt,
     openReportModal,
     openDonateModal,
+    openPurchaseModal,
+    myPurchases,
     requireAuth,
     ads,
   } = useApp();
@@ -225,11 +228,16 @@ export const ReaderView: React.FC = () => {
 
   const hasPremium = isActivePremium(profile);
 
+  // Paid stories/series strictly require purchase (or author/admin role), NOT Premium membership.
   const isLocked = !!(
-    story?.isPremium &&
-    !hasPremium &&
-    user?.uid !== story.authorId &&
-    !isAdminRole(profile?.role)
+    story &&
+    !canReadPaidStory(
+      story,
+      user?.uid,
+      profile?.role,
+      myPurchases,
+      siblings.map((ep) => ep.id)
+    )
   );
 
   const storyTopAd = useMemo(() => {
@@ -692,21 +700,27 @@ export const ReaderView: React.FC = () => {
           {displayBody}
         </div>
 
-        {/* Locked Premium Episode Gate */}
+        {/* Locked Paid Story / Series Gate */}
         {isLocked && (
           <div className="mt-8 p-6 rounded-2xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] text-center space-y-3">
             <Lock className="w-7 h-7 mx-auto text-[var(--gg-gold)]" aria-hidden="true" />
-            <h3 className="font-literary text-xl font-bold">এটি একটি প্রিমিয়াম লেখা</h3>
+            <h3 className="font-literary text-xl font-bold">
+              {story.seriesKey ? 'এটি একটি পেইড সিরিজ' : 'এটি একটি পেইড লেখা'}
+            </h3>
             <p className="text-sm opacity-85 max-w-md mx-auto">
-              সম্পূর্ণ গল্পটি পড়তে প্রিমিয়াম সদস্যপদ অথবা একক পর্ব ক্রয় করুন।
+              প্রিমিয়াম সদস্যপদ থাকলেও পেইড সিরিজ বা পেইড লেখা পড়তে হলে আলাদাভাবে কিনতে হবে।
               {story.price ? ` মূল্য: ৳${story.price}` : ''}
             </p>
             <button
               type="button"
-              onClick={() => navigate('membership')}
-              className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
+              onClick={() => openPurchaseModal({ story, isSeries: !!story.seriesKey })}
+              className="px-5 py-2.5 rounded-xl bg-[var(--gg-gold)] text-[#112e25] text-sm font-bold hover:opacity-90"
             >
-              প্রিমিয়াম প্ল্যান দেখুন
+              {story.price
+                ? `৳${story.price} দিয়ে ${story.seriesKey ? 'সিরিজ কিনুন' : 'কিনুন'}`
+                : story.seriesKey
+                  ? 'পেইড সিরিজ কিনুন'
+                  : 'লেখাটি কিনুন'}
             </button>
           </div>
         )}
