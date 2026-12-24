@@ -445,7 +445,7 @@ export const AD_PLACEMENT_SPECS: Record<AdPlacementKey, AdPlacementSpec> = {
   daily_interstitial: {
     key: 'daily_interstitial',
     label: 'দৈনিক ওয়েলকাম বিজ্ঞাপন (Daily 15s)',
-    locationLabel: 'দিনে ১ বার প্রথম অ্যাপে প্রবেশে (১৫ সে. পর অটো বন্ধ, ৫ সে. পর বাদ দেওয়া যাবে)',
+    locationLabel: 'দিনে ১ বার প্রথম অ্যাপে প্রবেশে (১৫ সে. পর অটো ব্যাক, ৭ সে. পর ফিরে যাওয়া যাবে)',
     recommendedSize: '900 × 1200 px বা 1200 × 675 px',
     ratio: '3:4 / 16:9',
     maxFileSize: 'সর্বোচ্চ 300 KB',
@@ -455,7 +455,7 @@ export const AD_PLACEMENT_SPECS: Record<AdPlacementKey, AdPlacementSpec> = {
 
 export const DAILY_AD_STORAGE_KEY = 'gg_daily_ad_last_date';
 export const DAILY_AD_DURATION_SECONDS = 15;
-export const DAILY_AD_SKIP_AFTER_SECONDS = 5;
+export const DAILY_AD_SKIP_AFTER_SECONDS = 7;
 
 export function getLocalDateKey(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -645,12 +645,10 @@ export function getAuthorBadgeState(
 }
 
 export function getDailyAdMode(
-  ad: { imageUrl?: string | null; targetUrl?: string | null } | null | undefined,
-  isTopLevelWindow: boolean
-): 'none' | 'redirect' | 'fullscreen_image' | 'fullscreen_link' {
+  ad: { imageUrl?: string | null; targetUrl?: string | null } | null | undefined
+): 'none' | 'fullscreen_image' | 'fullscreen_embed' {
   if (!ad || !isValidBannerAd(ad)) return 'none';
   const hasImage = Boolean(ad.imageUrl && isSafeHttpUrl(ad.imageUrl));
-  if (hasImage) return 'fullscreen_image';
-  return isTopLevelWindow ? 'redirect' : 'fullscreen_link';
+  return hasImage ? 'fullscreen_image' : 'fullscreen_embed';
 }
 

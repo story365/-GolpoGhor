@@ -232,10 +232,10 @@ test('daily welcome ad date gating and skip countdown helpers behave reliably', 
   assert.equal(shouldShowDailyAd('2026-12-22', day1), false);
   assert.equal(shouldShowDailyAd('2026-12-22', day2), true);
 
-  assert.equal(canSkipDailyAd(15, 15, 5), false);
-  assert.equal(canSkipDailyAd(11, 15, 5), false);
-  assert.equal(canSkipDailyAd(10, 15, 5), true);
-  assert.equal(canSkipDailyAd(0, 15, 5), true);
+  assert.equal(canSkipDailyAd(15, 15, 7), false);
+  assert.equal(canSkipDailyAd(9, 15, 7), false);
+  assert.equal(canSkipDailyAd(8, 15, 7), true);
+  assert.equal(canSkipDailyAd(0, 15, 7), true);
 });
 
 test('isActivePremium respects membershipExpiry and treats expired trials as inactive', () => {
@@ -397,22 +397,18 @@ test('getAuthorBadgeState exposes active premium and verification badges to othe
   );
 });
 
-test('getDailyAdMode redirects direct-link ads on top-level windows without popup', () => {
-  assert.equal(getDailyAdMode(null, true), 'none');
+test('getDailyAdMode opens direct-link ads full-screen with GolpoGhor running in background', () => {
+  assert.equal(getDailyAdMode(null), 'none');
   assert.equal(
-    getDailyAdMode({ targetUrl: 'https://ads.example.com/direct' }, true),
-    'redirect'
+    getDailyAdMode({ targetUrl: 'https://ads.example.com/direct' }),
+    'fullscreen_embed'
   );
   assert.equal(
-    getDailyAdMode({ targetUrl: 'https://ads.example.com/direct' }, false),
-    'fullscreen_link'
-  );
-  assert.equal(
-    getDailyAdMode({ targetUrl: 'https://ads.example.com/direct', imageUrl: 'https://cdn.example.com/banner.jpg' }, true),
+    getDailyAdMode({ targetUrl: 'https://ads.example.com/direct', imageUrl: 'https://cdn.example.com/banner.jpg' }),
     'fullscreen_image'
   );
   assert.equal(
-    getDailyAdMode({ targetUrl: 'javascript:alert(1)' }, true),
+    getDailyAdMode({ targetUrl: 'javascript:alert(1)' }),
     'none'
   );
 });
