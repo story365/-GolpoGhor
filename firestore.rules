@@ -151,16 +151,42 @@ service cloud.firestore {
     // ---- PUBLIC PROFILES ----
     match /publicProfiles/{uid} {
       allow read: if true;
-      allow create, update: if isValidId(uid)
+      allow create: if isAdmin() || (
+        isValidId(uid)
         && isOwner(uid)
         && activeUser()
         && request.resource.data.uid == uid
         && validText(request.resource.data.displayName, 1, 80)
         && (!('bio' in request.resource.data) || validText(request.resource.data.bio, 0, 1000))
+        && (!('membershipTier' in request.resource.data) || request.resource.data.membershipTier == me().get('membershipTier', 'free'))
+        && (!('membershipExpiry' in request.resource.data) || request.resource.data.membershipExpiry == me().get('membershipExpiry', null))
+        && (!('verified' in request.resource.data) || request.resource.data.verified == me().get('verified', false))
         && request.resource.data.keys().hasOnly([
           'uid', 'displayName', 'bio', 'avatarUrl', 'coverUrl', 'website',
+          'facebook', 'instagram', 'youtube', 'membershipTier', 'membershipExpiry', 'verified', 'updatedAt'
+        ])
+      );
+      allow update: if isAdmin() || (
+        isValidId(uid)
+        && isOwner(uid)
+        && activeUser()
+        && changedOnly([
+          'displayName', 'bio', 'avatarUrl', 'coverUrl', 'website',
           'facebook', 'instagram', 'youtube', 'updatedAt'
-        ]);
+        ])
+        && validText(request.resource.data.displayName, 1, 80)
+        && (!('bio' in request.resource.data) || validText(request.resource.data.bio, 0, 1000))
+      ) || (
+        isValidId(uid)
+        && isOwner(uid)
+        && activeUser()
+        && changedOnly(['uid', 'displayName', 'membershipTier', 'membershipExpiry', 'verified', 'updatedAt'])
+        && request.resource.data.uid == uid
+        && validText(request.resource.data.displayName, 1, 80)
+        && (!('membershipTier' in request.resource.data) || request.resource.data.membershipTier == me().get('membershipTier', 'free'))
+        && (!('membershipExpiry' in request.resource.data) || request.resource.data.membershipExpiry == me().get('membershipExpiry', null))
+        && (!('verified' in request.resource.data) || request.resource.data.verified == me().get('verified', false))
+      );
       allow delete: if isValidId(uid) && isAdmin();
     }
 

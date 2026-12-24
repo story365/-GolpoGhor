@@ -1,15 +1,21 @@
 import React from 'react';
-import { Bookmark, Heart, Share2, BadgeCheck, Lock, BookOpen } from 'lucide-react';
+import { Bookmark, Heart, Share2, BadgeCheck, Crown, Lock, BookOpen } from 'lucide-react';
 import type { Story } from '../../types';
 import { useApp } from '../../contexts/AppContext';
-import { estimateReadingTime, formatStoryDate, isSafeHttpUrl } from '../../utils/storyUtils';
+import {
+  estimateReadingTime,
+  formatStoryDate,
+  getAuthorBadgeState,
+  isSafeHttpUrl,
+} from '../../utils/storyUtils';
 import type { SeriesGroup } from '../../utils/storyUtils';
 
 export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story, compact }) => {
-  const { bookmarks, navigate, handleLikeStory, handleBookmarkStory, handleShareStory } = useApp();
+  const { bookmarks, user, profile, publicProfiles, navigate, handleLikeStory, handleBookmarkStory, handleShareStory } = useApp();
   const isSaved = bookmarks.has(story.id);
   const { minutes } = estimateReadingTime(story.body);
   const dateLabel = formatStoryDate(story.createdAt);
+  const authorBadges = getAuthorBadgeState(story.authorId, story.authorVerified, publicProfiles, user?.uid, profile);
 
   return (
     <article className="flex flex-col justify-between h-full rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 transition-colors hover:border-[var(--gg-brand)]/40">
@@ -71,8 +77,11 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
           >
             {story.author}
           </button>
-          {story.authorVerified && (
-            <BadgeCheck className="w-3.5 h-3.5 text-[var(--gg-info)] shrink-0" aria-label="Verified writer" />
+          {authorBadges.isVerified && (
+            <BadgeCheck className="w-3.5 h-3.5 text-[var(--gg-info)] shrink-0" aria-label="Verified badge" />
+          )}
+          {authorBadges.isPremium && (
+            <Crown className="w-3.5 h-3.5 text-[var(--gg-gold)] shrink-0" aria-label="Premium member" />
           )}
           {dateLabel && (
             <>
@@ -138,7 +147,8 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
 };
 
 export const SeriesCard: React.FC<{ group: SeriesGroup }> = ({ group }) => {
-  const { navigate } = useApp();
+  const { navigate, user, profile, publicProfiles } = useApp();
+  const authorBadges = getAuthorBadgeState(group.authorId, group.authorVerified, publicProfiles, user?.uid, profile);
   return (
     <article className="flex flex-col justify-between h-full rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 transition-colors hover:border-[var(--gg-brand)]/40">
       <div>
@@ -166,8 +176,11 @@ export const SeriesCard: React.FC<{ group: SeriesGroup }> = ({ group }) => {
           >
             {group.author}
           </button>
-          {group.authorVerified && (
-            <BadgeCheck className="w-3.5 h-3.5 text-[var(--gg-info)]" aria-label="Verified writer" />
+          {authorBadges.isVerified && (
+            <BadgeCheck className="w-3.5 h-3.5 text-[var(--gg-info)]" aria-label="Verified badge" />
+          )}
+          {authorBadges.isPremium && (
+            <Crown className="w-3.5 h-3.5 text-[var(--gg-gold)]" aria-label="Premium member" />
           )}
         </div>
         {group.topic && (

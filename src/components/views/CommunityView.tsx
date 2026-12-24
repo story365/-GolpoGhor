@@ -7,6 +7,7 @@ import {
   ShieldBan,
   Plus,
   BadgeCheck,
+  Crown,
   BookOpen,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
@@ -24,7 +25,12 @@ import {
 } from '../../firebase/service';
 import type { CommunityPost, CommunityReply, DirectMessage, DirectThread, ReadingClub } from '../../types';
 import { friendlyFirebaseError } from '../../firebase/config';
-import { buildDirectThreadId, formatStoryDate, isActivePremium } from '../../utils/storyUtils';
+import {
+  buildDirectThreadId,
+  formatStoryDate,
+  getAuthorBadgeState,
+  isActivePremium,
+} from '../../utils/storyUtils';
 import { AdSlot } from '../ads/AdSlot';
 
 type CommTab = 'feed' | 'clubs' | 'messages';
@@ -33,6 +39,7 @@ export const CommunityView: React.FC = () => {
   const {
     user,
     profile,
+    publicProfiles,
     ads,
     activeDmPeer,
     blockedUsers,
@@ -281,7 +288,12 @@ export const CommunityView: React.FC = () => {
                   <div>
                     <p className="text-sm font-bold flex items-center gap-1">
                       {p.authorName}
-                      {p.authorVerified && <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" />}
+                      {getAuthorBadgeState(p.authorId, p.authorVerified, publicProfiles, user?.uid, profile).isVerified && (
+                        <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" aria-label="Verified badge" />
+                      )}
+                      {getAuthorBadgeState(p.authorId, p.authorVerified, publicProfiles, user?.uid, profile).isPremium && (
+                        <Crown className="w-4 h-4 text-[var(--gg-gold)]" aria-label="Premium member" />
+                      )}
                     </p>
                     <p className="text-xs text-[var(--gg-muted)]">
                       {p.type} · {formatStoryDate(p.createdAt)}

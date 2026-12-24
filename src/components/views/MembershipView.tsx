@@ -111,7 +111,7 @@ export const MembershipView: React.FC = () => {
       }
 
       // Direct Firestore fallback (enforced strictly once by firestore.rules)
-      await claimFreeTrialDirect(user.uid);
+      await claimFreeTrialDirect(user.uid, profile?.name || user.displayName || 'Reader');
       await refreshProfile();
       notify('অভিনন্দন! আপনার ৩ দিনের ফ্রি ট্রায়াল চালু হয়েছে।', 'success');
     } catch (err) {

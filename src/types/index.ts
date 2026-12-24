@@ -87,6 +87,8 @@ export interface PublicProfile {
   instagram?: string;
   youtube?: string;
   verified?: boolean;
+  membershipTier?: 'free' | 'premium';
+  membershipExpiry?: string | null;
   updatedAt?: unknown;
 }
 

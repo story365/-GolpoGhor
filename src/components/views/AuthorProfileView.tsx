@@ -3,7 +3,7 @@ import { ArrowLeft, BadgeCheck, Crown, ExternalLink, HeartHandshake, MessageCirc
 import { useApp } from '../../contexts/AppContext';
 import { fetchFollowerCount, fetchPublicProfile } from '../../firebase/service';
 import type { PublicProfile } from '../../types';
-import { hasPremiumBadge, hasVerificationBadge, isSafeHttpUrl } from '../../utils/storyUtils';
+import { getAuthorBadgeState, isSafeHttpUrl } from '../../utils/storyUtils';
 import { StoryCard } from '../stories/StoryCard';
 
 export const AuthorProfileView: React.FC = () => {
@@ -12,6 +12,7 @@ export const AuthorProfileView: React.FC = () => {
     stories,
     user,
     profile,
+    publicProfiles,
     following,
     handleFollowWriter,
     navigate,
@@ -38,12 +39,19 @@ export const AuthorProfileView: React.FC = () => {
 
   const totalReads = authorStories.reduce((acc, s) => acc + (s.reads || 0), 0);
   const totalLikes = authorStories.reduce((acc, s) => acc + (s.likes || 0), 0);
-  const isOwnProfile = !!(user && user.uid === activeAuthor.id);
-  const verified =
-    authorStories.some((s) => s.authorVerified) ||
-    pubProfile?.verified ||
-    (isOwnProfile && hasVerificationBadge(profile));
-  const isPremiumMember = isOwnProfile && hasPremiumBadge(profile);
+  const authorBadgeMap = useMemo(() => {
+    if (!activeAuthor?.id || !pubProfile) return publicProfiles;
+    return { ...publicProfiles, [activeAuthor.id]: pubProfile };
+  }, [activeAuthor?.id, pubProfile, publicProfiles]);
+  const badges = getAuthorBadgeState(
+    activeAuthor.id,
+    authorStories.some((s) => s.authorVerified),
+    authorBadgeMap,
+    user?.uid,
+    profile
+  );
+  const verified = badges.isVerified;
+  const isPremiumMember = badges.isPremium;
   const displayName = pubProfile?.displayName || activeAuthor.name;
   const isFol = following.has(activeAuthor.id);
 

@@ -609,3 +609,48 @@ export function sortNotificationsNewestFirst<T extends { createdAt?: unknown }>(
 export function countUnreadNotifications(list: { read?: boolean }[]): number {
   return list.reduce((sum, n) => sum + (n.read ? 0 : 1), 0);
 }
+
+export function getAuthorBadgeState(
+  authorId: string | null | undefined,
+  authorVerifiedFlag: boolean | null | undefined,
+  publicProfiles:
+    | Record<
+        string,
+        | {
+            verified?: boolean | null;
+            membershipTier?: string | null;
+            membershipExpiry?: string | null;
+          }
+        | undefined
+      >
+    | null
+    | undefined,
+  currentUserUid?: string | null,
+  currentProfile?: {
+    verified?: boolean | null;
+    membershipTier?: string | null;
+    membershipExpiry?: string | null;
+  } | null,
+  nowMs: number = Date.now()
+): { isPremium: boolean; isVerified: boolean } {
+  const pub = authorId && publicProfiles ? publicProfiles[authorId] : undefined;
+  const isSelf = Boolean(authorId && currentUserUid && authorId === currentUserUid);
+  const isPremium =
+    hasPremiumBadge(pub, nowMs) || (isSelf && hasPremiumBadge(currentProfile, nowMs));
+  const isVerified =
+    Boolean(authorVerifiedFlag) ||
+    hasVerificationBadge(pub, nowMs) ||
+    (isSelf && hasVerificationBadge(currentProfile, nowMs));
+  return { isPremium, isVerified };
+}
+
+export function getDailyAdMode(
+  ad: { imageUrl?: string | null; targetUrl?: string | null } | null | undefined,
+  isTopLevelWindow: boolean
+): 'none' | 'redirect' | 'fullscreen_image' | 'fullscreen_link' {
+  if (!ad || !isValidBannerAd(ad)) return 'none';
+  const hasImage = Boolean(ad.imageUrl && isSafeHttpUrl(ad.imageUrl));
+  if (hasImage) return 'fullscreen_image';
+  return isTopLevelWindow ? 'redirect' : 'fullscreen_link';
+}
+

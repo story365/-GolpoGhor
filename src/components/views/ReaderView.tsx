@@ -5,6 +5,7 @@ import {
   Heart,
   Share2,
   BadgeCheck,
+  Crown,
   Volume2,
   Pause,
   Square,
@@ -35,6 +36,7 @@ import {
   canReadPaidStory,
   estimateReadingTime,
   formatStoryDate,
+  getAuthorBadgeState,
   getTableOfContents,
   isActivePremium,
   isAdminRole,
@@ -56,6 +58,7 @@ export const ReaderView: React.FC = () => {
     stories,
     user,
     profile,
+    publicProfiles,
     bookmarks,
     favorites,
     following,
@@ -584,7 +587,12 @@ export const ReaderView: React.FC = () => {
               className="font-semibold hover:underline inline-flex items-center gap-1"
             >
               {story.author}
-              {story.authorVerified && <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" />}
+              {getAuthorBadgeState(story.authorId, story.authorVerified, publicProfiles, user?.uid, profile).isVerified && (
+                <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" aria-label="Verified badge" />
+              )}
+              {getAuthorBadgeState(story.authorId, story.authorVerified, publicProfiles, user?.uid, profile).isPremium && (
+                <Crown className="w-4 h-4 text-[var(--gg-gold)]" aria-label="Premium member" />
+              )}
             </button>
             <span className="opacity-60">·</span>
             <span className="opacity-75 tabular-nums">{story.reads || 0} পাঠ</span>

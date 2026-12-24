@@ -329,6 +329,40 @@ async function fsPatchWithTimestamp(env, sa, accessToken, docPath, patch, timest
   }
 }
 
+async function syncPublicProfileBadges(env, sa, accessToken, uid, fallbackName, patch) {
+  if (!uid || !SAFE_ID_RE.test(uid)) return;
+  const nowIso = new Date().toISOString();
+  try {
+    const existing = await fsGetDoc(env, sa, accessToken, `publicProfiles/${uid}`);
+    if (existing) {
+      await fsPatchWithTimestamp(
+        env,
+        sa,
+        accessToken,
+        `publicProfiles/${uid}`,
+        { ...patch, updatedAt: nowIso },
+        ['updatedAt']
+      );
+    } else {
+      await fsCreateDoc(
+        env,
+        sa,
+        accessToken,
+        'publicProfiles',
+        {
+          uid,
+          displayName: String(fallbackName || 'Reader').slice(0, 80),
+          ...patch,
+          updatedAt: nowIso,
+        },
+        uid
+      );
+    }
+  } catch {
+    // Non-fatal: client also mirrors public badge state on login
+  }
+}
+
 function validateReturnBaseUrl(rawUrl, env) {
   const fallback = parseAllowedOrigins(env)[0] || 'https://story365.github.io';
   if (!rawUrl) return fallback;
@@ -439,6 +473,10 @@ async function finalizeApprovedTransaction({ env, sa, accessToken, txId, txDoc, 
       },
       ['updatedAt']
     );
+    await syncPublicProfileBadges(env, sa, accessToken, txDoc.userId, txDoc.userName || 'Reader', {
+      membershipTier: 'premium',
+      membershipExpiry: expiry,
+    });
     await fsCreateDoc(env, sa, accessToken, 'notifications', {
       userId: txDoc.userId,
       type: 'subscription',
@@ -796,6 +834,17 @@ async function handleStartTrial(request, env, corsHeaders) {
       updatedAt: nowIso,
     },
     ['updatedAt']
+  );
+  await syncPublicProfileBadges(
+    env,
+    sa,
+    accessToken,
+    authUser.uid,
+    userDoc.name || authUser.name || 'Reader',
+    {
+      membershipTier: 'premium',
+      membershipExpiry: expiryIso,
+    }
   );
 
   await fsCreateDoc(env, sa, accessToken, 'notifications', {

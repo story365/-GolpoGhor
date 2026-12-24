@@ -6,8 +6,8 @@ import {
   DAILY_AD_DURATION_SECONDS,
   DAILY_AD_SKIP_AFTER_SECONDS,
   DAILY_AD_STORAGE_KEY,
+  getDailyAdMode,
   getLocalDateKey,
-  isSafeHttpUrl,
   isValidBannerAd,
   shouldShowDailyAd,
 } from '../../utils/storyUtils';
@@ -40,6 +40,21 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
       // ignore storage quota failures
     }
 
+    let isTopLevel = true;
+    try {
+      isTopLevel = window.self === window.top;
+    } catch {
+      isTopLevel = false;
+    }
+
+    const mode = getDailyAdMode(ad, isTopLevel);
+    if (mode === 'redirect') {
+      // Direct redirect to the sponsor link (no popup box, strictly once per day)
+      window.location.assign(ad.targetUrl);
+      return;
+    }
+    if (mode === 'none') return;
+
     setImgFailed(false);
     setRemaining(DAILY_AD_DURATION_SECONDS);
     setOpen(true);
@@ -67,13 +82,11 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
   const skippable = canSkipDailyAd(remaining);
   const skipWait = Math.max(0, DAILY_AD_SKIP_AFTER_SECONDS - (DAILY_AD_DURATION_SECONDS - remaining));
   const progressPct = Math.max(0, Math.min(100, (remaining / DAILY_AD_DURATION_SECONDS) * 100));
-  const showImageOnly = !!(ad.imageUrl && isSafeHttpUrl(ad.imageUrl) && !imgFailed);
+  const showImageOnly = Boolean(ad.imageUrl && !imgFailed);
 
   return (
     <div
       className="fixed inset-0 z-[90] flex flex-col bg-[var(--gg-paper)] text-[var(--gg-ink)]"
-      role="dialog"
-      aria-modal="true"
       aria-label="দৈনিক স্পন্সরড বিজ্ঞাপন"
     >
       {/* Auto-close countdown progress bar */}
@@ -110,13 +123,11 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
         )}
       </div>
 
-      {/* Full-screen clickable ad canvas */}
-      <div className="flex-1 min-h-0 w-full flex items-center justify-center p-4 sm:p-8 overflow-auto">
+      {/* Full-screen clickable ad canvas (no popup box) */}
+      <div className="flex-1 min-h-0 w-full flex flex-col items-center justify-center p-4 sm:p-8 overflow-auto">
         {showImageOnly ? (
           <a
             href={ad.targetUrl}
-            target="_blank"
-            rel="noopener noreferrer"
             onClick={() => setOpen(false)}
             aria-label={`বিজ্ঞাপন: ${ad.title}`}
             className="w-full h-full flex flex-col items-center justify-center gap-5"
@@ -126,30 +137,31 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
               alt={ad.title}
               referrerPolicy="no-referrer"
               onError={() => setImgFailed(true)}
-              className="max-w-full max-h-[68vh] object-contain rounded-2xl"
+              className="max-w-full max-h-[72vh] object-contain"
             />
             <span className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--gg-brand)] px-5 py-2.5 text-sm font-semibold text-white">
               বিস্তারিত দেখুন <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
             </span>
           </a>
         ) : (
-          <a
-            href={ad.targetUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={() => setOpen(false)}
-            className="max-w-xl w-full rounded-3xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-8 sm:p-12 text-center space-y-5 hover:bg-[var(--gg-surface-alt)] transition-colors"
-          >
-            <p className="text-xs font-semibold text-[var(--gg-gold)]">স্পন্সরড · Sponsored</p>
-            <h2 className="font-literary text-3xl sm:text-4xl font-bold text-[var(--gg-ink)] leading-snug">
+          <div className="w-full max-w-2xl flex flex-col items-center justify-center text-center gap-6 px-4">
+            <p className="text-xs font-semibold text-[var(--gg-gold)] tracking-wide">স্পন্সরড বিজ্ঞাপন</p>
+            <h2 className="font-literary text-3xl sm:text-5xl font-bold text-[var(--gg-ink)] leading-snug">
               {ad.title}
             </h2>
-            <span className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--gg-brand)] px-6 py-3 text-sm font-semibold text-white">
-              বিস্তারিত দেখুন <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
-            </span>
-          </a>
+            <a
+              href={ad.targetUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => setOpen(false)}
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--gg-brand)] px-7 py-3.5 text-sm sm:text-base font-semibold text-white hover:opacity-90"
+            >
+              বিজ্ঞাপন দেখুন <ArrowUpRight className="w-4 h-4" aria-hidden="true" />
+            </a>
+          </div>
         )}
       </div>
     </div>
   );
 };
+

@@ -335,7 +335,12 @@ const AppShell: React.FC = () => {
       )}
       <DailyWelcomeAdModal
         ad={dailyInterstitialAd}
-        suppressed={maintenanceBlocked || view === 'admin' || showNoticeModal}
+        suppressed={
+          maintenanceBlocked ||
+          view === 'admin' ||
+          showNoticeModal ||
+          /[?&]payStatus=/.test(window.location.search)
+        }
       />
     </div>
   );

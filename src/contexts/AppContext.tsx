@@ -13,7 +13,9 @@ import {
   fetchUserProfile,
   likeStoryAtomic,
   subscribeMyNotifications,
+  subscribePublicProfiles,
   subscribePublishedStories,
+  syncPublicProfileBadges,
   toggleBookmarkDoc,
   toggleFollowWriter,
 } from '../firebase/service';
@@ -24,6 +26,7 @@ import type {
   AppView,
   ConfirmOptions,
   PaymentTransaction,
+  PublicProfile,
   ReadingProgress,
   Story,
   ThemeMode,
@@ -88,6 +91,7 @@ interface AppContextValue {
   refreshNotifications: () => Promise<void>;
   myPurchases: PaymentTransaction[];
   refreshMyPurchases: () => Promise<void>;
+  publicProfiles: Record<string, PublicProfile>;
   favorites: Set<string>;
   toggleFavorite: (storyId: string) => void;
   blockedUsers: Set<string>;
@@ -183,6 +187,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [history, setHistory] = useState<Record<string, ReadingProgress>>(() => getReadingHistory());
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [myPurchases, setMyPurchases] = useState<PaymentTransaction[]>([]);
+  const [publicProfiles, setPublicProfiles] = useState<Record<string, PublicProfile>>({});
+  const lastSyncedBadgeKeyRef = useRef<string>('');
 
   const [favorites, setFavorites] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]')); } catch { return new Set(); }
@@ -457,13 +463,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     );
 
+    const unsubPublicProfiles = subscribePublicProfiles(
+      (map) => {
+        if (active) setPublicProfiles(map);
+      },
+      () => {
+        // Non-fatal fallback
+      }
+    );
+
     return () => {
       active = false;
       if (unsubNotifs) unsubNotifs();
       unsub();
       unsubStories();
+      unsubPublicProfiles();
     };
   }, [notify, refreshAds, refreshMyPurchases, refreshNotifications, refreshProfile, refreshSettings]);
+
+  // Keep own public badge mirror synced so other users immediately see active Premium & Verification badges
+  useEffect(() => {
+    if (!user || !profile) {
+      lastSyncedBadgeKeyRef.current = '';
+      return;
+    }
+    const desiredTier: 'free' | 'premium' =
+      profile.membershipTier === 'premium' ? 'premium' : 'free';
+    const desiredExpiry = profile.membershipExpiry ?? null;
+    const desiredVerified = Boolean(profile.verified);
+    const pub = publicProfiles[user.uid];
+    const alreadySynced =
+      pub &&
+      (pub.membershipTier || 'free') === desiredTier &&
+      (pub.membershipExpiry ?? null) === desiredExpiry &&
+      Boolean(pub.verified) === desiredVerified;
+    if (alreadySynced) return;
+    if (!pub && desiredTier === 'free' && !desiredVerified) return;
+    const syncKey = `${user.uid}|${desiredTier}|${desiredExpiry || ''}|${desiredVerified ? 1 : 0}`;
+    if (lastSyncedBadgeKeyRef.current === syncKey) return;
+    lastSyncedBadgeKeyRef.current = syncKey;
+    void syncPublicProfileBadges(user.uid, profile.name || user.displayName || 'Reader', {
+      membershipTier: desiredTier,
+      membershipExpiry: desiredExpiry,
+      verified: desiredVerified,
+    }).catch(() => {
+      // Non-fatal if rules not yet published
+    });
+  }, [user, profile, publicProfiles]);
 
   // Keep browser & installed PWA Back/Forward buttons synced with SPA views
   useEffect(() => {
@@ -794,6 +840,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshNotifications,
     myPurchases,
     refreshMyPurchases,
+    publicProfiles,
     favorites,
     toggleFavorite,
     blockedUsers,

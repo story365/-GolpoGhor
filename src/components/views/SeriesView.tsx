@@ -1,7 +1,12 @@
 import React, { useMemo } from 'react';
-import { ArrowLeft, BadgeCheck, BookOpen, CheckCircle2, Lock } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, BookOpen, CheckCircle2, Crown, Lock } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { canReadPaidStory, estimateReadingTime, isActivePremium } from '../../utils/storyUtils';
+import {
+  canReadPaidStory,
+  estimateReadingTime,
+  getAuthorBadgeState,
+  isActivePremium,
+} from '../../utils/storyUtils';
 import { AdSlot } from '../ads/AdSlot';
 
 export const SeriesView: React.FC = () => {
@@ -12,6 +17,7 @@ export const SeriesView: React.FC = () => {
     ads,
     user,
     profile,
+    publicProfiles,
     myPurchases,
     openPurchaseModal,
     navigate,
@@ -77,8 +83,11 @@ export const SeriesView: React.FC = () => {
               className="font-semibold text-[var(--gg-ink)] hover:text-[var(--gg-brand)] inline-flex items-center gap-1"
             >
               {first.author}
-              {episodes.some((e) => e.authorVerified) && (
-                <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" />
+              {getAuthorBadgeState(first.authorId, episodes.some((e) => e.authorVerified), publicProfiles, user?.uid, profile).isVerified && (
+                <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" aria-label="Verified badge" />
+              )}
+              {getAuthorBadgeState(first.authorId, episodes.some((e) => e.authorVerified), publicProfiles, user?.uid, profile).isPremium && (
+                <Crown className="w-4 h-4 text-[var(--gg-gold)]" aria-label="Premium member" />
               )}
             </button>
             <span>·</span>

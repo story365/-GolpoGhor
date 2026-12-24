@@ -77,6 +77,53 @@ export async function fetchPublicProfile(uid: string): Promise<PublicProfile | n
   return snap.exists() ? ({ uid, ...snap.data() } as PublicProfile) : null;
 }
 
+export function subscribePublicProfiles(
+  onData: (profiles: Record<string, PublicProfile>) => void,
+  onError?: (err: unknown) => void,
+  maxCount = 300
+): () => void {
+  const q = query(collection(db, 'publicProfiles'), limit(maxCount));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const map: Record<string, PublicProfile> = {};
+      snap.docs.forEach((d) => {
+        map[d.id] = { uid: d.id, ...d.data() } as PublicProfile;
+      });
+      onData(map);
+    },
+    (err) => onError?.(err)
+  );
+}
+
+export async function syncPublicProfileBadges(
+  uid: string,
+  fallbackName: string,
+  patch: {
+    membershipTier?: 'free' | 'premium';
+    membershipExpiry?: string | null;
+    verified?: boolean;
+  }
+): Promise<void> {
+  const refDoc = doc(db, 'publicProfiles', uid);
+  const existing = await getDoc(refDoc);
+  const displayName = (
+    (existing.exists() ? String(existing.data()?.displayName || '') : '') ||
+    fallbackName ||
+    'Reader'
+  ).slice(0, 80);
+  await setDoc(
+    refDoc,
+    {
+      uid,
+      displayName,
+      ...patch,
+      updatedAt: serverTimestamp(),
+    },
+    { merge: true }
+  );
+}
+
 export async function savePublicProfile(profile: PublicProfile): Promise<void> {
   await setDoc(
     doc(db, 'publicProfiles', profile.uid),
@@ -642,6 +689,10 @@ export async function updateTransactionAdmin(
       membershipExpiry: expiry,
       updatedAt: serverTimestamp(),
     });
+    await syncPublicProfileBadges(tx.userId, tx.userName || 'Reader', {
+      membershipTier: 'premium',
+      membershipExpiry: expiry,
+    }).catch(() => {});
     await addDoc(collection(db, 'notifications'), {
       userId: tx.userId,
       type: 'subscription',
@@ -744,7 +795,7 @@ export async function fetchMyPurchasedTransactions(uid: string): Promise<Payment
   }
 }
 
-export async function claimFreeTrialDirect(uid: string): Promise<string> {
+export async function claimFreeTrialDirect(uid: string, displayName?: string): Promise<string> {
   const nowIso = new Date().toISOString();
   const expiryIso = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString();
   await updateDoc(doc(db, 'users', uid), {
@@ -754,6 +805,10 @@ export async function claimFreeTrialDirect(uid: string): Promise<string> {
     freeTrialStartedAt: nowIso,
     updatedAt: serverTimestamp(),
   });
+  await syncPublicProfileBadges(uid, displayName || 'Reader', {
+    membershipTier: 'premium',
+    membershipExpiry: expiryIso,
+  }).catch(() => {});
   return expiryIso;
 }
 
@@ -768,6 +823,10 @@ export async function grantUserSubscriptionAdmin(
       membershipExpiry: null,
       updatedAt: serverTimestamp(),
     });
+    await syncPublicProfileBadges(target.uid, target.name, {
+      membershipTier: 'free',
+      membershipExpiry: null,
+    }).catch(() => {});
     await logAdminAction(actor, 'subscription_revoked', 'user', target.uid, `${target.name} set to free`);
     return;
   }
@@ -779,6 +838,10 @@ export async function grantUserSubscriptionAdmin(
     membershipExpiry: expiry,
     updatedAt: serverTimestamp(),
   });
+  await syncPublicProfileBadges(target.uid, target.name, {
+    membershipTier: 'premium',
+    membershipExpiry: expiry,
+  }).catch(() => {});
   await addDoc(collection(db, 'notifications'), {
     userId: target.uid,
     type: 'subscription',
@@ -942,6 +1005,7 @@ export async function verifyWriterAdmin(uid: string, verified: boolean, actor: U
   const qSnap = await getDocs(query(collection(db, 'stories'), where('authorId', '==', uid), limit(100)));
   qSnap.docs.forEach((d) => batch.update(doc(db, 'stories', d.id), { authorVerified: verified }));
   await batch.commit();
+  await syncPublicProfileBadges(uid, 'Writer', { verified }).catch(() => {});
   await logAdminAction(actor, verified ? 'writer_verify' : 'writer_unverify', 'user', uid, `Verified=${verified}`);
 }
 
@@ -975,6 +1039,7 @@ export async function resolveVerificationRequestAdmin(
     qSnap.docs.forEach((d) => batch.update(doc(db, 'stories', d.id), { authorVerified: true }));
   }
   await batch.commit();
+  await syncPublicProfileBadges(uid, 'Writer', { verified: approved }).catch(() => {});
 
   // Best-effort in-app notification to the writer
   try {

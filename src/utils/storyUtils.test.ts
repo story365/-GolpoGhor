@@ -12,6 +12,8 @@ import {
   dedupeStoriesBySeries,
   estimateReadingTime,
   filterAndSortStories,
+  getAuthorBadgeState,
+  getDailyAdMode,
   getLocalDateKey,
   getTransactionSortMs,
   groupSeriesAndStandalone,
@@ -359,4 +361,60 @@ test('notification helpers sort newest first and count unread items accurately',
   assert.deepEqual(sorted.map((n) => n.id), ['n2', 'n3', 'n1']);
   assert.equal(countUnreadNotifications(sorted), 2);
 });
+
+test('getAuthorBadgeState exposes active premium and verification badges to other users', () => {
+  const now = Date.parse('2026-12-24T12:00:00.000Z');
+  const pubMap = {
+    writerPrem: {
+      membershipTier: 'premium',
+      membershipExpiry: '2026-12-27T12:00:00.000Z',
+    },
+    writerExpired: {
+      membershipTier: 'premium',
+      membershipExpiry: '2026-12-20T12:00:00.000Z',
+    },
+    writerAdminVer: {
+      verified: true,
+      membershipTier: 'free',
+    },
+  };
+
+  assert.deepEqual(
+    getAuthorBadgeState('writerPrem', false, pubMap, 'viewer1', null, now),
+    { isPremium: true, isVerified: true }
+  );
+  assert.deepEqual(
+    getAuthorBadgeState('writerExpired', false, pubMap, 'viewer1', null, now),
+    { isPremium: false, isVerified: false }
+  );
+  assert.deepEqual(
+    getAuthorBadgeState('writerAdminVer', false, pubMap, 'viewer1', null, now),
+    { isPremium: false, isVerified: true }
+  );
+  assert.deepEqual(
+    getAuthorBadgeState('selfUser', false, {}, 'selfUser', { membershipTier: 'premium', membershipExpiry: '2026-12-28T00:00:00.000Z' }, now),
+    { isPremium: true, isVerified: true }
+  );
+});
+
+test('getDailyAdMode redirects direct-link ads on top-level windows without popup', () => {
+  assert.equal(getDailyAdMode(null, true), 'none');
+  assert.equal(
+    getDailyAdMode({ targetUrl: 'https://ads.example.com/direct' }, true),
+    'redirect'
+  );
+  assert.equal(
+    getDailyAdMode({ targetUrl: 'https://ads.example.com/direct' }, false),
+    'fullscreen_link'
+  );
+  assert.equal(
+    getDailyAdMode({ targetUrl: 'https://ads.example.com/direct', imageUrl: 'https://cdn.example.com/banner.jpg' }, true),
+    'fullscreen_image'
+  );
+  assert.equal(
+    getDailyAdMode({ targetUrl: 'javascript:alert(1)' }, true),
+    'none'
+  );
+});
+
 
