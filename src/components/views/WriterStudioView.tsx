@@ -33,15 +33,19 @@ import {
   calculateWriterEarningsSummary,
   canPublishRole,
   estimateReadingTime,
+  formatScheduledDateTime,
   formatStoryDate,
+  fromDateTimeLocalValue,
   groupSeriesAndStandalone,
   hasVerificationBadge,
+  isFutureScheduledTime,
   isPartEligible,
   isSafeHttpUrl,
   normalizeHttpUrl,
   seriesSlug,
   STORY_CATEGORIES,
   STORY_LANGUAGES,
+  toDateTimeLocalValue,
   validateStoryPayload,
 } from '../../utils/storyUtils';
 import { friendlyFirebaseError } from '../../firebase/config';
@@ -127,26 +131,32 @@ export const WriterStudioView: React.FC = () => {
     }
   }, [tab]);
 
+  const populateEditorFromStory = (st: Story) => {
+    setEditId(st.id);
+    setTitle(st.title || '');
+    setCategory(st.category || 'ছোটগল্প');
+    setLang(st.lang || 'বাংলা');
+    setTopic(st.topic || '');
+    setTags((st.tags || []).join(', '));
+    setSummary(st.summary || '');
+    setBody(st.body || '');
+    setCoverUrl(st.coverUrl || '');
+    setIsEpisode(!!st.seriesKey);
+    setSeriesTitle(st.seriesTitle || '');
+    setEpisodeNumber(st.episodeNumber ? String(st.episodeNumber) : '1');
+    setEpisodeTitle(st.episodeTitle || '');
+    setIsPremium(!!st.isPremium);
+    setPrice(st.price ? String(st.price) : '0');
+    setScheduledAt(toDateTimeLocalValue(st.scheduledAt));
+  };
+
   useEffect(() => {
     if (!editingStoryId) return;
     setTab('editor');
     setEditId(editingStoryId);
     fetchStoryById(editingStoryId).then((st) => {
       if (!st) return;
-      setTitle(st.title || '');
-      setCategory(st.category || 'ছোটগল্প');
-      setLang(st.lang || 'বাংলা');
-      setTopic(st.topic || '');
-      setTags((st.tags || []).join(', '));
-      setSummary(st.summary || '');
-      setBody(st.body || '');
-      setCoverUrl(st.coverUrl || '');
-      setIsEpisode(!!st.seriesKey);
-      setSeriesTitle(st.seriesTitle || '');
-      setEpisodeNumber(st.episodeNumber ? String(st.episodeNumber) : '1');
-      setEpisodeTitle(st.episodeTitle || '');
-      setIsPremium(!!st.isPremium);
-      setPrice(st.price ? String(st.price) : '0');
+      populateEditorFromStory(st);
     }).catch(() => {});
   }, [editingStoryId]);
 
@@ -255,9 +265,25 @@ export const WriterStudioView: React.FC = () => {
       return;
     }
 
+    const rawSchedule = scheduledAt.trim();
+    const isoScheduled = rawSchedule ? fromDateTimeLocalValue(rawSchedule) : null;
+    if (rawSchedule && !isoScheduled) {
+      notify('সঠিক প্রকাশের তারিখ ও সময় নির্বাচন করুন।', 'warning');
+      return;
+    }
+    if (status === 'pending' && isoScheduled && !isFutureScheduledTime(isoScheduled)) {
+      notify('সিডিউল করার সময় বর্তমান সময়ের পরের হতে হবে।', 'warning');
+      return;
+    }
+    const cleanTags = tags
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .slice(0, 15);
+
     setSaving(true);
     try {
-      const savedId = await saveStoryDoc(
+      await saveStoryDoc(
         {
           title: title.trim(),
           body: body.trim(),
@@ -265,6 +291,8 @@ export const WriterStudioView: React.FC = () => {
           category,
           lang,
           topic: category === 'অন্যান্য' ? topic.trim() : null,
+          tags: cleanTags,
+          coverUrl: coverUrl.trim() || null,
           seriesTitle: isEpisode && isPartEligible(category) ? seriesTitle.trim() : null,
           seriesKey:
             isEpisode && isPartEligible(category) ? `${user.uid}__${seriesSlug(seriesTitle)}` : null,
@@ -275,6 +303,7 @@ export const WriterStudioView: React.FC = () => {
           authorVerified: !!profile.verified,
           isPremium,
           price: isPremium ? Math.max(0, Number(price) || 0) : 0,
+          scheduledAt: isoScheduled,
           status,
         },
         editId
@@ -282,11 +311,18 @@ export const WriterStudioView: React.FC = () => {
       localStorage.removeItem(AUTOSAVE_KEY);
       notify(
         status === 'draft'
-          ? 'ড্রাফট সংরক্ষিত হয়েছে।'
-          : 'রিভিউ-এর জন্য জমা দেওয়া হয়েছে। অ্যাডমিন অনুমোদনের পর প্রকাশিত হবে।',
+          ? isoScheduled
+            ? 'নির্ধারিত সময়সহ ড্রাফট সংরক্ষিত হয়েছে।'
+            : 'ড্রাফট সংরক্ষিত হয়েছে।'
+          : isoScheduled
+            ? `রিভিউ-এর জন্য জমা দেওয়া হয়েছে (সিডিউল: ${formatScheduledDateTime(isoScheduled)})।`
+            : 'রিভিউ-এর জন্য জমা দেওয়া হয়েছে। অ্যাডমিন অনুমোদনের পর প্রকাশিত হবে।',
         'success'
       );
-      setEditId(savedId);
+      resetEditor();
+      if (editingStoryId) {
+        navigate('studio', { editId: null, replace: true });
+      }
       await loadMine();
       void refreshStories();
       setTab('stories');
@@ -558,8 +594,20 @@ export const WriterStudioView: React.FC = () => {
         <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 md:p-7 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[var(--gg-line)]">
             <h2 className="font-literary text-xl font-bold">{editId ? 'লেখা সম্পাদনা করুন' : 'নতুন লেখা লিখুন'}</h2>
-            <div className="flex items-center gap-3 text-xs text-[var(--gg-muted)] tabular-nums">
+            <div className="flex items-center gap-2 sm:gap-3 text-xs text-[var(--gg-muted)] tabular-nums">
               <span>{words} শব্দ · {minutes} মি. পাঠ</span>
+              {editId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetEditor();
+                    if (editingStoryId) navigate('studio', { editId: null, replace: true });
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-[var(--gg-line)] text-[var(--gg-ink-soft)] hover:text-[var(--gg-brand)] font-semibold"
+                >
+                  নতুন লেখা
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setPreviewOpen((v) => !v)}
@@ -782,15 +830,28 @@ export const WriterStudioView: React.FC = () => {
               <div className="grid sm:grid-cols-2 gap-4 items-end">
                 <label className="block">
                   <span className="text-xs font-semibold block mb-1.5">প্রকাশের সময়সূচি (ঐচ্ছিক)</span>
-                  <input
-                    type="datetime-local"
-                    value={scheduledAt}
-                    onChange={(e) => setScheduledAt(e.target.value)}
-                    className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
-                  />
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="datetime-local"
+                      value={scheduledAt}
+                      onChange={(e) => setScheduledAt(e.target.value)}
+                      className="flex-1 min-w-0 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
+                    />
+                    {scheduledAt && (
+                      <button
+                        type="button"
+                        onClick={() => setScheduledAt('')}
+                        className="px-2.5 py-2 rounded-xl border border-[var(--gg-line)] text-xs text-[var(--gg-muted)] hover:text-[var(--gg-danger)] shrink-0"
+                      >
+                        বাদ
+                      </button>
+                    )}
+                  </div>
                 </label>
                 <p className="text-xs text-[var(--gg-muted)] pb-2">
-                  সিডিউলড পাবলিকেশনের জন্য Cloud Functions সক্রিয় থাকতে হবে।
+                  {scheduledAt
+                    ? `নির্ধারিত সময়: ${formatScheduledDateTime(fromDateTimeLocalValue(scheduledAt)) || 'অবৈধ সময়'}`
+                    : 'সিডিউলড পাবলিকেশনের জন্য Cloud Functions সক্রিয় থাকতে হবে।'}
                 </p>
               </div>
 
@@ -893,9 +954,24 @@ export const WriterStudioView: React.FC = () => {
                     )}
                   </p>
                   <p className="text-xs text-[var(--gg-muted)] mt-0.5 tabular-nums">
-                    {s.category} · {s.status} · {s.reads || 0} পাঠ · {s.likes || 0} লাইক
+                    {s.category} ·{' '}
+                    {s.status === 'scheduled'
+                      ? 'সিডিউলড'
+                      : s.status === 'published'
+                        ? 'প্রকাশিত'
+                        : s.status === 'pending'
+                          ? 'অপেক্ষমাণ'
+                          : s.status === 'rejected'
+                            ? 'রিজেক্টেড'
+                            : 'ড্রাফট'}{' '}
+                    · {s.reads || 0} পাঠ · {s.likes || 0} লাইক
                     {s.seriesKey ? ` · ${s.seriesTitle} / পর্ব ${s.episodeNumber}` : ''}
                   </p>
+                  {s.scheduledAt && s.status !== 'published' && (
+                    <p className="text-xs text-[var(--gg-brand)] font-medium mt-0.5 tabular-nums">
+                      প্রকাশের সময়সূচি: {formatScheduledDateTime(s.scheduledAt)}
+                    </p>
+                  )}
                   {s.status === 'rejected' && s.adminNote && (
                     <p className="text-xs text-[var(--gg-danger)] mt-1">অ্যাডমিন নোট: {s.adminNote}</p>
                   )}
@@ -913,19 +989,7 @@ export const WriterStudioView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
-                      setEditId(s.id);
-                      setTitle(s.title);
-                      setCategory(s.category);
-                      setLang(s.lang);
-                      setTopic(s.topic || '');
-                      setSummary(s.summary || '');
-                      setBody(s.body);
-                      setIsEpisode(!!s.seriesKey);
-                      setSeriesTitle(s.seriesTitle || '');
-                      setEpisodeNumber(s.episodeNumber ? String(s.episodeNumber) : '1');
-                      setEpisodeTitle(s.episodeTitle || '');
-                      setIsPremium(!!s.isPremium);
-                      setPrice(s.price ? String(s.price) : '0');
+                      populateEditorFromStory(s);
                       setTab('editor');
                     }}
                     className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold"

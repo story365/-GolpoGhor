@@ -63,6 +63,99 @@ export function formatStoryDate(value: unknown, locale: 'bn' | 'en' = 'bn'): str
   }
 }
 
+function parseScheduledTimestampMs(value: unknown): number {
+  if (!value) return 0;
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (!trimmed) return 0;
+    const ms = Date.parse(trimmed);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    return value > 1e12 ? value : value * 1000;
+  }
+  if (typeof value === 'object' && value !== null) {
+    const obj = value as { seconds?: number; toMillis?: () => number };
+    if (typeof obj.toMillis === 'function') {
+      const ms = obj.toMillis();
+      return Number.isFinite(ms) ? ms : 0;
+    }
+    if (typeof obj.seconds === 'number') {
+      return obj.seconds * 1000;
+    }
+  }
+  return 0;
+}
+
+export function toDateTimeLocalValue(value: unknown): string {
+  const ms = parseScheduledTimestampMs(value);
+  if (!ms) return '';
+  const d = new Date(ms);
+  if (!Number.isFinite(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function fromDateTimeLocalValue(localValue: string | null | undefined): string | null {
+  const trimmed = String(localValue || '').trim();
+  if (!trimmed) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  if (!m) return null;
+  const year = Number(m[1]);
+  const month = Number(m[2]);
+  const day = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  const second = m[6] ? Number(m[6]) : 0;
+  if (
+    month < 1 || month > 12 ||
+    day < 1 || day > 31 ||
+    hour < 0 || hour > 23 ||
+    minute < 0 || minute > 59 ||
+    second < 0 || second > 59
+  ) {
+    return null;
+  }
+  const d = new Date(year, month - 1, day, hour, minute, second, 0);
+  if (
+    !Number.isFinite(d.getTime()) ||
+    d.getFullYear() !== year ||
+    d.getMonth() !== month - 1 ||
+    d.getDate() !== day ||
+    d.getHours() !== hour ||
+    d.getMinutes() !== minute
+  ) {
+    return null;
+  }
+  return d.toISOString();
+}
+
+export function isFutureScheduledTime(value: unknown, nowMs: number = Date.now()): boolean {
+  const ms = parseScheduledTimestampMs(value);
+  return ms > nowMs;
+}
+
+export function formatScheduledDateTime(value: unknown, locale: 'bn' | 'en' = 'bn'): string {
+  const ms = parseScheduledTimestampMs(value);
+  if (!ms) return '';
+  try {
+    return new Date(ms).toLocaleString(locale === 'bn' ? 'bn-BD' : 'en-US', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
 export function isSafeHttpUrl(url: string | undefined | null): boolean {
   if (!url) return false;
   try {

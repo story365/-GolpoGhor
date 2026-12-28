@@ -1,4 +1,4 @@
-const CACHE_VERSION = "golpoghor-v2.0.12";
+const CACHE_VERSION = "golpoghor-v2.0.14";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -46,37 +46,60 @@ self.addEventListener("message", (event) => {
 });
 
 // Push notification support (FCM / Web Push ready)
+function resolveSafeSameOriginUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || "/"), self.location.origin);
+    if (parsed.origin !== self.location.origin) {
+      return `${self.location.origin}/`;
+    }
+    return parsed.href;
+  } catch {
+    return `${self.location.origin}/`;
+  }
+}
+
 self.addEventListener("push", (event) => {
   if (!event.data) return;
-  let payload = { title: "GolpoGhor — গল্পঘর", body: "You have a new update.", url: "/" };
+  let payload = {
+    title: "GolpoGhor — গল্পঘর",
+    body: "আপনার নতুন আপডেট এসেছে।",
+    url: "/",
+    tag: "golpoghor-update",
+  };
   try {
     const json = event.data.json();
     payload = {
-      title: json.notification?.title || json.title || payload.title,
-      body: json.notification?.body || json.body || payload.body,
-      url: json.data?.url || json.url || "/"
+      title: json.notification?.title || json.data?.title || json.title || payload.title,
+      body: json.notification?.body || json.data?.body || json.body || payload.body,
+      url: json.data?.url || json.fcmOptions?.link || json.url || "/",
+      tag: json.data?.tag || json.tag || payload.tag,
     };
   } catch {
     payload.body = event.data.text() || payload.body;
   }
+  const safeUrl = resolveSafeSameOriginUrl(payload.url);
   event.waitUntil(
     self.registration.showNotification(payload.title, {
       body: payload.body,
       icon: "/pwa-192x192.png",
       badge: "/pwa-192x192.png",
-      data: { url: payload.url }
+      tag: payload.tag,
+      renotify: true,
+      data: { url: safeUrl },
     })
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const targetUrl = event.notification.data?.url || "/";
+  const targetUrl = resolveSafeSameOriginUrl(event.notification.data?.url);
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clients) => {
       for (const client of clients) {
-        if ("focus" in client) {
-          client.navigate?.(targetUrl);
+        if ("focus" in client && client.url && resolveSafeSameOriginUrl(client.url).startsWith(self.location.origin)) {
+          if (typeof client.navigate === "function") {
+            client.navigate(targetUrl).catch(() => {});
+          }
           return client.focus();
         }
       }

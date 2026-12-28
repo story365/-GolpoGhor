@@ -1,7 +1,14 @@
-import React, { useState } from 'react';
-import { Bell, CheckCheck, RefreshCw } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Bell, BellOff, BellRing, CheckCheck, RefreshCw } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { markAllNotificationsRead, markNotificationRead } from '../../firebase/service';
+import {
+  disableBackgroundPush,
+  enableBackgroundPush,
+  getPushAvailability,
+  isLocalPushEnabled,
+  type PushAvailability,
+} from '../../firebase/messaging';
 import { formatStoryDate, sortNotificationsNewestFirst } from '../../utils/storyUtils';
 import type { AppNotification } from '../../types';
 
@@ -22,6 +29,7 @@ const TYPE_LABELS: Record<AppNotification['type'], string> = {
 export const NotificationsView: React.FC = () => {
   const {
     user,
+    settings,
     notifications,
     unreadNotifCount,
     refreshNotifications,
@@ -32,6 +40,46 @@ export const NotificationsView: React.FC = () => {
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [busyAll, setBusyAll] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [pushInfo, setPushInfo] = useState<PushAvailability | null>(null);
+  const [pushEnabled, setPushEnabled] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    setPushEnabled(isLocalPushEnabled(user?.uid));
+    getPushAvailability(settings.fcmVapidKey)
+      .then((info) => {
+        if (mounted) setPushInfo(info);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [user?.uid, settings.fcmVapidKey]);
+
+  const handleTogglePush = async () => {
+    if (!user) return openAuthModal('login');
+    setPushBusy(true);
+    try {
+      if (pushEnabled && pushInfo?.permission === 'granted') {
+        const res = await disableBackgroundPush(user.uid, settings.fcmVapidKey);
+        setPushEnabled(false);
+        notify(res.message, 'info');
+      } else {
+        const res = await enableBackgroundPush(user.uid, settings.fcmVapidKey);
+        if (res.ok) {
+          setPushEnabled(true);
+          notify(res.message, 'success');
+        } else {
+          notify(res.message, res.reason === 'denied' ? 'warning' : 'info');
+        }
+        const refreshed = await getPushAvailability(settings.fcmVapidKey);
+        setPushInfo(refreshed);
+      }
+    } finally {
+      setPushBusy(false);
+    }
+  };
 
   if (!user) {
     return (
@@ -147,6 +195,50 @@ export const NotificationsView: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0">
+          {pushEnabled && pushInfo?.permission === 'granted' ? (
+            <BellRing className="w-5 h-5 text-[var(--gg-brand)] shrink-0 mt-0.5" aria-hidden="true" />
+          ) : (
+            <BellOff className="w-5 h-5 text-[var(--gg-muted)] shrink-0 mt-0.5" aria-hidden="true" />
+          )}
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-[var(--gg-ink)]">
+              ফোনে / ব্রাউজারে পুশ নোটিফিকেশন
+            </p>
+            <p className="text-xs text-[var(--gg-muted)] mt-0.5 leading-relaxed">
+              {!pushInfo
+                ? 'ব্রাউজার সক্ষমতা যাচাই করা হচ্ছে…'
+                : !pushInfo.supported
+                  ? 'এই ব্রাউজারে ব্যাকগ্রাউন্ড পুশ নোটিফিকেশন সমর্থিত নয়।'
+                  : pushInfo.permission === 'denied'
+                    ? 'ব্রাউজার সেটিংস থেকে গল্পঘরের নোটিফিকেশন অনুমতি ব্লক করা আছে।'
+                    : !pushInfo.vapidConfigured
+                      ? 'অ্যাডমিন সেটিংসে Firebase Web Push VAPID Key যুক্ত হলেই পুশ চালু করা যাবে।'
+                      : pushEnabled && pushInfo.permission === 'granted'
+                        ? 'চালু আছে — অ্যাপ বন্ধ থাকলেও নতুন পর্ব ও আপডেটের নোটিফিকেশন পাবেন।'
+                        : 'চালু করলে অ্যাপ বন্ধ থাকলেও নতুন পর্ব, মন্তব্য ও পেমেন্টের আপডেট সরাসরি পাবেন।'}
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={pushBusy || !pushInfo?.supported || pushInfo.permission === 'denied' || !pushInfo.vapidConfigured}
+          onClick={handleTogglePush}
+          className={`px-4 py-2 rounded-xl text-xs font-semibold shrink-0 whitespace-nowrap disabled:opacity-50 ${
+            pushEnabled && pushInfo?.permission === 'granted'
+              ? 'border border-[var(--gg-line)] bg-[var(--gg-paper)] text-[var(--gg-ink)]'
+              : 'bg-[var(--gg-brand)] text-white'
+          }`}
+        >
+          {pushBusy
+            ? 'অপেক্ষা করুন…'
+            : pushEnabled && pushInfo?.permission === 'granted'
+              ? 'বন্ধ করুন'
+              : 'পুশ চালু করুন'}
+        </button>
+      </section>
 
       <div className="divide-y divide-[var(--gg-line)] rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] overflow-hidden">
         {list.map((n) => (

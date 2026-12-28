@@ -4,7 +4,7 @@ import { getTimestampSeconds, isSafeHttpUrl } from './storyUtils';
 
 export const SITE_ORIGIN = 'https://golpoghor.2bd.net';
 export const SITE_NAME = 'GolpoGhor — গল্পঘর';
-export const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/og-image.jpg`;
+export const DEFAULT_OG_IMAGE = `${SITE_ORIGIN}/og-image.jpg?v=2`;
 export const DEFAULT_SEO_TITLE = 'GolpoGhor — গল্পঘর | বাংলা গল্প, উপন্যাস ও কবিতার পাঠাগার';
 export const DEFAULT_SEO_DESCRIPTION =
   'গল্পঘর (GolpoGhor)-এ বাংলা গল্প, উপন্যাস, ধারাবাহিক সিরিজ ও কবিতা পড়ুন এবং নিজের লেখা প্রকাশ করুন। আজই আপনার প্রিয় গল্প খুঁজুন।';
@@ -112,6 +112,27 @@ export function buildStoryShareUrl(
     return `${fallbackRaw.replace(/\/+$/, '')}/?story=${encodeURIComponent(cleanId)}`;
   }
   return `${SITE_ORIGIN}/?story=${encodeURIComponent(cleanId)}`;
+}
+
+export function buildSeriesShareUrl(
+  seriesKey: string,
+  opts: {
+    shareBaseUrl?: string | null;
+    fallbackOrigin?: string | null;
+  } = {}
+): string {
+  const cleanKey = String(seriesKey || '').trim();
+  if (!cleanKey) return SITE_ORIGIN;
+  const query = `?view=series&series=${encodeURIComponent(cleanKey)}`;
+  const baseRaw = String(opts.shareBaseUrl || '').trim();
+  if (baseRaw && isSafeHttpUrl(baseRaw)) {
+    return `${baseRaw.replace(/\/+$/, '')}/${query}`;
+  }
+  const fallbackRaw = String(opts.fallbackOrigin || '').trim();
+  if (fallbackRaw && isSafeHttpUrl(fallbackRaw)) {
+    return `${fallbackRaw.replace(/\/+$/, '')}/${query}`;
+  }
+  return `${SITE_ORIGIN}/${query}`;
 }
 
 function toIsoDate(value: unknown): string | undefined {

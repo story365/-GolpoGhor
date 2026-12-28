@@ -25,6 +25,7 @@ import { ConfirmDialog, Modal } from './components/ui/Modal';
 import { isActivePremium, isNewerVersion, isSafeHttpUrl, isStaffRole } from './utils/storyUtils';
 import { APP_VERSION } from './firebase/config';
 import { verifyGatewayPayment } from './firebase/paymentApi';
+import { listenForegroundPush } from './firebase/messaging';
 
 const DISMISSED_NOTICE_KEY = 'gg_dismissed_notice_id';
 
@@ -117,6 +118,14 @@ const AppShell: React.FC = () => {
         cleanParams();
       });
   }, [user, settings.paymentWorkerUrl, view, notify, refreshProfile, refreshNotifications, refreshMyPurchases]);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    return listenForegroundPush((payload) => {
+      notify(`${payload.title}: ${payload.body}`, 'info');
+      void refreshNotifications();
+    });
+  }, [user?.uid, notify, refreshNotifications]);
 
   const showNoticeModal = !!(
     settings.noticeActive &&

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildCanonicalUrl,
   buildSeoMetadata,
+  buildSeriesShareUrl,
   buildStoryShareUrl,
   DEFAULT_OG_IMAGE,
   DEFAULT_SEO_DESCRIPTION,
@@ -166,4 +167,20 @@ test('buildStoryShareUrl defaults to branded domain and supports optional worker
     }),
     'https://example.com/app/?story=st-9'
   );
+});
+
+test('buildSeriesShareUrl builds clean branded series page URLs', () => {
+  assert.equal(
+    buildSeriesShareUrl('u1__নদীর-গল্প', {
+      shareBaseUrl: 'https://golpoghor.2bd.net/',
+    }),
+    `https://golpoghor.2bd.net/?view=series&series=${encodeURIComponent('u1__নদীর-গল্প')}`
+  );
+  assert.equal(
+    buildSeriesShareUrl('sr 42', {
+      shareBaseUrl: 'javascript:alert(1)',
+    }),
+    'https://golpoghor.2bd.net/?view=series&series=sr%2042'
+  );
+  assert.equal(buildSeriesShareUrl(''), SITE_ORIGIN);
 });

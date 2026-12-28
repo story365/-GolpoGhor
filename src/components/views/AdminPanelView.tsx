@@ -57,7 +57,9 @@ import {
   AD_PLACEMENT_SPECS,
   canManageSupport,
   canModerateRole,
+  formatScheduledDateTime,
   formatStoryDate,
+  isFutureScheduledTime,
   isAdminRole,
   isSafeHttpUrl,
   isStaffRole,
@@ -127,6 +129,7 @@ export const AdminPanelView: React.FC = () => {
   const [payYearlyUrl, setPayYearlyUrl] = useState(settings.paymentYearlyUrl || '');
   const [payDonationUrl, setPayDonationUrl] = useState(settings.paymentDonationUrl || '');
   const [payWorkerUrl, setPayWorkerUrl] = useState(settings.paymentWorkerUrl || '');
+  const [fcmVapidKey, setFcmVapidKey] = useState(settings.fcmVapidKey || '');
   const [workerHealth, setWorkerHealth] = useState<{ ok: boolean; configured: boolean; autoApproveReady: boolean } | null>(null);
   const [monthlyPriceInput, setMonthlyPriceInput] = useState(String(settings.premiumMonthlyPrice || 149));
   const [yearlyPriceInput, setYearlyPriceInput] = useState(String(settings.premiumYearlyPrice || 1490));
@@ -157,6 +160,7 @@ export const AdminPanelView: React.FC = () => {
     setPayYearlyUrl(settings.paymentYearlyUrl || '');
     setPayDonationUrl(settings.paymentDonationUrl || '');
     setPayWorkerUrl(settings.paymentWorkerUrl || '');
+    setFcmVapidKey(settings.fcmVapidKey || '');
     setMonthlyPriceInput(String(settings.premiumMonthlyPrice || 149));
     setYearlyPriceInput(String(settings.premiumYearlyPrice || 1490));
     setMinWithdrawInput(String(settings.minWithdrawalAmount || 500));
@@ -606,15 +610,35 @@ export const AdminPanelView: React.FC = () => {
                       <p className="text-[11px] font-mono-num text-[var(--gg-muted)]">{s.authorId.slice(0, 12)}…</p>
                     </td>
                     <td className="py-3 pr-4">
-                      {s.status}
-                      {s.hiddenByAdmin && ' (Hidden)'}
-                      {s.featured && ' · Featured'}
+                      <p>
+                        {s.status}
+                        {s.hiddenByAdmin && ' (Hidden)'}
+                        {s.featured && ' · Featured'}
+                      </p>
+                      {s.scheduledAt && s.status !== 'published' && (
+                        <p className="text-[11px] text-[var(--gg-brand)] mt-0.5 whitespace-nowrap">
+                          সিডিউল: {formatScheduledDateTime(s.scheduledAt)}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3 pr-4">{s.reads || 0} / {s.likes || 0}</td>
                     <td className="py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
                         {s.status === 'pending' && (
                           <>
+                            {isFutureScheduledTime(s.scheduledAt) && (
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await moderateStoryAdmin(s.id, 'scheduled', '', profile);
+                                  notify(`গল্পটি ${formatScheduledDateTime(s.scheduledAt)} সময়ে প্রকাশের জন্য সিডিউল হয়েছে।`, 'success');
+                                  void loadAll();
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold whitespace-nowrap"
+                              >
+                                Schedule Approve
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={async () => {
@@ -622,9 +646,9 @@ export const AdminPanelView: React.FC = () => {
                                 notify('গল্পটি প্রকাশিত হয়েছে।', 'success');
                                 void loadAll();
                               }}
-                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold"
+                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold whitespace-nowrap"
                             >
-                              Approve
+                              {isFutureScheduledTime(s.scheduledAt) ? 'Publish Now' : 'Approve'}
                             </button>
                             <button
                               type="button"
@@ -2073,6 +2097,22 @@ export const AdminPanelView: React.FC = () => {
             />
           </div>
 
+          <div className="pt-4 border-t border-[var(--gg-line)] space-y-2">
+            <div>
+              <h2 className="font-literary text-xl font-bold">ব্যাকগ্রাউন্ড পুশ নোটিফিকেশন (FCM Web Push)</h2>
+              <p className="text-xs text-[var(--gg-muted)] mt-0.5">
+                Firebase Console → Project Settings → Cloud Messaging → Web Push certificates থেকে পাওয়া শুধু Public VAPID Key এখানে বসান। কোনো private key বা service account JSON এখানে দেবেন না।
+              </p>
+            </div>
+            <input
+              type="text"
+              value={fcmVapidKey}
+              onChange={(e) => setFcmVapidKey(e.target.value)}
+              placeholder="B... (Firebase Web Push Public VAPID Key)"
+              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm font-mono-num"
+            />
+          </div>
+
           <label className="flex items-center gap-2.5 text-sm font-semibold cursor-pointer">
             <input type="checkbox" checked={maintMode} onChange={(e) => setMaintMode(e.target.checked)} className="w-4 h-4 accent-[var(--gg-brand)]" />
             মেইনটেন্যান্স মোড সক্রিয় রাখুন
@@ -2148,6 +2188,7 @@ export const AdminPanelView: React.FC = () => {
                     paymentYearlyUrl: normPayYearly,
                     paymentDonationUrl: normPayDonation,
                     paymentWorkerUrl: normPayWorker,
+                    fcmVapidKey: fcmVapidKey.trim(),
                     verificationCriteria: verCriteria.trim(),
                   },
                   profile.uid

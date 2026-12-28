@@ -12,6 +12,8 @@ import {
   dedupeStoriesBySeries,
   estimateReadingTime,
   filterAndSortStories,
+  formatScheduledDateTime,
+  fromDateTimeLocalValue,
   getAuthorBadgeState,
   getDailyAdMode,
   getLocalDateKey,
@@ -22,6 +24,7 @@ import {
   hasVerificationBadge,
   isActivePremium,
   isEarnedWriterTransaction,
+  isFutureScheduledTime,
   isNewerVersion,
   isPartEligible,
   isSafeHttpUrl,
@@ -32,6 +35,7 @@ import {
   seriesSlug,
   shouldShowDailyAd,
   sortNotificationsNewestFirst,
+  toDateTimeLocalValue,
   validateStoryPayload,
 } from './storyUtils';
 import type { Story } from '../types';
@@ -411,6 +415,35 @@ test('getDailyAdMode opens direct-link ads full-screen with GolpoGhor running in
     getDailyAdMode({ targetUrl: 'javascript:alert(1)' }),
     'none'
   );
+});
+
+test('multi-post scheduling helpers round-trip local datetime and reject invalid inputs', () => {
+  const inputA = '2027-01-15T09:30';
+  const inputB = '2027-01-20T21:45';
+  const isoA = fromDateTimeLocalValue(inputA);
+  const isoB = fromDateTimeLocalValue(inputB);
+  assert.ok(isoA && isoA.endsWith('Z'));
+  assert.ok(isoB && isoB.endsWith('Z'));
+  assert.notEqual(isoA, isoB);
+  assert.equal(toDateTimeLocalValue(isoA), inputA);
+  assert.equal(toDateTimeLocalValue(isoB), inputB);
+
+  // Firestore-like timestamp object
+  const secsA = Math.floor(Date.parse(isoA) / 1000);
+  assert.equal(toDateTimeLocalValue({ seconds: secsA }), inputA);
+
+  // Invalid / empty / calendar rollover inputs
+  assert.equal(fromDateTimeLocalValue(''), null);
+  assert.equal(fromDateTimeLocalValue('not-a-date'), null);
+  assert.equal(fromDateTimeLocalValue('2027-02-31T10:00'), null);
+  assert.equal(toDateTimeLocalValue(''), '');
+  assert.equal(toDateTimeLocalValue(null), '');
+
+  // Future check
+  const now = Date.parse('2026-12-28T00:00:00.000Z');
+  assert.equal(isFutureScheduledTime(isoA, now), true);
+  assert.equal(isFutureScheduledTime('2026-12-27T00:00:00.000Z', now), false);
+  assert.ok(formatScheduledDateTime(isoA, 'bn').length > 0);
 });
 
 

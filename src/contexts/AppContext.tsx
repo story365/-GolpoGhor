@@ -43,7 +43,7 @@ import {
 import { applyServiceWorkerUpdate, registerServiceWorker } from '../utils/pwa';
 import { audioReader } from '../utils/tts';
 import { countUnreadNotifications, isStaffRole } from '../utils/storyUtils';
-import { buildStoryShareUrl } from '../utils/seo';
+import { buildSeriesShareUrl, buildStoryShareUrl } from '../utils/seo';
 import {
   buildRouteUrl,
   createEmptyRoute,
@@ -103,6 +103,7 @@ interface AppContextValue {
   handleBookmarkStory: (story: Story) => Promise<void>;
   handleFollowWriter: (authorId: string, authorName?: string) => Promise<void>;
   handleShareStory: (storyId: string, title: string) => void;
+  handleShareSeries: (seriesKey: string, title: string) => void;
   recordProgress: (progress: ReadingProgress) => void;
 
   // Theme & UI
@@ -773,6 +774,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [settings.paymentWorkerUrl, settings.shareBaseUrl, notify]);
 
+  const handleShareSeries = useCallback((seriesKey: string, title: string) => {
+    const isPublicHttp =
+      window.location.protocol.startsWith('http') &&
+      window.location.hostname !== 'localhost' &&
+      window.location.hostname !== '127.0.0.1';
+    const url = buildSeriesShareUrl(seriesKey, {
+      shareBaseUrl: settings.shareBaseUrl,
+      fallbackOrigin: isPublicHttp ? `${window.location.origin}${window.location.pathname}` : null,
+    });
+    const text = `"${title}" সিরিজের সব পর্ব পড়ুন গল্পঘরে:\n${url}`;
+
+    if (navigator.share) {
+      navigator.share({ title, text, url }).catch(() => {});
+    } else if (navigator.clipboard) {
+      navigator.clipboard
+        .writeText(url)
+        .then(() => notify('সিরিজের লিংক কপি হয়েছে।', 'success'))
+        .catch(() => notify('লিংক কপি করা যায়নি।', 'warning'));
+    }
+  }, [settings.shareBaseUrl, notify]);
+
   const recordProgress = useCallback((progress: ReadingProgress) => {
     const updated = saveReadingProgress(progress);
     setHistory({ ...updated });
@@ -849,6 +871,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     handleBookmarkStory,
     handleFollowWriter,
     handleShareStory,
+    handleShareSeries,
     recordProgress,
     theme,
     cycleTheme,

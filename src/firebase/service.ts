@@ -227,6 +227,14 @@ export async function saveStoryDoc(
     isPremium: !!data.isPremium,
     price: data.isPremium ? Math.max(0, Math.min(50000, Number(data.price) || 0)) : 0,
   };
+  const cleanTags = Array.isArray(data.tags)
+    ? data.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 15)
+    : [];
+  const cleanCoverUrl =
+    typeof data.coverUrl === 'string' && data.coverUrl.trim() ? data.coverUrl.trim() : null;
+  const cleanScheduledAt =
+    typeof data.scheduledAt === 'string' && data.scheduledAt.trim() ? data.scheduledAt.trim() : null;
+
   if (existingId) {
     await updateDoc(doc(db, 'stories', existingId), {
       title: data.title,
@@ -235,12 +243,15 @@ export async function saveStoryDoc(
       category: data.category,
       lang: data.lang,
       topic: data.topic || null,
+      tags: cleanTags,
+      coverUrl: cleanCoverUrl,
       seriesTitle: data.seriesTitle || null,
       seriesKey: data.seriesKey || null,
       episodeNumber: data.episodeNumber ?? null,
       episodeTitle: data.episodeTitle || null,
       author: data.author,
       status: data.status,
+      scheduledAt: cleanScheduledAt,
       ...pricing,
       updatedAt: serverTimestamp(),
     });
@@ -253,6 +264,8 @@ export async function saveStoryDoc(
     category: data.category,
     lang: data.lang,
     topic: data.topic || null,
+    tags: cleanTags,
+    coverUrl: cleanCoverUrl,
     seriesTitle: data.seriesTitle || null,
     seriesKey: data.seriesKey || null,
     episodeNumber: data.episodeNumber ?? null,
@@ -261,6 +274,7 @@ export async function saveStoryDoc(
     authorId: data.authorId,
     authorVerified: !!data.authorVerified,
     status: data.status,
+    scheduledAt: cleanScheduledAt,
     ...pricing,
     likes: 0,
     reads: 0,
@@ -957,15 +971,19 @@ export async function moderateStoryAdmin(
           title:
             status === 'published'
               ? 'আপনার লেখা প্রকাশিত হয়েছে!'
-              : status === 'rejected'
-                ? 'আপনার লেখাটি রিজেক্ট করা হয়েছে'
-                : 'আপনার লেখার স্ট্যাটাস আপডেট হয়েছে',
+              : status === 'scheduled'
+                ? 'আপনার লেখা সিডিউল করা হয়েছে'
+                : status === 'rejected'
+                  ? 'আপনার লেখাটি রিজেক্ট করা হয়েছে'
+                  : 'আপনার লেখার স্ট্যাটাস আপডেট হয়েছে',
           body:
             status === 'published'
               ? `"${s.title}" এখন পাঠকদের জন্য প্রকাশিত হয়েছে।`
-              : status === 'rejected'
-                ? `"${s.title}" প্রকাশিত হয়নি।${adminNote.trim() ? ` কারণ: ${adminNote.trim()}` : ''}`
-                : `"${s.title}" এর বর্তমান অবস্থা: ${status}`,
+              : status === 'scheduled'
+                ? `"${s.title}" নির্ধারিত সময়ে স্বয়ংক্রিয়ভাবে প্রকাশিত হবে।`
+                : status === 'rejected'
+                  ? `"${s.title}" প্রকাশিত হয়নি।${adminNote.trim() ? ` কারণ: ${adminNote.trim()}` : ''}`
+                  : `"${s.title}" এর বর্তমান অবস্থা: ${status}`,
           linkView: status === 'published' ? 'reader' : 'studio',
           ...(status === 'published' ? { linkId: id } : {}),
           read: false,

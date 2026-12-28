@@ -364,6 +364,7 @@ export interface AppSettings {
   paymentDonationUrl?: string;
   paymentWorkerUrl?: string;
   minWithdrawalAmount?: number;
+  fcmVapidKey?: string;
 }
 
 export interface ToastItem {

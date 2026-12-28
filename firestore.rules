@@ -146,6 +146,19 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isValidId(followerUid) && (isOwner(followerUid) || isAdmin());
       }
+
+      match /fcmTokens/{tokenId} {
+        allow read: if isValidId(tokenId) && (isOwner(uid) || isAdmin());
+        allow create, update: if isValidId(tokenId)
+          && isOwner(uid)
+          && activeUser()
+          && request.resource.data.keys().hasAll(['token', 'platform', 'userAgent', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['token', 'platform', 'userAgent', 'updatedAt'])
+          && validText(request.resource.data.token, 20, 4096)
+          && request.resource.data.platform in ['web', 'android', 'ios']
+          && validText(request.resource.data.userAgent, 0, 400);
+        allow delete: if isValidId(tokenId) && (isOwner(uid) || isAdmin());
+      }
     }
 
     // ---- PUBLIC PROFILES ----
