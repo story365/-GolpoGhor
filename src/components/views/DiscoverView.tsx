@@ -16,7 +16,13 @@ import { AdSlot } from '../ads/AdSlot';
 
 export const DiscoverView: React.FC = () => {
   const { stories, settings, ads, profile } = useApp();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('q')?.trim() || '';
+    } catch {
+      return '';
+    }
+  });
   const [category, setCategory] = useState('সব');
   const [lang, setLang] = useState('সব');
   const [sort, setSort] = useState<SortMode>('latest');

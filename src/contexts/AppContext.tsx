@@ -523,7 +523,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const initialRoute = parseRouteFromSearch(window.location.search);
       const rawParams = new URLSearchParams(window.location.search);
       const paymentParams = new URLSearchParams();
-      for (const key of ['payStatus', 'txId', 'transaction_id', 'trx_id'] as const) {
+      for (const key of ['payStatus', 'txId', 'transaction_id', 'trx_id', 'q'] as const) {
         const val = rawParams.get(key);
         if (val) paymentParams.set(key, val);
       }

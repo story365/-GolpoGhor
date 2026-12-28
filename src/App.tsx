@@ -19,6 +19,7 @@ import { AuthModal } from './components/modals/AuthModal';
 import { StaffAuthModal } from './components/modals/StaffAuthModal';
 import { DonateModal, ProfileModal, PurchaseModal, ReportModal, SupportModal } from './components/modals/UserModals';
 import { DailyWelcomeAdModal } from './components/modals/DailyWelcomeAdModal';
+import { SeoManager } from './components/seo/SeoManager';
 import { ToastContainer } from './components/ui/Toast';
 import { ConfirmDialog, Modal } from './components/ui/Modal';
 import { isActivePremium, isNewerVersion, isSafeHttpUrl, isStaffRole } from './utils/storyUtils';
@@ -194,6 +195,7 @@ const AppShell: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--gg-paper)] text-[var(--gg-ink)]">
+      <SeoManager />
       <Header />
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-6 md:pt-8">
         {swUpdateReady && (
