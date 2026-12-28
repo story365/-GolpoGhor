@@ -136,11 +136,19 @@ test('truncateSeoText trims gracefully on word boundaries', () => {
   assert.ok(long.length <= 18);
 });
 
-test('buildStoryShareUrl prefers worker share preview endpoint and falls back safely', () => {
+test('buildStoryShareUrl defaults to branded domain and supports optional worker proxy', () => {
   assert.equal(
     buildStoryShareUrl('st-101', {
       paymentWorkerUrl: 'https://golpoghor-pay.md1anik22110.workers.dev/',
       shareBaseUrl: 'https://golpoghor.2bd.net',
+    }),
+    'https://golpoghor.2bd.net/?story=st-101'
+  );
+  assert.equal(
+    buildStoryShareUrl('st-101', {
+      paymentWorkerUrl: 'https://golpoghor-pay.md1anik22110.workers.dev/',
+      shareBaseUrl: 'https://golpoghor.2bd.net',
+      useWorkerShareProxy: true,
     }),
     'https://golpoghor-pay.md1anik22110.workers.dev/share?story=st-101'
   );
@@ -148,6 +156,7 @@ test('buildStoryShareUrl prefers worker share preview endpoint and falls back sa
     buildStoryShareUrl('st 2', {
       paymentWorkerUrl: 'javascript:alert(1)',
       shareBaseUrl: 'https://golpoghor.2bd.net/',
+      useWorkerShareProxy: true,
     }),
     'https://golpoghor.2bd.net/?story=st%202'
   );

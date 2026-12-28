@@ -89,17 +89,18 @@ export function buildStoryShareUrl(
     paymentWorkerUrl?: string | null;
     shareBaseUrl?: string | null;
     fallbackOrigin?: string | null;
+    useWorkerShareProxy?: boolean;
   } = {}
 ): string {
   const cleanId = String(storyId || '').trim();
   if (!cleanId) return SITE_ORIGIN;
   const workerRaw = String(opts.paymentWorkerUrl || '').trim();
-  if (workerRaw && isSafeHttpUrl(workerRaw)) {
+  if (opts.useWorkerShareProxy && workerRaw && isSafeHttpUrl(workerRaw)) {
     try {
       const workerOrigin = new URL(workerRaw).origin;
       return `${workerOrigin}/share?story=${encodeURIComponent(cleanId)}`;
     } catch {
-      // fall through to standard site URL
+      // fall through to standard branded site URL
     }
   }
   const baseRaw = String(opts.shareBaseUrl || '').trim();
