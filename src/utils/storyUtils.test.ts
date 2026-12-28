@@ -33,8 +33,10 @@ import {
   isValidBannerAd,
   normalizeHttpUrl,
   paginate,
+  PUSH_PROMPT_SNOOZE_MS,
   seriesSlug,
   shouldShowDailyAd,
+  shouldShowPushPrompt,
   sortNotificationsNewestFirst,
   toDateTimeLocalValue,
   validateStoryPayload,
@@ -458,6 +460,33 @@ test('isSeriesCompleted and groupSeriesAndStandalone detect finished series', ()
   const withFinale = sampleStories.map((s) => (s.id === 's2' ? { ...s, isFinalEpisode: true } : s));
   const groupedDone = groupSeriesAndStandalone(withFinale);
   assert.equal(groupedDone.series[0].completed, true);
+});
+
+test('shouldShowPushPrompt gates properly on auth, browser support, permission, and 7-day snooze', () => {
+  const now = Date.parse('2026-12-28T12:00:00.000Z');
+  const base = {
+    signedIn: true,
+    supported: true,
+    vapidConfigured: true,
+    permission: 'default',
+    alreadyEnabled: false,
+    dismissedAtMs: null,
+    suppressed: false,
+    nowMs: now,
+  };
+  assert.equal(shouldShowPushPrompt(base), true);
+  assert.equal(shouldShowPushPrompt({ ...base, signedIn: false }), false);
+  assert.equal(shouldShowPushPrompt({ ...base, suppressed: true }), false);
+  assert.equal(shouldShowPushPrompt({ ...base, supported: false }), false);
+  assert.equal(shouldShowPushPrompt({ ...base, vapidConfigured: false }), false);
+  assert.equal(shouldShowPushPrompt({ ...base, permission: 'granted' }), false);
+  assert.equal(shouldShowPushPrompt({ ...base, permission: 'denied' }), false);
+  assert.equal(shouldShowPushPrompt({ ...base, alreadyEnabled: true }), false);
+  assert.equal(shouldShowPushPrompt({ ...base, dismissedAtMs: now - 1000 }), false);
+  assert.equal(
+    shouldShowPushPrompt({ ...base, dismissedAtMs: now - PUSH_PROMPT_SNOOZE_MS - 1 }),
+    true
+  );
 });
 
 

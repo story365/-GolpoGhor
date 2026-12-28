@@ -19,6 +19,7 @@ import { AuthModal } from './components/modals/AuthModal';
 import { StaffAuthModal } from './components/modals/StaffAuthModal';
 import { DonateModal, ProfileModal, PurchaseModal, ReportModal, SupportModal } from './components/modals/UserModals';
 import { DailyWelcomeAdModal } from './components/modals/DailyWelcomeAdModal';
+import { PushPromptBanner } from './components/modals/PushPromptBanner';
 import { SeoManager } from './components/seo/SeoManager';
 import { ToastContainer } from './components/ui/Toast';
 import { ConfirmDialog, Modal } from './components/ui/Modal';
@@ -349,6 +350,15 @@ const AppShell: React.FC = () => {
         suppressed={
           maintenanceBlocked ||
           view === 'admin' ||
+          showNoticeModal ||
+          /[?&]payStatus=/.test(window.location.search)
+        }
+      />
+      <PushPromptBanner
+        suppressed={
+          maintenanceBlocked ||
+          view === 'admin' ||
+          view === 'notifications' ||
           showNoticeModal ||
           /[?&]payStatus=/.test(window.location.search)
         }

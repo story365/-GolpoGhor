@@ -751,3 +751,25 @@ export function getDailyAdMode(
   return hasImage ? 'fullscreen_image' : 'fullscreen_embed';
 }
 
+export const PUSH_PROMPT_DISMISS_KEY = 'gg_push_prompt_dismissed_at';
+export const PUSH_PROMPT_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+
+export function shouldShowPushPrompt(opts: {
+  signedIn: boolean;
+  supported: boolean;
+  vapidConfigured: boolean;
+  permission: string;
+  alreadyEnabled: boolean;
+  dismissedAtMs?: number | null;
+  suppressed?: boolean;
+  nowMs?: number;
+}): boolean {
+  if (!opts.signedIn || opts.suppressed) return false;
+  if (!opts.supported || !opts.vapidConfigured) return false;
+  if (opts.permission !== 'default' || opts.alreadyEnabled) return false;
+  const now = opts.nowMs ?? Date.now();
+  const dismissed = Number(opts.dismissedAtMs || 0);
+  if (dismissed > 0 && now - dismissed < PUSH_PROMPT_SNOOZE_MS) return false;
+  return true;
+}
+
