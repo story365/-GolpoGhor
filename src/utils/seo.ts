@@ -83,6 +83,36 @@ export function buildCanonicalUrl(
   return `${SITE_ORIGIN}${relative}`;
 }
 
+export function buildStoryShareUrl(
+  storyId: string,
+  opts: {
+    paymentWorkerUrl?: string | null;
+    shareBaseUrl?: string | null;
+    fallbackOrigin?: string | null;
+  } = {}
+): string {
+  const cleanId = String(storyId || '').trim();
+  if (!cleanId) return SITE_ORIGIN;
+  const workerRaw = String(opts.paymentWorkerUrl || '').trim();
+  if (workerRaw && isSafeHttpUrl(workerRaw)) {
+    try {
+      const workerOrigin = new URL(workerRaw).origin;
+      return `${workerOrigin}/share?story=${encodeURIComponent(cleanId)}`;
+    } catch {
+      // fall through to standard site URL
+    }
+  }
+  const baseRaw = String(opts.shareBaseUrl || '').trim();
+  if (baseRaw && isSafeHttpUrl(baseRaw)) {
+    return `${baseRaw.replace(/\/+$/, '')}/?story=${encodeURIComponent(cleanId)}`;
+  }
+  const fallbackRaw = String(opts.fallbackOrigin || '').trim();
+  if (fallbackRaw && isSafeHttpUrl(fallbackRaw)) {
+    return `${fallbackRaw.replace(/\/+$/, '')}/?story=${encodeURIComponent(cleanId)}`;
+  }
+  return `${SITE_ORIGIN}/?story=${encodeURIComponent(cleanId)}`;
+}
+
 function toIsoDate(value: unknown): string | undefined {
   const seconds = getTimestampSeconds(value);
   if (!seconds) return undefined;

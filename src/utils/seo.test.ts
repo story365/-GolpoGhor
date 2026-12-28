@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   buildCanonicalUrl,
   buildSeoMetadata,
+  buildStoryShareUrl,
   DEFAULT_OG_IMAGE,
   DEFAULT_SEO_DESCRIPTION,
   DEFAULT_SEO_TITLE,
@@ -133,4 +134,27 @@ test('truncateSeoText trims gracefully on word boundaries', () => {
   const long = truncateSeoText('alpha beta gamma delta epsilon zeta', 18);
   assert.ok(long.endsWith('…'));
   assert.ok(long.length <= 18);
+});
+
+test('buildStoryShareUrl prefers worker share preview endpoint and falls back safely', () => {
+  assert.equal(
+    buildStoryShareUrl('st-101', {
+      paymentWorkerUrl: 'https://golpoghor-pay.md1anik22110.workers.dev/',
+      shareBaseUrl: 'https://golpoghor.2bd.net',
+    }),
+    'https://golpoghor-pay.md1anik22110.workers.dev/share?story=st-101'
+  );
+  assert.equal(
+    buildStoryShareUrl('st 2', {
+      paymentWorkerUrl: 'javascript:alert(1)',
+      shareBaseUrl: 'https://golpoghor.2bd.net/',
+    }),
+    'https://golpoghor.2bd.net/?story=st%202'
+  );
+  assert.equal(
+    buildStoryShareUrl('st-9', {
+      fallbackOrigin: 'https://example.com/app',
+    }),
+    'https://example.com/app/?story=st-9'
+  );
 });

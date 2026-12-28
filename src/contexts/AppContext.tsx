@@ -43,6 +43,7 @@ import {
 import { applyServiceWorkerUpdate, registerServiceWorker } from '../utils/pwa';
 import { audioReader } from '../utils/tts';
 import { countUnreadNotifications, isStaffRole } from '../utils/storyUtils';
+import { buildStoryShareUrl } from '../utils/seo';
 import {
   buildRouteUrl,
   createEmptyRoute,
@@ -751,16 +752,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [requireAuth, user, following, notify]);
 
   const handleShareStory = useCallback((storyId: string, title: string) => {
-    const base = (settings.shareBaseUrl || '').trim();
     const isPublicHttp =
       window.location.protocol.startsWith('http') &&
       window.location.hostname !== 'localhost' &&
       window.location.hostname !== '127.0.0.1';
-    const url = base
-      ? `${base.replace(/\/+$/, '')}/?story=${encodeURIComponent(storyId)}`
-      : isPublicHttp
-        ? `${window.location.origin}${window.location.pathname}?story=${encodeURIComponent(storyId)}`
-        : '';
+    const url = buildStoryShareUrl(storyId, {
+      paymentWorkerUrl: settings.paymentWorkerUrl,
+      shareBaseUrl: settings.shareBaseUrl,
+      fallbackOrigin: isPublicHttp ? `${window.location.origin}${window.location.pathname}` : null,
+    });
     const text = url ? `"${title}" পড়ুন গল্পঘর অ্যাপে:\n${url}` : `"${title}" পড়ুন গল্পঘর অ্যাপে!`;
 
     if (navigator.share) {
@@ -771,7 +771,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .then(() => notify('গল্পের লিংক কপি হয়েছে।', 'success'))
         .catch(() => notify('লিংক কপি করা যায়নি।', 'warning'));
     }
-  }, [settings.shareBaseUrl, notify]);
+  }, [settings.paymentWorkerUrl, settings.shareBaseUrl, notify]);
 
   const recordProgress = useCallback((progress: ReadingProgress) => {
     const updated = saveReadingProgress(progress);

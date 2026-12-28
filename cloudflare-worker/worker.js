@@ -33,6 +33,10 @@ const DEFAULT_ORIGINS = [
 const ALLOWED_PROVIDERS = new Set(['bkash', 'nagad', 'card', 'bank']);
 const ALLOWED_CHECKOUT_HOSTS = new Set(['pay.securepaybd.xyz', 'securepaybd.xyz']);
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const DEFAULT_SITE_ORIGIN = 'https://golpoghor.2bd.net';
+const DEFAULT_OG_IMAGE_URL = `${DEFAULT_SITE_ORIGIN}/og-image.jpg`;
+const SOCIAL_BOT_RE =
+  /facebookexternalhit|facebot|meta-externalagent|whatsapp|twitterbot|telegrambot|linkedinbot|discordbot|slackbot|googlebot|bingbot|pinterest|applebot|snapchat|vkshare|embedly|iframely|skypeuripreview|viber|line-poker/i;
 
 let jwksCache = { keys: null, exp: 0 };
 let saTokenCache = { token: null, exp: 0, clientEmail: '' };
@@ -860,6 +864,187 @@ async function handleStartTrial(request, env, corsHeaders) {
   return jsonResponse({ ok: true, expiry: expiryIso }, 200, corsHeaders);
 }
 
+function escapeHtml(raw) {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSafeHttpUrl(raw) {
+  if (!raw || typeof raw !== 'string') return false;
+  try {
+    const parsed = new URL(raw.trim());
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function cleanShareText(raw, maxLen) {
+  const cleaned = String(raw || '')
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  if (cleaned.length <= maxLen) return cleaned;
+  const sliced = cleaned.slice(0, Math.max(1, maxLen - 1));
+  const lastSpace = sliced.lastIndexOf(' ');
+  return `${(lastSpace >= Math.floor(maxLen * 0.6) ? sliced.slice(0, lastSpace) : sliced).replace(/[.,;:।—–-]+$/g, '').trim()}…`;
+}
+
+function resolveSiteOrigin(env) {
+  const raw = String(env.SITE_ORIGIN || '').trim().replace(/\/+$/, '');
+  if (raw && isSafeHttpUrl(raw)) return raw;
+  return DEFAULT_SITE_ORIGIN;
+}
+
+async function handleStoryShare(request, env, url) {
+  const siteOrigin = resolveSiteOrigin(env);
+  const pathMatch = url.pathname.match(/^\/s\/([^/]+)$/);
+  const rawId = pathMatch ? decodeURIComponent(pathMatch[1]) : url.searchParams.get('story') || '';
+  const storyId = rawId.trim();
+
+  if (!SAFE_ID_RE.test(storyId)) {
+    return Response.redirect(`${siteOrigin}/`, 302);
+  }
+
+  const targetUrl = `${siteOrigin}/?story=${encodeURIComponent(storyId)}`;
+  const ua = request.headers.get('User-Agent') || '';
+  const isCrawler = SOCIAL_BOT_RE.test(ua) || url.searchParams.get('preview') === '1';
+
+  // Fast direct redirect for real human readers clicking shared links
+  if (!isCrawler) {
+    return new Response(null, {
+      status: 302,
+      headers: {
+        Location: targetUrl,
+        'Cache-Control': 'public, max-age=60',
+        'X-Content-Type-Options': 'nosniff',
+      },
+    });
+  }
+
+  const projectId = String(env.FIREBASE_PROJECT_ID || DEFAULT_PROJECT_ID).trim();
+  const publicDocUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents/stories/${encodeURIComponent(storyId)}`;
+
+  let title = 'GolpoGhor — গল্পঘর | বাংলা গল্প, উপন্যাস ও কবিতার পাঠাগার';
+  let description = 'গল্পঘর (GolpoGhor)-এ বাংলা গল্প, উপন্যাস, ধারাবাহিক সিরিজ ও কবিতা পড়ুন এবং নিজের লেখা প্রকাশ করুন।';
+  let imageUrl = DEFAULT_OG_IMAGE_URL;
+  let authorName = 'GolpoGhor — গল্পঘর';
+  let category = 'বাংলা গল্প';
+  let isAccessibleForFree = true;
+  let foundPublished = false;
+
+  try {
+    // Public unauthenticated read ensures Firestore security rules block drafts/hidden/private docs
+    const fsRes = await fetch(publicDocUrl, {
+      headers: { Accept: 'application/json' },
+    });
+    if (fsRes.ok) {
+      const data = await fsRes.json();
+      const story = fromFirestoreFields(data.fields || {});
+      if (story.status === 'published' && story.hiddenByAdmin !== true) {
+        foundPublished = true;
+        const displayTitle =
+          story.seriesTitle && story.episodeNumber
+            ? `${story.seriesTitle} — পর্ব ${story.episodeNumber}${story.episodeTitle ? `: ${story.episodeTitle}` : ''}`
+            : String(story.title || 'গল্প');
+        authorName = cleanShareText(story.author || 'গল্পঘর লেখক', 80) || 'গল্পঘর লেখক';
+        category = cleanShareText(story.category || 'বাংলা গল্প', 60) || 'বাংলা গল্প';
+        isAccessibleForFree = !story.isPremium;
+        title = cleanShareText(`${displayTitle} — ${authorName} | গল্পঘর`, 90);
+        // Never leak locked full body of paid stories in link preview descriptions
+        const rawSummary = story.isPremium
+          ? story.summary || story.previewText || `${authorName}-এর পেইড গল্প «${displayTitle}» পড়ুন গল্পঘরে।`
+          : story.summary || story.previewText || story.body || `${authorName}-এর ${category} গল্প «${displayTitle}» পড়ুন গল্পঘরে।`;
+        description = cleanShareText(rawSummary, 160) || description;
+        if (isSafeHttpUrl(story.coverUrl)) {
+          imageUrl = String(story.coverUrl).trim();
+        }
+      }
+    }
+  } catch {
+    // Safe fallback to default GolpoGhor brand metadata
+  }
+
+  const shareUrl = `${url.origin}/share?story=${encodeURIComponent(storyId)}`;
+  const jsonLd = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': foundPublished ? 'Article' : 'WebSite',
+    ...(foundPublished
+      ? {
+          headline: title,
+          description,
+          image: [imageUrl],
+          url: targetUrl,
+          articleSection: category,
+          isAccessibleForFree,
+          author: { '@type': 'Person', name: authorName },
+          publisher: { '@type': 'Organization', name: 'GolpoGhor — গল্পঘর', url: `${siteOrigin}/` },
+        }
+      : {
+          name: 'GolpoGhor — গল্পঘর',
+          url: `${siteOrigin}/`,
+          inLanguage: 'bn',
+        }),
+  }).replace(/</g, '\\u003c');
+
+  const eTitle = escapeHtml(title);
+  const eDesc = escapeHtml(description);
+  const eImg = escapeHtml(imageUrl);
+  const eTarget = escapeHtml(targetUrl);
+  const eShare = escapeHtml(shareUrl);
+
+  const html = `<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${eTitle}</title>
+  <meta name="description" content="${eDesc}" />
+  <link rel="canonical" href="${eTarget}" />
+  <meta property="og:type" content="${foundPublished ? 'article' : 'website'}" />
+  <meta property="og:site_name" content="GolpoGhor — গল্পঘর" />
+  <meta property="og:locale" content="bn_BD" />
+  <meta property="og:url" content="${eShare}" />
+  <meta property="og:title" content="${eTitle}" />
+  <meta property="og:description" content="${eDesc}" />
+  <meta property="og:image" content="${eImg}" />
+  <meta property="og:image:alt" content="${eTitle}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${eTitle}" />
+  <meta name="twitter:description" content="${eDesc}" />
+  <meta name="twitter:image" content="${eImg}" />
+  <meta http-equiv="refresh" content="0;url=${eTarget}" />
+  <script type="application/ld+json">${jsonLd}</script>
+  <style>
+    body{font-family:system-ui,-apple-system,sans-serif;background:#f7f4ec;color:#164b3b;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;padding:24px;text-align:center}
+    a{display:inline-block;margin-top:16px;padding:12px 22px;background:#164b3b;color:#fff;text-decoration:none;border-radius:12px;font-weight:600}
+  </style>
+</head>
+<body>
+  <main>
+    <h1>${eTitle}</h1>
+    <p>${eDesc}</p>
+    <a href="${eTarget}">গল্পঘরে পড়ুন</a>
+  </main>
+</body>
+</html>`;
+
+  return new Response(html, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=300',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src https: http:; base-uri 'none';",
+    },
+  });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -880,6 +1065,13 @@ export default {
         200,
         corsHeaders
       );
+    }
+
+    if (
+      (url.pathname === '/share' || /^\/s\/[^/]+$/.test(url.pathname)) &&
+      (request.method === 'GET' || request.method === 'HEAD')
+    ) {
+      return await handleStoryShare(request, env, url);
     }
 
     if (url.pathname === '/webhook' && request.method === 'POST') {
