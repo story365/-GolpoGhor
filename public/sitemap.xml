@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <!-- হোমপেজ -->
+  <url>
+    <loc>https://golpoghor.2bd.net/</loc>
+    <lastmod>2026-12-27</lastmod>
+  </url>
+
+  <!-- ক্যাটাগরি পেজ (আপনার সাইটের আসল URL অনুযায়ী পরিবর্তন করুন) -->
+  <url>
+    <loc>https://golpoghor.2bd.net/category/short-story</loc>
+  </url>
+  <url>
+    <loc>https://golpoghor.2bd.net/category/novel</loc>
+  </url>
+  <url>
+    <loc>https://golpoghor.2bd.net/category/poetry</loc>
+  </url>
+  <url>
+    <loc>https://golpoghor.2bd.net/category/romance</loc>
+  </url>
+  <url>
+    <loc>https://golpoghor.2bd.net/category/mystery</loc>
+  </url>
+  <url>
+    <loc>https://golpoghor.2bd.net/category/thriller</loc>
+  </url>
+
+  <!-- প্রতিটি প্রকাশিত গল্পের জন্য আলাদা URL (উদাহরণ) -->
+  <!--
+  <url>
+    <loc>https://golpoghor.2bd.net/story/STORY_ID</loc>
+    <lastmod>2026-12-27</lastmod>
+  </url>
+  -->
+</urlset>
