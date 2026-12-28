@@ -756,6 +756,7 @@ export const PUSH_PROMPT_SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
 
 export function shouldShowPushPrompt(opts: {
   signedIn: boolean;
+  allowLoggedOut?: boolean;
   supported: boolean;
   vapidConfigured: boolean;
   permission: string;
@@ -764,7 +765,7 @@ export function shouldShowPushPrompt(opts: {
   suppressed?: boolean;
   nowMs?: number;
 }): boolean {
-  if (!opts.signedIn || opts.suppressed) return false;
+  if ((!opts.signedIn && !opts.allowLoggedOut) || opts.suppressed) return false;
   if (!opts.supported || !opts.vapidConfigured) return false;
   if (opts.permission !== 'default' || opts.alreadyEnabled) return false;
   const now = opts.nowMs ?? Date.now();

@@ -27,12 +27,12 @@ function readDismissedAt(): number | null {
 }
 
 export const PushPromptBanner: React.FC<PushPromptBannerProps> = ({ suppressed = false }) => {
-  const { user, settings, notify } = useApp();
+  const { user, settings, notify, openAuthModal } = useApp();
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!user?.uid || suppressed) {
+    if (suppressed) {
       setVisible(false);
       return;
     }
@@ -43,11 +43,12 @@ export const PushPromptBanner: React.FC<PushPromptBannerProps> = ({ suppressed =
         .then((info) => {
           if (cancelled) return;
           const show = shouldShowPushPrompt({
-            signedIn: true,
+            signedIn: Boolean(user?.uid),
+            allowLoggedOut: true,
             supported: info.supported,
             vapidConfigured: info.vapidConfigured,
             permission: info.permission,
-            alreadyEnabled: isLocalPushEnabled(user.uid),
+            alreadyEnabled: user?.uid ? isLocalPushEnabled(user.uid) : false,
             dismissedAtMs: readDismissedAt(),
             suppressed,
           });
@@ -56,7 +57,7 @@ export const PushPromptBanner: React.FC<PushPromptBannerProps> = ({ suppressed =
         .catch(() => {
           if (!cancelled) setVisible(false);
         });
-    }, 3500);
+    }, 1200);
 
     return () => {
       cancelled = true;
@@ -74,7 +75,12 @@ export const PushPromptBanner: React.FC<PushPromptBannerProps> = ({ suppressed =
   };
 
   const handleEnable = async () => {
-    if (!user?.uid) return;
+    if (!user?.uid) {
+      setVisible(false);
+      notify('নোটিফিকেশন চালু করতে প্রথমে লগইন করুন।', 'info');
+      openAuthModal('login');
+      return;
+    }
     setBusy(true);
     try {
       const res = await enableBackgroundPush(user.uid, settings.fcmVapidKey);
@@ -99,7 +105,7 @@ export const PushPromptBanner: React.FC<PushPromptBannerProps> = ({ suppressed =
       role="dialog"
       aria-live="polite"
       aria-label="নোটিফিকেশন চালু করুন"
-      className="fixed bottom-20 md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:w-[360px] z-[55] rounded-2xl border border-[var(--gg-brand)]/35 bg-[var(--gg-surface)] shadow-xl p-4 flex items-start gap-3"
+      className="fixed bottom-20 md:bottom-5 left-3 right-3 md:left-auto md:right-5 md:w-[360px] z-[65] rounded-2xl border border-[var(--gg-brand)]/35 bg-[var(--gg-surface)] shadow-xl p-4 flex items-start gap-3"
     >
       <div className="w-9 h-9 rounded-xl bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] flex items-center justify-center shrink-0 mt-0.5">
         <BellRing className="w-4 h-4" aria-hidden="true" />
@@ -110,7 +116,9 @@ export const PushPromptBanner: React.FC<PushPromptBannerProps> = ({ suppressed =
             নতুন গল্প ও পর্বের আপডেট পেতে চান?
           </p>
           <p className="text-xs text-[var(--gg-muted)] leading-relaxed mt-1">
-            নোটিফিকেশন চালু করলে নতুন পর্ব, মন্তব্য ও পেমেন্টের খবর সাথে সাথে পাবেন।
+            {user?.uid
+              ? 'নোটিফিকেশন চালু করলে নতুন পর্ব, মন্তব্য ও পেমেন্টের খবর সাথে সাথে পাবেন।'
+              : 'লগইন করে নোটিফিকেশন চালু করলে নতুন গল্প ও পর্বের খবর সাথে সাথে পাবেন।'}
           </p>
         </div>
         <div className="flex items-center gap-2">

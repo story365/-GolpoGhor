@@ -476,6 +476,7 @@ test('shouldShowPushPrompt gates properly on auth, browser support, permission, 
   };
   assert.equal(shouldShowPushPrompt(base), true);
   assert.equal(shouldShowPushPrompt({ ...base, signedIn: false }), false);
+  assert.equal(shouldShowPushPrompt({ ...base, signedIn: false, allowLoggedOut: true }), true);
   assert.equal(shouldShowPushPrompt({ ...base, suppressed: true }), false);
   assert.equal(shouldShowPushPrompt({ ...base, supported: false }), false);
   assert.equal(shouldShowPushPrompt({ ...base, vapidConfigured: false }), false);

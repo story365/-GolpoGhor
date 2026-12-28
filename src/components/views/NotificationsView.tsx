@@ -213,7 +213,7 @@ export const NotificationsView: React.FC = () => {
                 : !pushInfo.supported
                   ? 'এই ব্রাউজারে ব্যাকগ্রাউন্ড পুশ নোটিফিকেশন সমর্থিত নয়।'
                   : pushInfo.permission === 'denied'
-                    ? 'ব্রাউজার সেটিংস থেকে গল্পঘরের নোটিফিকেশন অনুমতি ব্লক করা আছে।'
+                    ? 'ব্রাউজার সেটিংস থেকে নোটিফিকেশন ব্লক করা আছে। অ্যাড্রেস বারের Lock আইকনে ক্লিক করে Notifications → Allow করে রিফ্রেশ করুন।'
                     : !pushInfo.vapidConfigured
                       ? 'অ্যাডমিন সেটিংসে Firebase Web Push VAPID Key যুক্ত হলেই পুশ চালু করা যাবে।'
                       : pushEnabled && pushInfo.permission === 'granted'
