@@ -1,36 +1,57 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <!-- হোমপেজ -->
   <url>
     <loc>https://golpoghor.2bd.net/</loc>
-    <lastmod>2026-12-27</lastmod>
-  </url>
-
-  <!-- ক্যাটাগরি পেজ (আপনার সাইটের আসল URL অনুযায়ী পরিবর্তন করুন) -->
-  <url>
-    <loc>https://golpoghor.2bd.net/category/short-story</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://golpoghor.2bd.net/category/novel</loc>
+    <loc>https://golpoghor.2bd.net/?view=discover</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://golpoghor.2bd.net/category/poetry</loc>
+    <loc>https://golpoghor.2bd.net/?view=community</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://golpoghor.2bd.net/category/romance</loc>
+    <loc>https://golpoghor.2bd.net/?view=membership</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://golpoghor.2bd.net/category/mystery</loc>
+    <loc>https://golpoghor.2bd.net/?view=about</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
   </url>
   <url>
-    <loc>https://golpoghor.2bd.net/category/thriller</loc>
+    <loc>https://golpoghor.2bd.net/?view=contact</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.5</priority>
   </url>
-
-  <!-- প্রতিটি প্রকাশিত গল্পের জন্য আলাদা URL (উদাহরণ) -->
-  <!--
   <url>
-    <loc>https://golpoghor.2bd.net/story/STORY_ID</loc>
-    <lastmod>2026-12-27</lastmod>
+    <loc>https://golpoghor.2bd.net/?view=privacy</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://golpoghor.2bd.net/?view=terms</loc>
+    <lastmod>2026-12-28</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <!-- প্রতিটি প্রকাশিত গল্পের URL এই ফরম্যাটে যোগ করুন:
+  <url>
+    <loc>https://golpoghor.2bd.net/?story=STORY_ID</loc>
+    <lastmod>2026-12-28</lastmod>
   </url>
   -->
 </urlset>
