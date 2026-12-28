@@ -568,9 +568,14 @@ export const ReaderView: React.FC = () => {
         </div>
 
         {story.seriesKey && (
-          <p className="text-xs font-medium text-[var(--gg-brand)] mb-2">
-            {story.seriesTitle} · পর্ব {story.episodeNumber}
-            {story.episodeTitle ? ` — ${story.episodeTitle}` : ''}
+          <p className="text-xs font-medium text-[var(--gg-brand)] mb-2 flex flex-wrap items-center gap-1.5">
+            <span>
+              {story.seriesTitle} · পর্ব {story.episodeNumber}
+              {story.episodeTitle ? ` — ${story.episodeTitle}` : ''}
+            </span>
+            {story.isFinalEpisode && (
+              <span className="font-bold text-[var(--gg-gold)]">· শেষ পর্ব (সমাপ্ত)</span>
+            )}
           </p>
         )}
 
@@ -760,8 +765,19 @@ export const ReaderView: React.FC = () => {
               onClick={() => nextEp && navigate('reader', { storyId: nextEp.id })}
               className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-35"
             >
-              পরের পর্ব <ChevronRight className="w-4 h-4" />
+              {story.isFinalEpisode && !nextEp ? 'সমাপ্ত' : 'পরের পর্ব'} {!story.isFinalEpisode || nextEp ? <ChevronRight className="w-4 h-4" /> : null}
             </button>
+          </div>
+        )}
+
+        {story.seriesKey && story.isFinalEpisode && (
+          <div className="mt-6 rounded-2xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)]/70 px-5 py-4 text-center space-y-1">
+            <p className="font-literary text-lg font-bold text-[var(--gg-ink)]">
+              — সমাপ্ত —
+            </p>
+            <p className="text-xs text-[var(--gg-ink-soft)] leading-relaxed">
+              এটি «{story.seriesTitle || story.title}» সিরিজের শেষ পর্ব। পড়ার জন্য ধন্যবাদ — নিচে আপনার রিভিউ বা মন্তব্য জানাতে পারেন।
+            </p>
           </div>
         )}
 

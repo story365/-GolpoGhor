@@ -28,6 +28,7 @@ import {
   isNewerVersion,
   isPartEligible,
   isSafeHttpUrl,
+  isSeriesCompleted,
   isStaffRole,
   isValidBannerAd,
   normalizeHttpUrl,
@@ -444,6 +445,19 @@ test('multi-post scheduling helpers round-trip local datetime and reject invalid
   assert.equal(isFutureScheduledTime(isoA, now), true);
   assert.equal(isFutureScheduledTime('2026-12-27T00:00:00.000Z', now), false);
   assert.ok(formatScheduledDateTime(isoA, 'bn').length > 0);
+});
+
+test('isSeriesCompleted and groupSeriesAndStandalone detect finished series', () => {
+  assert.equal(isSeriesCompleted([]), false);
+  assert.equal(isSeriesCompleted([{ isFinalEpisode: false }]), false);
+  assert.equal(isSeriesCompleted([{ isFinalEpisode: false }, { isFinalEpisode: true }]), true);
+
+  const groupedOngoing = groupSeriesAndStandalone(sampleStories);
+  assert.equal(groupedOngoing.series[0].completed, false);
+
+  const withFinale = sampleStories.map((s) => (s.id === 's2' ? { ...s, isFinalEpisode: true } : s));
+  const groupedDone = groupSeriesAndStandalone(withFinale);
+  assert.equal(groupedDone.series[0].completed, true);
 });
 
 

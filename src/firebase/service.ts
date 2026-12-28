@@ -234,6 +234,7 @@ export async function saveStoryDoc(
     typeof data.coverUrl === 'string' && data.coverUrl.trim() ? data.coverUrl.trim() : null;
   const cleanScheduledAt =
     typeof data.scheduledAt === 'string' && data.scheduledAt.trim() ? data.scheduledAt.trim() : null;
+  const cleanIsFinalEpisode = !!(data.seriesKey && data.isFinalEpisode);
 
   if (existingId) {
     await updateDoc(doc(db, 'stories', existingId), {
@@ -249,6 +250,7 @@ export async function saveStoryDoc(
       seriesKey: data.seriesKey || null,
       episodeNumber: data.episodeNumber ?? null,
       episodeTitle: data.episodeTitle || null,
+      isFinalEpisode: cleanIsFinalEpisode,
       author: data.author,
       status: data.status,
       scheduledAt: cleanScheduledAt,
@@ -270,6 +272,7 @@ export async function saveStoryDoc(
     seriesKey: data.seriesKey || null,
     episodeNumber: data.episodeNumber ?? null,
     episodeTitle: data.episodeTitle || null,
+    isFinalEpisode: cleanIsFinalEpisode,
     author: data.author,
     authorId: data.authorId,
     authorVerified: !!data.authorVerified,

@@ -66,6 +66,9 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
           <p className="text-xs text-[var(--gg-muted)] mt-1">
             {story.seriesTitle} · পর্ব {story.episodeNumber}
             {story.episodeTitle ? ` · ${story.episodeTitle}` : ''}
+            {story.isFinalEpisode ? (
+              <span className="font-semibold text-[var(--gg-gold)]"> · শেষ পর্ব</span>
+            ) : null}
           </p>
         )}
 
@@ -152,12 +155,18 @@ export const SeriesCard: React.FC<{ group: SeriesGroup }> = ({ group }) => {
   return (
     <article className="flex flex-col justify-between h-full rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 transition-colors hover:border-[var(--gg-brand)]/40">
       <div>
-        <div className="flex items-center gap-2 text-xs text-[var(--gg-muted)] mb-2">
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--gg-muted)] mb-2">
           <span className="font-semibold text-[var(--gg-brand)]">ধারাবাহিক সিরিজ</span>
           <span aria-hidden="true">·</span>
           <span>{group.category}</span>
           <span aria-hidden="true">·</span>
           <span className="tabular-nums">{group.episodes.length} পর্ব</span>
+          {group.completed && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="font-semibold text-[var(--gg-gold)]">সমাপ্ত</span>
+            </>
+          )}
         </div>
         <button
           type="button"

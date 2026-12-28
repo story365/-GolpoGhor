@@ -256,9 +256,14 @@ export interface SeriesGroup {
   lang: string;
   coverUrl?: string | null;
   episodes: Story[];
+  completed?: boolean;
   totalReads: number;
   totalLikes: number;
   latestUpdated: number;
+}
+
+export function isSeriesCompleted(episodes: { isFinalEpisode?: boolean | null }[]): boolean {
+  return episodes.some((ep) => ep.isFinalEpisode === true);
 }
 
 export function groupSeriesAndStandalone(stories: Story[]): {
@@ -293,6 +298,7 @@ export function groupSeriesAndStandalone(stories: Story[]): {
       lang: first.lang,
       coverUrl: eps.find((e) => e.coverUrl)?.coverUrl || null,
       episodes: eps,
+      completed: isSeriesCompleted(eps),
       totalReads: eps.reduce((acc, e) => acc + (e.reads || 0), 0),
       totalLikes: eps.reduce((acc, e) => acc + (e.likes || 0), 0),
       latestUpdated: Math.max(...eps.map((e) => getTimestampSeconds(e.updatedAt || e.createdAt))),

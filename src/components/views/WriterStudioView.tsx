@@ -74,6 +74,7 @@ export const WriterStudioView: React.FC = () => {
   const [seriesTitle, setSeriesTitle] = useState('');
   const [episodeNumber, setEpisodeNumber] = useState<string>('1');
   const [episodeTitle, setEpisodeTitle] = useState('');
+  const [isFinalEpisode, setIsFinalEpisode] = useState(false);
   const [isPremium, setIsPremium] = useState(false);
   const [price, setPrice] = useState<string>('0');
   const [scheduledAt, setScheduledAt] = useState('');
@@ -145,6 +146,7 @@ export const WriterStudioView: React.FC = () => {
     setSeriesTitle(st.seriesTitle || '');
     setEpisodeNumber(st.episodeNumber ? String(st.episodeNumber) : '1');
     setEpisodeTitle(st.episodeTitle || '');
+    setIsFinalEpisode(!!st.isFinalEpisode);
     setIsPremium(!!st.isPremium);
     setPrice(st.price ? String(st.price) : '0');
     setScheduledAt(toDateTimeLocalValue(st.scheduledAt));
@@ -219,6 +221,7 @@ export const WriterStudioView: React.FC = () => {
     setSeriesTitle('');
     setEpisodeNumber('1');
     setEpisodeTitle('');
+    setIsFinalEpisode(false);
     setIsPremium(false);
     setPrice('0');
     setScheduledAt('');
@@ -298,6 +301,7 @@ export const WriterStudioView: React.FC = () => {
             isEpisode && isPartEligible(category) ? `${user.uid}__${seriesSlug(seriesTitle)}` : null,
           episodeNumber: isEpisode && isPartEligible(category) ? epNum : null,
           episodeTitle: isEpisode && isPartEligible(category) ? episodeTitle.trim() : null,
+          isFinalEpisode: isEpisode && isPartEligible(category) ? isFinalEpisode : false,
           author: profile.name,
           authorId: user.uid,
           authorVerified: !!profile.verified,
@@ -723,6 +727,17 @@ export const WriterStudioView: React.FC = () => {
                       />
                     </div>
                   )}
+                  {isEpisode && (
+                    <label className="flex items-center gap-2.5 text-xs font-semibold text-[var(--gg-ink)] pt-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={isFinalEpisode}
+                        onChange={(e) => setIsFinalEpisode(e.target.checked)}
+                        className="w-4 h-4 accent-[var(--gg-gold)]"
+                      />
+                      এটি এই সিরিজের শেষ পর্ব (সমাপ্ত) হিসেবে চিহ্নিত করুন
+                    </label>
+                  )}
                 </div>
               )}
 
@@ -966,6 +981,7 @@ export const WriterStudioView: React.FC = () => {
                             : 'ড্রাফট'}{' '}
                     · {s.reads || 0} পাঠ · {s.likes || 0} লাইক
                     {s.seriesKey ? ` · ${s.seriesTitle} / পর্ব ${s.episodeNumber}` : ''}
+                    {s.seriesKey && s.isFinalEpisode ? ' · শেষ পর্ব (সমাপ্ত)' : ''}
                   </p>
                   {s.scheduledAt && s.status !== 'published' && (
                     <p className="text-xs text-[var(--gg-brand)] font-medium mt-0.5 tabular-nums">

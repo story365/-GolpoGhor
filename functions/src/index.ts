@@ -2,7 +2,7 @@ import { onRequest } from 'firebase-functions/v2/https';
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { onDocumentCreated, onDocumentWritten } from 'firebase-functions/v2/firestore';
 import { initializeApp } from 'firebase-admin/app';
-import { FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, type DocumentReference } from 'firebase-admin/firestore';
 import { getMessaging } from 'firebase-admin/messaging';
 
 initializeApp();
@@ -183,7 +183,7 @@ export const sendPushOnNotificationCreated = onDocumentCreated('notifications/{n
   const tokensSnap = await db.collection('users').doc(userId).collection('fcmTokens').limit(20).get();
   if (tokensSnap.empty) return;
 
-  const tokenEntries: { docRef: FirebaseFirestore.DocumentReference; token: string }[] = [];
+  const tokenEntries: { docRef: DocumentReference; token: string }[] = [];
   tokensSnap.forEach((d) => {
     const token = d.data()?.token;
     if (typeof token === 'string' && token.length >= 20) {
@@ -219,7 +219,7 @@ export const sendPushOnNotificationCreated = onDocumentCreated('notifications/{n
     },
   });
 
-  const staleRefs: FirebaseFirestore.DocumentReference[] = [];
+  const staleRefs: DocumentReference[] = [];
   response.responses.forEach((res, idx) => {
     const code = res.error?.code || '';
     if (

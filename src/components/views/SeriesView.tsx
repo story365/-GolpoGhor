@@ -6,6 +6,7 @@ import {
   estimateReadingTime,
   getAuthorBadgeState,
   isActivePremium,
+  isSeriesCompleted,
 } from '../../utils/storyUtils';
 import { AdSlot } from '../ads/AdSlot';
 
@@ -60,6 +61,7 @@ export const SeriesView: React.FC = () => {
   const episodeIds = episodes.map((e) => e.id);
   const canReadSeries =
     !paidEpisode || canReadPaidStory(paidEpisode, user?.uid, profile?.role, myPurchases, episodeIds);
+  const seriesCompleted = isSeriesCompleted(episodes);
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-10">
@@ -77,6 +79,7 @@ export const SeriesView: React.FC = () => {
             <div className="min-w-0">
               <p className="text-xs font-semibold text-[var(--gg-gold)] mb-2">
                 ধারাবাহিক সিরিজ · {first.category} · {first.lang}
+                {seriesCompleted ? ' · সমাপ্ত' : ''}
               </p>
               <h1 className="font-literary text-3xl font-bold break-words">{first.seriesTitle || first.title}</h1>
             </div>
@@ -152,9 +155,13 @@ export const SeriesView: React.FC = () => {
               <div className="space-y-1 min-w-0">
                 <p className="text-xs text-[var(--gg-muted)] tabular-nums flex flex-wrap items-center gap-1.5">
                   <span>
-                    পর্ব {ep.episodeNumber} · {minutes} মি. পাঠ · {ep.reads || 0} পাঠ
+                    পর্ব {ep.episodeNumber}
+                    {ep.isFinalEpisode ? ' (শেষ পর্ব)' : ''} · {minutes} মি. পাঠ · {ep.reads || 0} পাঠ
                     {prog?.completed ? ' · সম্পন্ন' : prog && prog.scrollPct > 5 ? ` · ${prog.scrollPct}% পড়া` : ''}
                   </span>
+                  {ep.isFinalEpisode && (
+                    <span className="font-bold text-[var(--gg-gold)]">· সমাপ্ত</span>
+                  )}
                   {ep.isPremium && (
                     <span className="inline-flex items-center gap-1 font-semibold text-[var(--gg-gold)]">
                       · {locked ? <Lock className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3 text-[var(--gg-brand)]" />}

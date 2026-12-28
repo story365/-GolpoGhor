@@ -226,10 +226,11 @@ service cloud.firestore {
         && request.resource.data.hiddenByAdmin == false
         && request.resource.data.authorVerified == (me().get('verified', false) == true)
         && (!('isPremium' in request.resource.data) || request.resource.data.isPremium is bool)
+        && (!('isFinalEpisode' in request.resource.data) || request.resource.data.isFinalEpisode is bool)
         && (!('price' in request.resource.data) || (request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 50000))
         && request.resource.data.keys().hasOnly([
           'title', 'body', 'summary', 'category', 'lang', 'topic', 'tags', 'coverUrl',
-          'seriesTitle', 'seriesKey', 'episodeNumber', 'episodeTitle',
+          'seriesTitle', 'seriesKey', 'episodeNumber', 'episodeTitle', 'isFinalEpisode',
           'author', 'authorId', 'authorVerified', 'status', 'likes',
           'reads', 'hiddenByAdmin', 'isPremium', 'price', 'scheduledAt', 'createdAt', 'updatedAt'
         ]);
@@ -248,10 +249,11 @@ service cloud.firestore {
           && validText(request.resource.data.title, 1, 200)
           && validText(request.resource.data.body, 1, 100000)
           && (!('isPremium' in request.resource.data) || request.resource.data.isPremium is bool)
+          && (!('isFinalEpisode' in request.resource.data) || request.resource.data.isFinalEpisode is bool)
           && (!('price' in request.resource.data) || (request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 50000))
           && changedOnly([
             'title', 'body', 'summary', 'category', 'lang', 'topic', 'tags', 'coverUrl',
-            'seriesTitle', 'seriesKey', 'episodeNumber', 'episodeTitle',
+            'seriesTitle', 'seriesKey', 'episodeNumber', 'episodeTitle', 'isFinalEpisode',
             'author', 'status', 'isPremium', 'price', 'scheduledAt', 'updatedAt'
           ])
         )

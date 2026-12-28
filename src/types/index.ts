@@ -106,6 +106,7 @@ export interface Story {
   seriesKey?: string | null;
   episodeNumber?: number | null;
   episodeTitle?: string | null;
+  isFinalEpisode?: boolean;
   author: string;
   authorId: string;
   authorVerified?: boolean;
