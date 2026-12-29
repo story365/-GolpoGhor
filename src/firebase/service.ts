@@ -13,6 +13,7 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -48,8 +49,12 @@ import {
   getTimestampSeconds,
   getTransactionSortMs,
   isEarnedWriterTransaction,
+  isScheduledStoryDue,
+  isStoryPubliclyVisible,
   isValidBannerAd,
   isVerifiedStoryPurchase,
+  mergePublicStories,
+  parseScheduledTimestampMs,
   sortNotificationsNewestFirst,
 } from '../utils/storyUtils';
 
@@ -155,15 +160,27 @@ export async function updateUserNameEverywhere(uid: string, newName: string): Pr
 
 // ---- STORIES ----
 export async function fetchPublishedStories(maxCount = 300): Promise<Story[]> {
-  const q = query(
+  const pubQuery = query(
     collection(db, 'stories'),
     where('status', '==', 'published'),
     limit(maxCount)
   );
-  const snap = await getDocs(q);
-  return snap.docs
-    .map((d) => ({ id: d.id, ...d.data() } as Story))
-    .filter((s) => s.hiddenByAdmin !== true);
+  const dueScheduledQuery = query(
+    collection(db, 'stories'),
+    where('status', '==', 'scheduled'),
+    where('hiddenByAdmin', '==', false),
+    where('scheduledAtTs', '<=', Timestamp.fromMillis(Date.now() - 5000)),
+    limit(50)
+  );
+  const [pubSnap, schedRes] = await Promise.all([
+    getDocs(pubQuery),
+    getDocs(dueScheduledQuery).catch(() => null),
+  ]);
+  const published = pubSnap.docs.map((d) => ({ id: d.id, ...d.data() } as Story));
+  const scheduled = schedRes
+    ? schedRes.docs.map((d) => ({ id: d.id, ...d.data() } as Story))
+    : [];
+  return mergePublicStories(published, scheduled);
 }
 
 export function subscribePublishedStories(
@@ -171,21 +188,65 @@ export function subscribePublishedStories(
   onError: (err: unknown) => void,
   maxCount = 300
 ): () => void {
-  const q = query(
+  let latestPublished: Story[] = [];
+  let latestDueScheduled: Story[] = [];
+  let unsubScheduled: (() => void) | null = null;
+  let stopped = false;
+
+  const emit = () => {
+    if (stopped) return;
+    onData(mergePublicStories(latestPublished, latestDueScheduled));
+  };
+
+  const pubQuery = query(
     collection(db, 'stories'),
     where('status', '==', 'published'),
     limit(maxCount)
   );
-  return onSnapshot(
-    q,
+  const unsubPub = onSnapshot(
+    pubQuery,
     (snap) => {
-      const list = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() } as Story))
-        .filter((s) => s.hiddenByAdmin !== true);
-      onData(list);
+      latestPublished = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Story));
+      emit();
     },
     (err) => onError(err)
   );
+
+  const attachScheduledWatcher = () => {
+    if (stopped) return;
+    if (unsubScheduled) {
+      unsubScheduled();
+      unsubScheduled = null;
+    }
+    const dueQuery = query(
+      collection(db, 'stories'),
+      where('status', '==', 'scheduled'),
+      where('hiddenByAdmin', '==', false),
+      where('scheduledAtTs', '<=', Timestamp.fromMillis(Date.now() - 5000)),
+      limit(50)
+    );
+    unsubScheduled = onSnapshot(
+      dueQuery,
+      (snap) => {
+        latestDueScheduled = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Story));
+        emit();
+      },
+      () => {
+        // Non-fatal fallback: keep published stories working even before updated rules deploy
+      }
+    );
+  };
+
+  attachScheduledWatcher();
+  // Re-bind the scheduled cutoff every 60s so newly due scheduled posts appear right on time
+  const timer = window.setInterval(attachScheduledWatcher, 60_000);
+
+  return () => {
+    stopped = true;
+    window.clearInterval(timer);
+    unsubPub();
+    if (unsubScheduled) unsubScheduled();
+  };
 }
 
 export async function fetchMyStories(uid: string): Promise<Story[]> {
@@ -212,7 +273,7 @@ export async function likeStoryAtomic(storyId: string, uid: string): Promise<voi
     if (!storySnap.exists()) throw new Error('গল্পটি পাওয়া যায়নি।');
     if (likeSnap.exists()) throw new Error('আপনি ইতিমধ্যে Like দিয়েছেন।');
     const data = storySnap.data() as Story;
-    if (data.status !== 'published' || data.hiddenByAdmin) {
+    if (!isStoryPubliclyVisible(data)) {
       throw new Error('এই গল্পে Like দেওয়া যাচ্ছে না।');
     }
     tx.set(likeRef, { uid, createdAt: serverTimestamp() });
@@ -255,6 +316,7 @@ export async function saveStoryDoc(
       author: data.author,
       status: data.status,
       scheduledAt: cleanScheduledAt,
+      scheduledAtTs: null,
       ...pricing,
       updatedAt: serverTimestamp(),
     });
@@ -279,6 +341,7 @@ export async function saveStoryDoc(
     authorVerified: !!data.authorVerified,
     status: data.status,
     scheduledAt: cleanScheduledAt,
+    scheduledAtTs: null,
     ...pricing,
     likes: 0,
     reads: 0,
@@ -957,48 +1020,58 @@ export async function logAdminAction(actor: UserProfile, action: string, targetT
   }
 }
 
+let promoteDueInFlight: Promise<number> | null = null;
+
 export async function moderateStoryAdmin(
   id: string,
   status: StoryStatus,
   adminNote: string,
   actor: UserProfile
 ): Promise<void> {
-  await updateDoc(doc(db, 'stories', id), {
+  const storyRef = doc(db, 'stories', id);
+  const preSnap = await getDoc(storyRef).catch(() => null);
+  const existing = preSnap && preSnap.exists() ? (preSnap.data() as Story) : null;
+  let scheduledAtTs: Timestamp | null = null;
+  if (status === 'scheduled' && existing && !existing.hiddenByAdmin) {
+    const ms =
+      parseScheduledTimestampMs(existing.scheduledAtTs) ||
+      parseScheduledTimestampMs(existing.scheduledAt);
+    if (ms > 0) scheduledAtTs = Timestamp.fromMillis(ms);
+  }
+  await updateDoc(storyRef, {
     status,
+    scheduledAtTs,
     adminNote: adminNote.slice(0, 500),
     reviewedBy: actor.uid,
     reviewedAt: serverTimestamp(),
   });
   try {
-    const storySnap = await getDoc(doc(db, 'stories', id));
-    if (storySnap.exists()) {
-      const s = storySnap.data() as Story;
-      if (s.authorId) {
-        await addDoc(collection(db, 'notifications'), {
-          userId: s.authorId,
-          type: 'moderation',
-          title:
-            status === 'published'
-              ? 'আপনার লেখা প্রকাশিত হয়েছে!'
-              : status === 'scheduled'
-                ? 'আপনার লেখা সিডিউল করা হয়েছে'
-                : status === 'rejected'
-                  ? 'আপনার লেখাটি রিজেক্ট করা হয়েছে'
-                  : 'আপনার লেখার স্ট্যাটাস আপডেট হয়েছে',
-          body:
-            status === 'published'
-              ? `"${s.title}" এখন পাঠকদের জন্য প্রকাশিত হয়েছে।`
-              : status === 'scheduled'
-                ? `"${s.title}" নির্ধারিত সময়ে স্বয়ংক্রিয়ভাবে প্রকাশিত হবে।`
-                : status === 'rejected'
-                  ? `"${s.title}" প্রকাশিত হয়নি।${adminNote.trim() ? ` কারণ: ${adminNote.trim()}` : ''}`
-                  : `"${s.title}" এর বর্তমান অবস্থা: ${status}`,
-          linkView: status === 'published' ? 'reader' : 'studio',
-          ...(status === 'published' ? { linkId: id } : {}),
-          read: false,
-          createdAt: serverTimestamp(),
-        });
-      }
+    const s = existing;
+    if (s && s.authorId) {
+      await addDoc(collection(db, 'notifications'), {
+        userId: s.authorId,
+        type: 'moderation',
+        title:
+          status === 'published'
+            ? 'আপনার লেখা প্রকাশিত হয়েছে!'
+            : status === 'scheduled'
+              ? 'আপনার লেখা সিডিউল করা হয়েছে'
+              : status === 'rejected'
+                ? 'আপনার লেখাটি রিজেক্ট করা হয়েছে'
+                : 'আপনার লেখার স্ট্যাটাস আপডেট হয়েছে',
+        body:
+          status === 'published'
+            ? `"${s.title}" এখন পাঠকদের জন্য প্রকাশিত হয়েছে।`
+            : status === 'scheduled'
+              ? `"${s.title}" নির্ধারিত সময়ে স্বয়ংক্রিয়ভাবে প্রকাশিত হবে।`
+              : status === 'rejected'
+                ? `"${s.title}" প্রকাশিত হয়নি।${adminNote.trim() ? ` কারণ: ${adminNote.trim()}` : ''}`
+                : `"${s.title}" এর বর্তমান অবস্থা: ${status}`,
+        linkView: status === 'published' ? 'reader' : 'studio',
+        ...(status === 'published' ? { linkId: id } : {}),
+        read: false,
+        createdAt: serverTimestamp(),
+      });
     }
   } catch {
     // Non-blocking notification
@@ -1006,8 +1079,42 @@ export async function moderateStoryAdmin(
   await logAdminAction(actor, `story_${status}`, 'story', id, adminNote || `Set status to ${status}`);
 }
 
+export async function promoteDueScheduledStoriesAdmin(actor: UserProfile): Promise<number> {
+  if (promoteDueInFlight) return promoteDueInFlight;
+  promoteDueInFlight = (async () => {
+    try {
+      const q = query(
+        collection(db, 'stories'),
+        where('status', '==', 'scheduled'),
+        limit(50)
+      );
+      const snap = await getDocs(q);
+      if (snap.empty) return 0;
+      const nowMs = Date.now();
+      const due = snap.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Omit<Story, 'id'>) } as Story))
+        .filter((s) => !s.hiddenByAdmin && isScheduledStoryDue(s, nowMs));
+      if (!due.length) return 0;
+
+      for (const s of due) {
+        await moderateStoryAdmin(s.id, 'published', 'Auto-published at scheduled time', actor);
+      }
+      return due.length;
+    } catch {
+      return 0;
+    } finally {
+      promoteDueInFlight = null;
+    }
+  })();
+  return promoteDueInFlight;
+}
+
 export async function updateStoryFlagsAdmin(id: string, patch: Partial<Story>, actor: UserProfile): Promise<void> {
-  await updateDoc(doc(db, 'stories', id), { ...patch, updatedAt: serverTimestamp() });
+  const safePatch: Record<string, unknown> = { ...patch, updatedAt: serverTimestamp() };
+  if (patch.hiddenByAdmin === true) {
+    safePatch.scheduledAtTs = null;
+  }
+  await updateDoc(doc(db, 'stories', id), safePatch);
   await logAdminAction(actor, 'story_update', 'story', id, JSON.stringify(patch).slice(0, 300));
 }
 

@@ -97,7 +97,7 @@ export function formatStoryDate(value: unknown, locale: 'bn' | 'en' = 'bn'): str
   }
 }
 
-function parseScheduledTimestampMs(value: unknown): number {
+export function parseScheduledTimestampMs(value: unknown): number {
   if (!value) return 0;
   if (value instanceof Date) {
     const ms = value.getTime();
@@ -172,6 +172,40 @@ export function fromDateTimeLocalValue(localValue: string | null | undefined): s
 export function isFutureScheduledTime(value: unknown, nowMs: number = Date.now()): boolean {
   const ms = parseScheduledTimestampMs(value);
   return ms > nowMs;
+}
+
+export function isScheduledStoryDue(
+  story: Pick<Story, 'status' | 'scheduledAt' | 'scheduledAtTs'>,
+  nowMs: number = Date.now()
+): boolean {
+  if (story.status !== 'scheduled') return false;
+  const ms =
+    parseScheduledTimestampMs(story.scheduledAtTs) || parseScheduledTimestampMs(story.scheduledAt);
+  return ms > 0 && ms <= nowMs;
+}
+
+export function isStoryPubliclyVisible(
+  story: Pick<Story, 'status' | 'hiddenByAdmin' | 'scheduledAt' | 'scheduledAtTs'>,
+  nowMs: number = Date.now()
+): boolean {
+  if (story.hiddenByAdmin === true) return false;
+  if (story.status === 'published') return true;
+  return isScheduledStoryDue(story, nowMs);
+}
+
+export function mergePublicStories(
+  published: Story[],
+  scheduledCandidates: Story[],
+  nowMs: number = Date.now()
+): Story[] {
+  const byId = new Map<string, Story>();
+  for (const s of published) {
+    if (isStoryPubliclyVisible(s, nowMs)) byId.set(s.id, s);
+  }
+  for (const s of scheduledCandidates) {
+    if (!byId.has(s.id) && isStoryPubliclyVisible(s, nowMs)) byId.set(s.id, s);
+  }
+  return Array.from(byId.values());
 }
 
 export function formatScheduledDateTime(value: unknown, locale: 'bn' | 'en' = 'bn'): string {

@@ -56,12 +56,20 @@ service cloud.firestore {
       return value is string && value.size() >= minLen && value.size() <= maxLen;
     }
 
+    function isPubliclyPublishedStory(data) {
+      return data.get('hiddenByAdmin', false) != true && (
+        data.status == 'published' ||
+        (
+          data.status == 'scheduled'
+          && data.get('scheduledAtTs', null) is timestamp
+          && data.scheduledAtTs <= request.time
+        )
+      );
+    }
+
     function canReadStory(storyId) {
       return exists(/databases/$(database)/documents/stories/$(storyId)) && (
-        (
-          get(/databases/$(database)/documents/stories/$(storyId)).data.status == 'published' &&
-          get(/databases/$(database)/documents/stories/$(storyId)).data.get('hiddenByAdmin', false) != true
-        ) ||
+        isPubliclyPublishedStory(get(/databases/$(database)/documents/stories/$(storyId)).data) ||
         isModerator() ||
         (activeUser() && get(/databases/$(database)/documents/stories/$(storyId)).data.authorId == request.auth.uid)
       );
@@ -206,11 +214,11 @@ service cloud.firestore {
     // ---- STORIES (backward-compatible + V2 optional fields) ----
     match /stories/{storyId} {
       allow get: if isValidId(storyId) && (
-        (resource.data.status == 'published' && resource.data.get('hiddenByAdmin', false) != true)
+        isPubliclyPublishedStory(resource.data)
         || (activeUser() && resource.data.authorId == request.auth.uid)
         || isModerator()
       );
-      allow list: if (resource.data.status == 'published' && resource.data.get('hiddenByAdmin', false) != true)
+      allow list: if isPubliclyPublishedStory(resource.data)
         || (activeUser() && resource.data.authorId == request.auth.uid)
         || isModerator();
 
@@ -227,12 +235,13 @@ service cloud.firestore {
         && request.resource.data.authorVerified == (me().get('verified', false) == true)
         && (!('isPremium' in request.resource.data) || request.resource.data.isPremium is bool)
         && (!('isFinalEpisode' in request.resource.data) || request.resource.data.isFinalEpisode is bool)
+        && (!('scheduledAtTs' in request.resource.data) || request.resource.data.scheduledAtTs == null)
         && (!('price' in request.resource.data) || (request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 50000))
         && request.resource.data.keys().hasOnly([
           'title', 'body', 'summary', 'category', 'lang', 'topic', 'tags', 'coverUrl',
           'seriesTitle', 'seriesKey', 'episodeNumber', 'episodeTitle', 'isFinalEpisode',
           'author', 'authorId', 'authorVerified', 'status', 'likes',
-          'reads', 'hiddenByAdmin', 'isPremium', 'price', 'scheduledAt', 'createdAt', 'updatedAt'
+          'reads', 'hiddenByAdmin', 'isPremium', 'price', 'scheduledAt', 'scheduledAtTs', 'createdAt', 'updatedAt'
         ]);
 
       allow update: if isValidId(storyId) && (
@@ -250,11 +259,12 @@ service cloud.firestore {
           && validText(request.resource.data.body, 1, 100000)
           && (!('isPremium' in request.resource.data) || request.resource.data.isPremium is bool)
           && (!('isFinalEpisode' in request.resource.data) || request.resource.data.isFinalEpisode is bool)
+          && (!('scheduledAtTs' in request.resource.data) || request.resource.data.scheduledAtTs == null)
           && (!('price' in request.resource.data) || (request.resource.data.price is number && request.resource.data.price >= 0 && request.resource.data.price <= 50000))
           && changedOnly([
             'title', 'body', 'summary', 'category', 'lang', 'topic', 'tags', 'coverUrl',
             'seriesTitle', 'seriesKey', 'episodeNumber', 'episodeTitle', 'isFinalEpisode',
-            'author', 'status', 'isPremium', 'price', 'scheduledAt', 'updatedAt'
+            'author', 'status', 'isPremium', 'price', 'scheduledAt', 'scheduledAtTs', 'updatedAt'
           ])
         )
         || (
@@ -266,15 +276,13 @@ service cloud.firestore {
         )
         || (
           activeUser()
-          && resource.data.status == 'published'
-          && resource.data.get('hiddenByAdmin', false) != true
+          && isPubliclyPublishedStory(resource.data)
           && changedOnly(['reads'])
           && request.resource.data.reads == resource.data.get('reads', 0) + 1
         )
         || (
           activeUser()
-          && resource.data.status == 'published'
-          && resource.data.get('hiddenByAdmin', false) != true
+          && isPubliclyPublishedStory(resource.data)
           && changedOnly(['likes'])
           && request.resource.data.likes == resource.data.get('likes', 0) + 1
           && !exists(/databases/$(database)/documents/stories/$(storyId)/likes/$(request.auth.uid))

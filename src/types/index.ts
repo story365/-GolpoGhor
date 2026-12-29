@@ -124,6 +124,7 @@ export interface Story {
   price?: number;
   previewText?: string;
   scheduledAt?: string | null;
+  scheduledAtTs?: unknown;
   adminNote?: string;
   reviewedBy?: string;
   reviewedAt?: unknown;

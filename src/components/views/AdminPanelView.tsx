@@ -25,6 +25,7 @@ import {
   fetchAllAdminData,
   grantUserSubscriptionAdmin,
   moderateStoryAdmin,
+  promoteDueScheduledStoriesAdmin,
   replySupportMessageAdmin,
   resolveVerificationRequestAdmin,
   saveAdPlacementAdmin,
@@ -60,6 +61,7 @@ import {
   formatScheduledDateTime,
   formatStoryDate,
   isFutureScheduledTime,
+  isScheduledStoryDue,
   isAdminRole,
   isSafeHttpUrl,
   isStaffRole,
@@ -189,8 +191,22 @@ export const AdminPanelView: React.FC = () => {
   };
 
   useEffect(() => {
-    if (auth.currentUser && isStaffRole(profile?.role)) {
-      void loadAll();
+    if (auth.currentUser && isStaffRole(profile?.role) && profile) {
+      void (async () => {
+        const promoted = await promoteDueScheduledStoriesAdmin(profile);
+        if (promoted > 0) {
+          notify(`${promoted}টি সিডিউল করা গল্প সময় হয়ে যাওয়ায় স্বয়ংক্রিয়ভাবে প্রকাশিত হয়েছে।`, 'success');
+        }
+        await loadAll();
+      })();
+      const timer = window.setInterval(async () => {
+        const promoted = await promoteDueScheduledStoriesAdmin(profile);
+        if (promoted > 0) {
+          notify(`${promoted}টি সিডিউল করা গল্প সময় হয়ে যাওয়ায় স্বয়ংক্রিয়ভাবে প্রকাশিত হয়েছে।`, 'success');
+          void loadAll();
+        }
+      }, 60_000);
+      return () => window.clearInterval(timer);
     }
   }, [profile?.role, profile?.uid]);
 
@@ -620,6 +636,11 @@ export const AdminPanelView: React.FC = () => {
                           সিডিউল: {formatScheduledDateTime(s.scheduledAt)}
                         </p>
                       )}
+                      {isScheduledStoryDue(s) && (
+                        <p className="text-[11px] text-[var(--gg-gold)] font-semibold mt-0.5 whitespace-nowrap">
+                          সময় পার হয়েছে — প্রকাশযোগ্য
+                        </p>
+                      )}
                     </td>
                     <td className="py-3 pr-4">{s.reads || 0} / {s.likes || 0}</td>
                     <td className="py-3">
@@ -668,6 +689,32 @@ export const AdminPanelView: React.FC = () => {
                               className="px-2.5 py-1 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold"
                             >
                               Reject
+                            </button>
+                          </>
+                        )}
+                        {s.status === 'scheduled' && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await moderateStoryAdmin(s.id, 'published', '', profile);
+                                notify('সিডিউল করা গল্পটি এখন প্রকাশিত হয়েছে।', 'success');
+                                void loadAll();
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold whitespace-nowrap"
+                            >
+                              Publish Now
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await moderateStoryAdmin(s.id, 'pending', '', profile);
+                                notify('গল্পটি Pending তালিকায় ফেরানো হয়েছে।', 'info');
+                                void loadAll();
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-[var(--gg-surface-alt)] text-xs font-semibold whitespace-nowrap"
+                            >
+                              Unschedule
                             </button>
                           </>
                         )}

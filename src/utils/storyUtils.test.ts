@@ -30,9 +30,12 @@ import {
   isNewerVersion,
   isPartEligible,
   isSafeHttpUrl,
+  isScheduledStoryDue,
   isSeriesCompleted,
   isStaffRole,
+  isStoryPubliclyVisible,
   isValidBannerAd,
+  mergePublicStories,
   normalizeHttpUrl,
   paginate,
   PUSH_PROMPT_SNOOZE_MS,
@@ -609,5 +612,55 @@ test('Bengali seriesSlug preserves vowel marks and merges split legacy/stripped 
   assert.equal(
     filterEpisodesForSeries(rainSeries, `${authorId}__বষটর-ছয়য়-কয়শর-গন`).length,
     2
+  );
+});
+
+test('scheduled story visibility and merge helpers release posts at exact scheduled time without exposing early drafts', () => {
+  const now = Date.parse('2026-12-29T09:00:00.000Z'); // 3:00 PM Dhaka
+  const dueIso = '2026-12-29T09:00:00.000Z';
+  const pastIso = '2026-12-29T08:55:00.000Z';
+  const futureIso = '2026-12-29T09:05:00.000Z';
+
+  const make = (over: Partial<Story>): Story => ({
+    id: 'id',
+    title: 'T',
+    body: 'B',
+    category: 'উপন্যাস',
+    lang: 'বাংলা',
+    author: 'A',
+    authorId: 'u1',
+    status: 'scheduled',
+    likes: 0,
+    reads: 0,
+    hiddenByAdmin: false,
+    ...over,
+  });
+
+  const dueExact = make({ id: 'due-exact', scheduledAt: dueIso });
+  const dueTs = make({ id: 'due-ts', scheduledAtTs: { seconds: Math.floor(Date.parse(pastIso) / 1000) } });
+  const futureStory = make({ id: 'future', scheduledAt: futureIso });
+  const hiddenDue = make({ id: 'hidden-due', scheduledAt: pastIso, hiddenByAdmin: true });
+  const pendingDue = make({ id: 'pending-due', status: 'pending', scheduledAt: pastIso });
+  const published = make({ id: 'pub', status: 'published' });
+
+  // Due detection
+  assert.equal(isScheduledStoryDue(dueExact, now), true);
+  assert.equal(isScheduledStoryDue(dueTs, now), true);
+  assert.equal(isScheduledStoryDue(futureStory, now), false);
+  assert.equal(isScheduledStoryDue(pendingDue, now), false);
+
+  // Public visibility
+  assert.equal(isStoryPubliclyVisible(published, now), true);
+  assert.equal(isStoryPubliclyVisible(dueExact, now), true);
+  assert.equal(isStoryPubliclyVisible(dueTs, now), true);
+  assert.equal(isStoryPubliclyVisible(futureStory, now), false);
+  assert.equal(isStoryPubliclyVisible(hiddenDue, now), false);
+  assert.equal(isStoryPubliclyVisible(pendingDue, now), false);
+
+  // Merge deduplicates and filters strictly
+  const merged = mergePublicStories([published], [published, dueExact, dueTs, futureStory, hiddenDue, pendingDue], now);
+  assert.deepEqual(
+    merged.map((s) => s.id),
+    ['pub', 'due-exact', 'due-ts']
   );
 });

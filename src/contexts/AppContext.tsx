@@ -12,6 +12,7 @@ import {
   fetchPublishedStories,
   fetchUserProfile,
   likeStoryAtomic,
+  promoteDueScheduledStoriesAdmin,
   subscribeMyNotifications,
   subscribePublicProfiles,
   subscribePublishedStories,
@@ -42,7 +43,7 @@ import {
 } from '../utils/offlineCache';
 import { applyServiceWorkerUpdate, registerServiceWorker } from '../utils/pwa';
 import { audioReader } from '../utils/tts';
-import { countUnreadNotifications, isStaffRole } from '../utils/storyUtils';
+import { countUnreadNotifications, isStaffRole, isStoryPubliclyVisible } from '../utils/storyUtils';
 import { buildSeriesShareUrl, buildStoryShareUrl } from '../utils/seo';
 import {
   buildRouteUrl,
@@ -304,8 +305,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (offMap[st.id]) saveStoryOffline(st);
       });
     } catch (e) {
-      const cached = Object.values(getOfflineStoriesMap()).filter(
-        (s) => s.status === 'published' && !s.hiddenByAdmin
+      const cached = Object.values(getOfflineStoriesMap()).filter((s) =>
+        isStoryPubliclyVisible(s)
       );
       if (cached.length > 0) {
         setStories(cached);
@@ -452,8 +453,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       (e) => {
         if (!active) return;
-        const cached = Object.values(getOfflineStoriesMap()).filter(
-          (s) => s.status === 'published' && !s.hiddenByAdmin
+        const cached = Object.values(getOfflineStoriesMap()).filter((s) =>
+          isStoryPubliclyVisible(s)
         );
         if (cached.length > 0) {
           setStories(cached);
@@ -482,6 +483,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubPublicProfiles();
     };
   }, [notify, refreshAds, refreshMyPurchases, refreshNotifications, refreshProfile, refreshSettings]);
+
+  // Free Spark-plan auto-promoter: when an admin/moderator is active, permanently publish due scheduled stories
+  useEffect(() => {
+    if (!profile || !isStaffRole(profile.role)) return;
+    let cancelled = false;
+    const runPromote = async () => {
+      if (cancelled) return;
+      await promoteDueScheduledStoriesAdmin(profile);
+    };
+    void runPromote();
+    const timer = window.setInterval(() => {
+      void runPromote();
+    }, 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [profile?.uid, profile?.role]);
 
   // Keep own public badge mirror synced so other users immediately see active Premium & Verification badges
   useEffect(() => {
