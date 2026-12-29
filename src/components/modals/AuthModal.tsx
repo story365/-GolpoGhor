@@ -4,12 +4,17 @@ import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, friendlyFirebaseError } from '../../firebase/config';
 import { useApp } from '../../contexts/AppContext';
 import { Modal } from '../ui/Modal';
+import { SUPPORTED_LANGS, type AppLang } from '../../utils/i18n';
 
 export const AuthModal: React.FC = () => {
-  const { authModal, closeAuthModal, notify, refreshProfile } = useApp();
+  const { authModal, closeAuthModal, notify, refreshProfile, tr, uiLang, setUiLang } = useApp();
   const [mode, setMode] = useState<'login' | 'signup'>(authModal || 'login');
+  const [signupLang, setSignupLang] = useState<AppLang>(uiLang);
   useEffect(() => {
-    if (authModal) setMode(authModal);
+    if (authModal) {
+      setMode(authModal);
+      setSignupLang(uiLang);
+    }
   }, [authModal]);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -24,22 +29,22 @@ export const AuthModal: React.FC = () => {
     e.preventDefault();
     setError(null);
     if (!email.trim() || !password) {
-      setError('ইমেইল এবং পাসওয়ার্ড পূরণ করুন।');
+      setError(tr('authValidationEmailPass'));
       return;
     }
     if (mode === 'signup' && !name.trim()) {
-      setError('আপনার নাম লিখুন।');
+      setError(tr('authValidationName'));
       return;
     }
     if (mode === 'signup' && password.length < 6) {
-      setError('পাসওয়ার্ড অন্তত ৬ অক্ষরের হতে হবে।');
+      setError(tr('authValidationPassLen'));
       return;
     }
     setSubmitting(true);
     try {
       if (mode === 'login') {
         await signInWithEmailAndPassword(auth, email.trim(), password);
-        notify('সফলভাবে লগইন হয়েছে।', 'success');
+        notify(tr('authLoginSuccess'), 'success');
       } else {
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         const safeRole = role === 'author' ? 'author' : 'reader';
@@ -49,12 +54,14 @@ export const AuthModal: React.FC = () => {
           name: name.trim().slice(0, 80),
           email: email.trim(),
           role: safeRole,
+          preferredLang: signupLang,
           verified: false,
           banned: false,
           createdAt: serverTimestamp(),
         });
+        setUiLang(signupLang);
         await refreshProfile();
-        notify('অ্যাকাউন্ট তৈরি হয়েছে। স্বাগতম গল্পঘরে!', 'success');
+        notify(tr('authSignupSuccess'), 'success');
       }
       closeAuthModal();
     } catch (err) {
@@ -65,7 +72,7 @@ export const AuthModal: React.FC = () => {
   };
 
   return (
-    <Modal title="গল্পঘরে স্বাগতম" eyebrow="GolpoGhor Account" onClose={closeAuthModal} maxWidth="max-w-md">
+    <Modal title={tr('authTitle')} eyebrow="GolpoGhor Account" onClose={closeAuthModal} maxWidth="max-w-md">
       <div className="flex gap-1 p-1 rounded-xl bg-[var(--gg-surface-alt)] mb-5">
         <button
           type="button"
@@ -74,7 +81,7 @@ export const AuthModal: React.FC = () => {
             mode === 'login' ? 'bg-[var(--gg-surface)] text-[var(--gg-brand)] shadow-xs' : 'text-[var(--gg-muted)]'
           }`}
         >
-          লগইন
+          {tr('authLoginTab')}
         </button>
         <button
           type="button"
@@ -83,7 +90,7 @@ export const AuthModal: React.FC = () => {
             mode === 'signup' ? 'bg-[var(--gg-surface)] text-[var(--gg-brand)] shadow-xs' : 'text-[var(--gg-muted)]'
           }`}
         >
-          রেজিস্ট্রেশন
+          {tr('authSignupTab')}
         </button>
       </div>
 
@@ -96,19 +103,19 @@ export const AuthModal: React.FC = () => {
       <form onSubmit={handleSubmit} className="space-y-4">
         {mode === 'signup' && (
           <label className="block">
-            <span className="text-xs font-semibold block mb-1">নাম</span>
+            <span className="text-xs font-semibold block mb-1">{tr('authNameLabel')}</span>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="আপনার নাম"
+              placeholder={tr('authNamePlaceholder')}
               className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
             />
           </label>
         )}
 
         <label className="block">
-          <span className="text-xs font-semibold block mb-1">ইমেইল</span>
+          <span className="text-xs font-semibold block mb-1">{tr('authEmailLabel')}</span>
           <input
             type="email"
             autoComplete="email"
@@ -120,7 +127,7 @@ export const AuthModal: React.FC = () => {
         </label>
 
         <label className="block">
-          <span className="text-xs font-semibold block mb-1">পাসওয়ার্ড</span>
+          <span className="text-xs font-semibold block mb-1">{tr('authPasswordLabel')}</span>
           <input
             type="password"
             autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
@@ -132,17 +139,39 @@ export const AuthModal: React.FC = () => {
         </label>
 
         {mode === 'signup' && (
-          <label className="block">
-            <span className="text-xs font-semibold block mb-1">অ্যাকাউন্টের ধরন</span>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as 'reader' | 'author')}
-              className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
-            >
-              <option value="reader">পাঠক (Reader)</option>
-              <option value="author">লেখক (Writer)</option>
-            </select>
-          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <label className="block">
+              <span className="text-xs font-semibold block mb-1">{tr('authRoleLabel')}</span>
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value as 'reader' | 'author')}
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+              >
+                <option value="reader">{tr('authRoleReader')}</option>
+                <option value="author">{tr('authRoleWriter')}</option>
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="text-xs font-semibold block mb-1">{tr('authLangLabel')}</span>
+              <select
+                aria-label={tr('authLangLabel')}
+                value={signupLang}
+                onChange={(e) => {
+                  const next = e.target.value as AppLang;
+                  setSignupLang(next);
+                  setUiLang(next);
+                }}
+                className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+              >
+                {SUPPORTED_LANGS.map((opt) => (
+                  <option key={opt.code} value={opt.code}>
+                    {opt.nativeLabel} — {opt.englishLabel}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
         )}
 
         <button
@@ -150,7 +179,7 @@ export const AuthModal: React.FC = () => {
           disabled={submitting}
           className="w-full py-3 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-bold hover:bg-[var(--gg-brand-hover)] disabled:opacity-50"
         >
-          {submitting ? 'অপেক্ষা করুন…' : mode === 'login' ? 'লগইন করুন' : 'অ্যাকাউন্ট তৈরি করুন'}
+          {submitting ? tr('authWaiting') : mode === 'login' ? tr('authSubmitLogin') : tr('authSubmitSignup')}
         </button>
       </form>
     </Modal>

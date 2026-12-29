@@ -10,6 +10,7 @@ export type AiTask =
   | 'recap'
   | 'recommend'
   | 'chat'
+  | 'translate_story'
   | 'moderate_story';
 
 export interface AiCatalogItem {
@@ -57,6 +58,10 @@ export interface AiResponsePayload {
   message?: string;
   picks?: AiRecommendPick[];
   reply?: string;
+  targetLang?: string;
+  translatedTitle?: string;
+  translatedSummary?: string;
+  translatedText?: string;
   riskLevel?: 'safe' | 'caution' | 'high';
   verdictLabel?: string;
   flags?: string[];
@@ -92,9 +97,11 @@ export async function callAiViaWorker(
   body: {
     task: AiTask;
     title?: string;
+    summary?: string;
     text?: string;
     category?: string;
     lang?: string;
+    targetLang?: string;
     isPreviousEpisode?: boolean;
     mood?: string;
     prompt?: string;

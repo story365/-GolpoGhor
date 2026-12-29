@@ -88,12 +88,35 @@
   }
 }
 
+html[lang="hi"] {
+  font-family: "Noto Sans Devanagari", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+}
+
+html[lang="ar"],
+[dir="rtl"] {
+  font-family: "Noto Sans Arabic", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+}
+
+html[lang="zh"] {
+  font-family: "Noto Sans SC", "Hind Siliguri", system-ui, -apple-system, sans-serif;
+}
+
 .font-display {
-  font-family: "Cormorant Garamond", "Noto Serif Bengali", Georgia, serif;
+  font-family: "Cormorant Garamond", "Noto Serif Bengali", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Sans SC", Georgia, serif;
 }
 
 .font-literary {
-  font-family: "Noto Serif Bengali", "Cormorant Garamond", Georgia, serif;
+  font-family: "Noto Serif Bengali", "Cormorant Garamond", "Noto Sans Devanagari", "Noto Sans Arabic", "Noto Sans SC", Georgia, serif;
+}
+
+@keyframes gg-audio-bar {
+  0%, 100% { transform: scaleY(0.35); opacity: 0.65; }
+  50% { transform: scaleY(1); opacity: 1; }
+}
+
+.gg-audio-bar {
+  transform-origin: bottom;
+  animation: gg-audio-bar 0.9s ease-in-out infinite;
 }
 
 .font-mono-num {

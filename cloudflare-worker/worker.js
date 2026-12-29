@@ -1428,8 +1428,20 @@ const AI_TASK_TIER = {
   recap: 'free',
   recommend: 'free',
   chat: 'free',
+  translate_story: 'free',
   moderate_story: 'staff',
 };
+
+const ALLOWED_TRANSLATE_LANGS = new Set([
+  'English',
+  'বাংলা',
+  'हिन्दी',
+  'العربية',
+  'Español',
+  '中文',
+  'Français',
+  '日本語',
+]);
 
 const aiRateBuckets = new Map();
 
@@ -1884,6 +1896,52 @@ async function handleAi(request, env, corsHeaders) {
         flags: Array.isArray(parsed?.flags)
           ? parsed.flags.map((f) => String(f || '').trim().slice(0, 140)).filter(Boolean).slice(0, 6)
           : [],
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  if (task === 'translate_story') {
+    const targetLang = String(body?.targetLang || 'English').trim();
+    if (!ALLOWED_TRANSLATE_LANGS.has(targetLang)) {
+      return jsonResponse({ ok: false, error: 'অসমর্থিত অনুবাদ ভাষা।' }, 400, corsHeaders);
+    }
+    if (storyBody.length < 10) {
+      return jsonResponse({ ok: false, error: 'অনুবাদের জন্য পর্যাপ্ত লেখা পাওয়া যায়নি।' }, 400, corsHeaders);
+    }
+    const sourceSummary = String(body?.summary || '').trim().slice(0, 600);
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction: `You are a gifted literary translator for GolpoGhor (গল্পঘর). Translate the story title, optional summary, and body faithfully into ${targetLang}. Preserve the emotional tone, literary voice, dialogue nuance, and exact paragraph breaks. Do not summarize or omit sentences. Respond strictly as JSON.`,
+      input: `Target language: ${targetLang}\nTitle: ${storyTitle}\nSummary: ${sourceSummary}\nBody:\n${storyBody}`,
+      responseFormat: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            title: { type: 'string' },
+            summary: { type: 'string' },
+            text: { type: 'string' },
+          },
+          required: ['title', 'text'],
+        },
+      },
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    const parsed = parseAiJson(aiRes.text, { title: '', summary: '', text: '' });
+    const translatedText = String(parsed?.text || '').trim();
+    if (!translatedText) {
+      return jsonResponse({ ok: false, error: 'অনুবাদ তৈরি করা যায়নি। আবার চেষ্টা করুন।' }, 502, corsHeaders);
+    }
+    return jsonResponse(
+      {
+        ok: true,
+        task,
+        targetLang,
+        translatedTitle: String(parsed?.title || storyTitle).trim().slice(0, 240),
+        translatedSummary: String(parsed?.summary || '').trim().slice(0, 800),
+        translatedText,
       },
       200,
       corsHeaders

@@ -72,6 +72,7 @@ export interface UserProfile {
   verificationStatus?: 'none' | 'pending' | 'approved' | 'rejected';
   verificationNote?: string;
   notificationPrefs?: NotificationPrefs;
+  preferredLang?: 'bn' | 'en' | 'hi' | 'ar' | 'es' | 'zh';
   createdAt?: unknown;
   updatedAt?: unknown;
 }

@@ -9,13 +9,15 @@ import {
   isSafeHttpUrl,
 } from '../../utils/storyUtils';
 import type { SeriesGroup } from '../../utils/storyUtils';
+import { getTextDirForLangName, localizeCategory } from '../../utils/i18n';
 
 export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story, compact }) => {
-  const { bookmarks, user, profile, publicProfiles, navigate, handleLikeStory, handleBookmarkStory, handleShareStory } = useApp();
+  const { bookmarks, user, profile, publicProfiles, navigate, handleLikeStory, handleBookmarkStory, handleShareStory, uiLang, tr } = useApp();
   const isSaved = bookmarks.has(story.id);
   const { minutes } = estimateReadingTime(story.body);
   const dateLabel = formatStoryDate(story.createdAt);
   const authorBadges = getAuthorBadgeState(story.authorId, story.authorVerified, publicProfiles, user?.uid, profile);
+  const storyDir = getTextDirForLangName(story.lang);
 
   return (
     <article className="flex flex-col justify-between h-full rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 transition-colors hover:border-[var(--gg-brand)]/40">
@@ -33,20 +35,20 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
         )}
 
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--gg-muted)] mb-2">
-          <span className="font-medium text-[var(--gg-gold)]">{story.category || 'অন্যান্য'}</span>
+          <span className="font-medium text-[var(--gg-gold)]">{localizeCategory(story.category, uiLang)}</span>
           <span aria-hidden="true">·</span>
           <span>{story.lang || 'বাংলা'}</span>
           {minutes > 0 && (
             <>
               <span aria-hidden="true">·</span>
-              <span className="tabular-nums">{minutes} মি. পাঠ</span>
+              <span className="tabular-nums">{tr('minRead', { n: minutes })}</span>
             </>
           )}
           {story.isPremium && (
             <>
               <span aria-hidden="true">·</span>
               <span className="inline-flex items-center gap-1 font-medium text-[var(--gg-gold)]">
-                <Lock className="w-3 h-3" aria-hidden="true" /> {story.price ? `পেইড ৳${story.price}` : 'পেইড'}
+                <Lock className="w-3 h-3" aria-hidden="true" /> {story.price ? `${tr('paidLabel')} ৳${story.price}` : tr('paidLabel')}
               </span>
             </>
           )}
@@ -55,19 +57,19 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
         <button
           type="button"
           onClick={() => navigate('reader', { storyId: story.id })}
-          className="text-left group block w-full"
+          className="text-start group block w-full"
         >
-          <h3 className="font-literary text-lg font-bold leading-snug text-[var(--gg-ink)] group-hover:text-[var(--gg-brand)] transition-colors line-clamp-2">
+          <h3 dir={storyDir} className="font-literary text-lg font-bold leading-snug text-[var(--gg-ink)] group-hover:text-[var(--gg-brand)] transition-colors line-clamp-2">
             {story.title}
           </h3>
         </button>
 
         {story.seriesKey && (
           <p className="text-xs text-[var(--gg-muted)] mt-1">
-            {story.seriesTitle} · পর্ব {story.episodeNumber}
+            {story.seriesTitle} · {tr('episodeLabel', { n: story.episodeNumber || 1 })}
             {story.episodeTitle ? ` · ${story.episodeTitle}` : ''}
             {story.isFinalEpisode ? (
-              <span className="font-semibold text-[var(--gg-gold)]"> · শেষ পর্ব</span>
+              <span className="font-semibold text-[var(--gg-gold)]"> · {tr('finalEpisode')}</span>
             ) : null}
           </p>
         )}
@@ -95,7 +97,7 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
         </div>
 
         {!compact && story.summary && (
-          <p className="text-sm text-[var(--gg-ink-soft)] leading-relaxed mt-3 line-clamp-2">
+          <p dir={storyDir} className="text-sm text-[var(--gg-ink-soft)] leading-relaxed mt-3 line-clamp-2">
             {story.summary}
           </p>
         )}
@@ -103,7 +105,7 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
 
       <div className="flex items-center justify-between gap-2 pt-4 mt-4 border-t border-[var(--gg-line)]">
         <div className="flex items-center gap-3 text-xs text-[var(--gg-muted)] tabular-nums">
-          <span>{story.reads || 0} পাঠ</span>
+          <span>{tr('readsCount', { n: story.reads || 0 })}</span>
           <button
             type="button"
             onClick={() => handleLikeStory(story.id)}
@@ -139,9 +141,9 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
           <button
             type="button"
             onClick={() => navigate('reader', { storyId: story.id })}
-            className="ml-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] hover:bg-[var(--gg-brand)] hover:text-white transition-colors whitespace-nowrap"
+            className="ms-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] hover:bg-[var(--gg-brand)] hover:text-white transition-colors whitespace-nowrap"
           >
-            পড়ুন
+            {tr('readBtn')}
           </button>
         </div>
       </div>
@@ -150,30 +152,30 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
 };
 
 export const SeriesCard: React.FC<{ group: SeriesGroup }> = ({ group }) => {
-  const { navigate, user, profile, publicProfiles } = useApp();
+  const { navigate, user, profile, publicProfiles, uiLang, tr } = useApp();
   const authorBadges = getAuthorBadgeState(group.authorId, group.authorVerified, publicProfiles, user?.uid, profile);
   return (
     <article className="flex flex-col justify-between h-full rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 transition-colors hover:border-[var(--gg-brand)]/40">
       <div>
         <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--gg-muted)] mb-2">
-          <span className="font-semibold text-[var(--gg-brand)]">ধারাবাহিক সিরিজ</span>
+          <span className="font-semibold text-[var(--gg-brand)]">{tr('seriesLabel')}</span>
           <span aria-hidden="true">·</span>
-          <span>{group.category}</span>
+          <span>{localizeCategory(group.category, uiLang)}</span>
           <span aria-hidden="true">·</span>
-          <span className="tabular-nums">{group.episodes.length} পর্ব</span>
+          <span className="tabular-nums">{tr('episodesCount', { n: group.episodes.length })}</span>
           {group.completed && (
             <>
               <span aria-hidden="true">·</span>
-              <span className="font-semibold text-[var(--gg-gold)]">সমাপ্ত</span>
+              <span className="font-semibold text-[var(--gg-gold)]">{tr('completed')}</span>
             </>
           )}
         </div>
         <button
           type="button"
           onClick={() => navigate('series', { seriesKey: group.key })}
-          className="text-left group block w-full"
+          className="text-start group block w-full"
         >
-          <h3 className="font-literary text-lg font-bold text-[var(--gg-ink)] group-hover:text-[var(--gg-brand)] transition-colors line-clamp-2">
+          <h3 dir={getTextDirForLangName(group.episodes[0]?.lang)} className="font-literary text-lg font-bold text-[var(--gg-ink)] group-hover:text-[var(--gg-brand)] transition-colors line-clamp-2">
             {group.title}
           </h3>
         </button>
@@ -193,13 +195,13 @@ export const SeriesCard: React.FC<{ group: SeriesGroup }> = ({ group }) => {
           )}
         </div>
         {group.topic && (
-          <p className="text-xs text-[var(--gg-muted)] mt-2">বিষয়: {group.topic}</p>
+          <p className="text-xs text-[var(--gg-muted)] mt-2">{tr('topicLabel')} {group.topic}</p>
         )}
       </div>
 
       <div className="flex items-center justify-between pt-4 mt-4 border-t border-[var(--gg-line)]">
         <span className="text-xs text-[var(--gg-muted)] tabular-nums">
-          {group.totalReads} পাঠ · {group.totalLikes} লাইক
+          {tr('readsCount', { n: group.totalReads })} · {tr('likesCount', { n: group.totalLikes })}
         </span>
         <button
           type="button"
@@ -207,7 +209,7 @@ export const SeriesCard: React.FC<{ group: SeriesGroup }> = ({ group }) => {
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap"
         >
           <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-          সব পর্ব
+          {tr('allEpisodesBtn')}
         </button>
       </div>
     </article>

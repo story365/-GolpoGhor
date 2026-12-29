@@ -47,6 +47,7 @@ export const CommunityView: React.FC = () => {
     openReportModal,
     requireAuth,
     notify,
+    tr,
   } = useApp();
 
   const communityAd = useMemo(() => {
@@ -205,8 +206,8 @@ export const CommunityView: React.FC = () => {
   return (
     <div className="space-y-6 pb-10">
       <div>
-        <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">Social Community 2.0</p>
-        <h1 className="font-literary text-3xl font-bold">পাঠক ও লেখক কমিউনিটি</h1>
+        <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">{tr('commKicker')}</p>
+        <h1 className="font-literary text-3xl font-bold">{tr('commTitle')}</h1>
       </div>
 
       <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -217,7 +218,7 @@ export const CommunityView: React.FC = () => {
             tab === 'feed' ? 'bg-[var(--gg-brand)] text-white' : 'bg-[var(--gg-brand-soft)] text-[var(--gg-ink-soft)]'
           }`}
         >
-          <MessageSquare className="w-4 h-4" /> ফিড ও আলোচনা
+          <MessageSquare className="w-4 h-4" /> {tr('commTabFeed')}
         </button>
         <button
           type="button"
@@ -226,7 +227,7 @@ export const CommunityView: React.FC = () => {
             tab === 'clubs' ? 'bg-[var(--gg-brand)] text-white' : 'bg-[var(--gg-brand-soft)] text-[var(--gg-ink-soft)]'
           }`}
         >
-          <BookOpen className="w-4 h-4" /> রিডিং ক্লাব ({clubs.length})
+          <BookOpen className="w-4 h-4" /> {tr('commTabClubs', { n: clubs.length })}
         </button>
         <button
           type="button"
@@ -235,7 +236,7 @@ export const CommunityView: React.FC = () => {
             tab === 'messages' ? 'bg-[var(--gg-brand)] text-white' : 'bg-[var(--gg-brand-soft)] text-[var(--gg-ink-soft)]'
           }`}
         >
-          <Users className="w-4 h-4" /> মেসেজ ({threads.length})
+          <Users className="w-4 h-4" /> {tr('commTabMessages', { n: threads.length })}
         </button>
       </div>
 
@@ -260,14 +261,14 @@ export const CommunityView: React.FC = () => {
               type="text"
               value={postTitle}
               onChange={(e) => setPostTitle(e.target.value)}
-              placeholder="শিরোনাম (ঐচ্ছিক)"
+              placeholder={tr('commPostTitlePlaceholder')}
               className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
             />
             <textarea
               rows={3}
               value={postBody}
               onChange={(e) => setPostBody(e.target.value)}
-              placeholder="নতুন গল্পের ঘোষণা, পাঠকের মতামত বা আলোচনা শুরু করুন…"
+              placeholder={tr('commPostBodyPlaceholder')}
               className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
             />
             <button
@@ -275,7 +276,7 @@ export const CommunityView: React.FC = () => {
               onClick={handlePublishPost}
               className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
             >
-              <Send className="w-4 h-4" /> পোস্ট করুন
+              <Send className="w-4 h-4" /> {tr('commPostBtn')}
             </button>
           </section>
 
@@ -330,7 +331,7 @@ export const CommunityView: React.FC = () => {
                     onClick={() => toggleReplies(p.id)}
                     className="font-semibold hover:text-[var(--gg-brand)]"
                   >
-                    মন্তব্য ও উত্তর ({p.replyCount || 0})
+                    {tr('commCommentsBtn', { n: p.replyCount || 0 })}
                   </button>
                 </div>
 
@@ -338,7 +339,7 @@ export const CommunityView: React.FC = () => {
                   <div className="pt-2 space-y-2">
                     {(repliesMap[p.id] || []).map((r) => (
                       <div key={r.id} className="p-2.5 rounded-lg bg-[var(--gg-paper)] text-xs">
-                        <strong className="mr-1.5">{r.authorName}:</strong>
+                        <strong className="me-1.5">{r.authorName}:</strong>
                         {r.body}
                       </div>
                     ))}
@@ -347,7 +348,7 @@ export const CommunityView: React.FC = () => {
                         type="text"
                         value={replyDraft}
                         onChange={(e) => setReplyDraft(e.target.value)}
-                        placeholder="উত্তর লিখুন…"
+                        placeholder={tr('commReplyPlaceholder')}
                         className="flex-1 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-1.5 text-xs"
                       />
                       <button
@@ -355,7 +356,7 @@ export const CommunityView: React.FC = () => {
                         onClick={() => handleReply(p.id)}
                         className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold"
                       >
-                        পাঠান
+                        {tr('commSendBtn')}
                       </button>
                     </div>
                   </div>
@@ -364,7 +365,7 @@ export const CommunityView: React.FC = () => {
             ))}
             {visiblePosts.length === 0 && (
               <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-8 text-center text-sm text-[var(--gg-muted)]">
-                এখনো কোনো কমিউনিটি পোস্ট নেই। প্রথম আলোচনাটি আপনি শুরু করুন!
+                {tr('commNoPosts')}
               </div>
             )}
           </div>
@@ -375,27 +376,27 @@ export const CommunityView: React.FC = () => {
         <div className="grid lg:grid-cols-[0.9fr_1.1fr] gap-6">
           <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3 h-fit">
             <h2 className="font-literary text-xl font-bold flex items-center gap-2">
-              <Plus className="w-5 h-5 text-[var(--gg-brand)]" /> নতুন রিডিং ক্লাব
+              <Plus className="w-5 h-5 text-[var(--gg-brand)]" /> {tr('commNewClub')}
             </h2>
             <input
               type="text"
               value={clubName}
               onChange={(e) => setClubName(e.target.value)}
-              placeholder="ক্লাবের নাম"
+              placeholder={tr('commNewClub')}
               className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
             />
             <textarea
               rows={3}
               value={clubDesc}
               onChange={(e) => setClubDesc(e.target.value)}
-              placeholder="ক্লাবের লক্ষ্য ও আলোচনার বিষয়"
+              placeholder={tr('commPostBodyPlaceholder')}
               className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
             />
             <input
               type="text"
               value={clubChallenge}
               onChange={(e) => setClubChallenge(e.target.value)}
-              placeholder="মাসিক রিডিং চ্যালেঞ্জ (ঐচ্ছিক)"
+              placeholder={tr('commPostTitlePlaceholder')}
               className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
             />
             <button
@@ -403,7 +404,7 @@ export const CommunityView: React.FC = () => {
               onClick={handleCreateClub}
               className="w-full py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
             >
-              ক্লাব তৈরি করুন
+              {tr('commCreateClub')}
             </button>
           </section>
 
@@ -413,12 +414,12 @@ export const CommunityView: React.FC = () => {
                 <div>
                   <h3 className="font-literary text-lg font-bold">{c.name}</h3>
                   <p className="text-xs text-[var(--gg-muted)] mt-0.5 tabular-nums">
-                    পরিচালক: {c.ownerName} · {c.memberCount} সদস্য
+                    {c.ownerName} · {c.memberCount}
                   </p>
                   <p className="text-sm text-[var(--gg-ink-soft)] mt-2">{c.description}</p>
                   {c.challenge && (
                     <p className="text-xs text-[var(--gg-gold)] font-medium mt-2">
-                      চ্যালেঞ্জ: {c.challenge}
+                      {c.challenge}
                     </p>
                   )}
                 </div>
@@ -427,13 +428,13 @@ export const CommunityView: React.FC = () => {
                   onClick={() => handleJoinClub(c)}
                   className="w-fit px-4 py-1.5 rounded-xl bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold"
                 >
-                  যোগ দিন
+                  {tr('commJoinClub')}
                 </button>
               </div>
             ))}
             {clubs.length === 0 && (
               <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-8 text-center text-sm text-[var(--gg-muted)]">
-                এখনো কোনো রিডিং ক্লাব তৈরি হয়নি।
+                {tr('commNoClubs')}
               </div>
             )}
           </div>
@@ -443,7 +444,7 @@ export const CommunityView: React.FC = () => {
       {tab === 'messages' && (
         <div className="grid md:grid-cols-[280px_1fr] gap-4 min-h-[400px]">
           <aside className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-3 space-y-1">
-            <p className="px-2 py-1 text-xs font-semibold text-[var(--gg-muted)]">কথোপকথন</p>
+            <p className="px-2 py-1 text-xs font-semibold text-[var(--gg-muted)]">{tr('commThreadsLabel')}</p>
             {threads.map((t) => {
               const otherUid = t.participants.find((id) => id !== user?.uid) || '';
               const otherName = t.participantNames?.[otherUid] || 'User';
@@ -455,7 +456,7 @@ export const CommunityView: React.FC = () => {
                     setSelectedThreadId(t.id);
                     setSelectedPeer({ uid: otherUid, name: otherName });
                   }}
-                  className={`w-full text-left p-2.5 rounded-xl transition-colors ${
+                  className={`w-full text-start p-2.5 rounded-xl transition-colors ${
                     selectedThreadId === t.id ? 'bg-[var(--gg-brand-soft)]' : 'hover:bg-[var(--gg-paper)]'
                   }`}
                 >
@@ -464,9 +465,9 @@ export const CommunityView: React.FC = () => {
                 </button>
               );
             })}
-            {!user && <p className="p-3 text-xs text-[var(--gg-muted)]">মেসেজ দেখতে লগইন করুন।</p>}
+            {!user && <p className="p-3 text-xs text-[var(--gg-muted)]">{tr('commLoginMessages')}</p>}
             {user && threads.length === 0 && (
-              <p className="p-3 text-xs text-[var(--gg-muted)]">কোনো মেসেজ থ্রেড নেই। লেখকের প্রোফাইল থেকে মেসেজ শুরু করুন।</p>
+              <p className="p-3 text-xs text-[var(--gg-muted)]">{tr('commSelectThread')}</p>
             )}
           </aside>
 
@@ -480,7 +481,7 @@ export const CommunityView: React.FC = () => {
                     onClick={() => toggleBlockUser(selectedPeer.uid, selectedPeer.name)}
                     className="text-xs font-semibold text-[var(--gg-danger)]"
                   >
-                    {blockedUsers.has(selectedPeer.uid) ? 'আনব্লক করুন' : 'ব্লক করুন'}
+                    {blockedUsers.has(selectedPeer.uid) ? 'Unblock' : 'Block'}
                   </button>
                 </div>
                 <div className="flex-1 space-y-2.5 max-h-80 overflow-y-auto">
@@ -489,15 +490,15 @@ export const CommunityView: React.FC = () => {
                       key={m.id}
                       className={`max-w-[80%] p-3 rounded-xl text-sm ${
                         m.senderId === user?.uid
-                          ? 'ml-auto bg-[var(--gg-brand)] text-white'
-                          : 'bg-[var(--gg-paper)] text-[var(--gg-ink)]'
+                          ? 'ms-auto bg-[var(--gg-brand)] text-white'
+                          : 'me-auto bg-[var(--gg-paper)] text-[var(--gg-ink)]'
                       }`}
                     >
                       <p>{m.text}</p>
                     </div>
                   ))}
                   {messages.length === 0 && (
-                    <p className="text-xs text-[var(--gg-muted)] text-center py-8">এখনো কোনো বার্তা নেই।</p>
+                    <p className="text-xs text-[var(--gg-muted)] text-center py-8">—</p>
                   )}
                 </div>
                 <div className="flex gap-2">
@@ -506,7 +507,7 @@ export const CommunityView: React.FC = () => {
                     value={dmText}
                     onChange={(e) => setDmText(e.target.value)}
                     onKeyDown={(e) => { if (e.key === 'Enter') void handleSendDm(); }}
-                    placeholder="বার্তা লিখুন…"
+                    placeholder={tr('commMsgPlaceholder')}
                     className="flex-1 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
                   />
                   <button
@@ -514,13 +515,13 @@ export const CommunityView: React.FC = () => {
                     onClick={handleSendDm}
                     className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
                   >
-                    পাঠান
+                    {tr('commSendBtn')}
                   </button>
                 </div>
               </>
             ) : (
               <div className="m-auto text-center text-sm text-[var(--gg-muted)]">
-                একটি কথোপকথন নির্বাচন করুন অথবা লেখকের প্রোফাইল থেকে মেসেজ পাঠান।
+                {tr('commSelectThread')}
               </div>
             )}
           </section>

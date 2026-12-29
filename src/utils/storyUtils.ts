@@ -13,7 +13,7 @@ export const STORY_CATEGORIES = [
   'অন্যান্য',
 ] as const;
 
-export const STORY_LANGUAGES = ['বাংলা', 'English', 'हिन्दी', 'العربية', 'Other'] as const;
+export const STORY_LANGUAGES = ['বাংলা', 'English', 'हिन्दी', 'العربية', 'Español', '中文', 'Other'] as const;
 
 export type SortMode = 'latest' | 'popular' | 'liked' | 'rated';
 

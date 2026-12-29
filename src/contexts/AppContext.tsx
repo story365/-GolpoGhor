@@ -55,6 +55,15 @@ import {
   parseRouteFromSearch,
   type RouteSnapshot,
 } from '../utils/navigationHistory';
+import {
+  getLanguageMeta,
+  isSupportedLang,
+  resolveInitialLang,
+  t as translateKey,
+  UI_LANG_STORAGE_KEY,
+  type AppLang,
+  type TranslationKey,
+} from '../utils/i18n';
 
 interface AppContextValue {
   // Auth & Profile
@@ -107,10 +116,14 @@ interface AppContextValue {
   handleShareSeries: (seriesKey: string, title: string) => void;
   recordProgress: (progress: ReadingProgress) => void;
 
-  // Theme & UI
+  // Theme, Language & UI
   theme: ThemeMode;
   cycleTheme: () => void;
   setTheme: (t: ThemeMode) => void;
+  uiLang: AppLang;
+  uiDir: 'ltr' | 'rtl';
+  setUiLang: (lang: AppLang) => void;
+  tr: (key: TranslationKey, vars?: Record<string, string | number>) => string;
   toasts: ToastItem[];
   notify: (message: string, type?: ToastItem['type']) => void;
   dismissToast: (id: string) => void;
@@ -192,6 +205,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [myPurchases, setMyPurchases] = useState<PaymentTransaction[]>([]);
   const [publicProfiles, setPublicProfiles] = useState<Record<string, PublicProfile>>({});
   const lastSyncedBadgeKeyRef = useRef<string>('');
+  const lastSyncedLangUidRef = useRef<string>('');
+  const lastSyncedLangUidRef = useRef<string>('');
 
   const [favorites, setFavorites] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]')); } catch { return new Set(); }
@@ -203,6 +218,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [theme, setThemeState] = useState<ThemeMode>(() => {
     const saved = localStorage.getItem('gg_site_theme');
     return saved === 'dark' || saved === 'sepia' ? saved : 'light';
+  });
+
+  const [uiLang, setUiLangState] = useState<AppLang>(() => {
+    try {
+      return resolveInitialLang(localStorage.getItem(UI_LANG_STORAGE_KEY));
+    } catch {
+      return 'bn';
+    }
   });
 
   const [toasts, setToasts] = useState<ToastItem[]>([]);
@@ -270,6 +293,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const cycleTheme = useCallback(() => {
     applyTheme(theme === 'light' ? 'sepia' : theme === 'sepia' ? 'dark' : 'light');
   }, [theme, applyTheme]);
+
+  const setUiLang = useCallback((nextLang: AppLang) => {
+    setUiLangState(nextLang);
+    try {
+      localStorage.setItem(UI_LANG_STORAGE_KEY, nextLang);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const uiMeta = useMemo(() => getLanguageMeta(uiLang), [uiLang]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.lang = uiMeta.code;
+    root.dir = uiMeta.dir;
+  }, [uiMeta]);
+
+  const tr = useCallback(
+    (key: TranslationKey, vars?: Record<string, string | number>) => translateKey(uiLang, key, vars),
+    [uiLang]
+  );
+
+  // Sync saved account language once per signed-in uid so manual switching in-session stays intact
+  useEffect(() => {
+    if (!profile?.uid) {
+      lastSyncedLangUidRef.current = '';
+      return;
+    }
+    if (lastSyncedLangUidRef.current === profile.uid) return;
+    lastSyncedLangUidRef.current = profile.uid;
+    if (isSupportedLang(profile.preferredLang)) {
+      setUiLang(profile.preferredLang);
+    }
+  }, [profile?.uid, profile?.preferredLang, setUiLang]);
+
+  // Sync saved account language once per signed-in uid so manual switching in-session stays intact
+  useEffect(() => {
+    if (!profile?.uid) {
+      lastSyncedLangUidRef.current = '';
+      return;
+    }
+    if (lastSyncedLangUidRef.current === profile.uid) return;
+    lastSyncedLangUidRef.current = profile.uid;
+    if (isSupportedLang(profile.preferredLang)) {
+      setUiLang(profile.preferredLang);
+    }
+  }, [profile?.uid, profile?.preferredLang, setUiLang]);
 
   useEffect(() => {
     registerServiceWorker(() => setSwUpdateReady(true));
@@ -895,6 +966,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     theme,
     cycleTheme,
     setTheme: applyTheme,
+    uiLang,
+    uiDir: uiMeta.dir,
+    setUiLang,
+    tr,
     toasts,
     notify,
     dismissToast,

@@ -14,9 +14,10 @@ import { addRecentSearch, getRecentSearches } from '../../utils/offlineCache';
 import { SeriesCard, StoryCard } from '../stories/StoryCard';
 import { AdSlot } from '../ads/AdSlot';
 import { buildAiCatalog, callAiViaWorker, type AiRecommendPick } from '../../firebase/aiApi';
+import { localizeCategory } from '../../utils/i18n';
 
 export const DiscoverView: React.FC = () => {
-  const { stories, settings, ads, profile, user, openAuthModal, navigate, notify } = useApp();
+  const { stories, settings, ads, profile, user, openAuthModal, navigate, notify, uiLang, tr } = useApp();
   const [query, setQuery] = useState(() => {
     try {
       return new URLSearchParams(window.location.search).get('q')?.trim() || '';
@@ -106,15 +107,15 @@ export const DiscoverView: React.FC = () => {
   return (
     <div className="space-y-8 pb-8">
       <div>
-        <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">অনুসন্ধান ও আবিষ্কার</p>
-        <h1 className="font-literary text-3xl font-bold">গল্প, লেখক ও সিরিজ খুঁজুন</h1>
+        <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">{tr('discoverKicker')}</p>
+        <h1 className="font-literary text-3xl font-bold">{tr('discoverTitle')}</h1>
       </div>
 
       {/* Search & Filters Panel */}
       <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-4">
         <div className="relative">
           <Search
-            className="w-4 h-4 text-[var(--gg-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
+            className="w-4 h-4 text-[var(--gg-muted)] absolute start-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -127,16 +128,16 @@ export const DiscoverView: React.FC = () => {
             onKeyDown={(e) => {
               if (e.key === 'Enter') commitSearch(query);
             }}
-            placeholder="শিরোনাম, লেখক, ধরন, ট্যাগ বা বিষয় লিখুন…"
-            aria-label="Search stories, writers, genres, tags"
-            className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] pl-10 pr-10 py-3 text-sm text-[var(--gg-ink)]"
+            placeholder={tr('discoverSearchPlaceholder')}
+            aria-label={tr('discoverTitle')}
+            className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] ps-10 pe-10 py-3 text-sm text-[var(--gg-ink)]"
           />
           {query && (
             <button
               type="button"
               onClick={() => commitSearch('')}
-              className="absolute right-3 top-1/2 -translate-y-1/2 text-[var(--gg-muted)] hover:text-[var(--gg-ink)]"
-              aria-label="Clear search"
+              className="absolute end-3 top-1/2 -translate-y-1/2 text-[var(--gg-muted)] hover:text-[var(--gg-ink)]"
+              aria-label={tr('discoverClearFilters')}
             >
               <X className="w-4 h-4" />
             </button>
@@ -146,7 +147,7 @@ export const DiscoverView: React.FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <label className="block">
             <span className="text-xs font-semibold text-[var(--gg-muted)] flex items-center gap-1 mb-1">
-              <SlidersHorizontal className="w-3 h-3" aria-hidden="true" /> ধরন (Category)
+              <SlidersHorizontal className="w-3 h-3" aria-hidden="true" /> {tr('discoverCategoryLabel')}
             </span>
             <select
               value={category}
@@ -154,19 +155,19 @@ export const DiscoverView: React.FC = () => {
               className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm text-[var(--gg-ink)]"
             >
               {STORY_CATEGORIES.map((c) => (
-                <option key={c} value={c}>{c}</option>
+                <option key={c} value={c}>{localizeCategory(c, uiLang)}</option>
               ))}
             </select>
           </label>
 
           <label className="block">
-            <span className="text-xs font-semibold text-[var(--gg-muted)] block mb-1">ভাষা (Language)</span>
+            <span className="text-xs font-semibold text-[var(--gg-muted)] block mb-1">{tr('discoverLanguageLabel')}</span>
             <select
               value={lang}
               onChange={(e) => { setLang(e.target.value); setPage(1); }}
               className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm text-[var(--gg-ink)]"
             >
-              <option value="সব">সব ভাষা</option>
+              <option value="সব">{tr('discoverAllLanguages')}</option>
               {STORY_LANGUAGES.map((l) => (
                 <option key={l} value={l}>{l}</option>
               ))}
@@ -174,29 +175,29 @@ export const DiscoverView: React.FC = () => {
           </label>
 
           <label className="block">
-            <span className="text-xs font-semibold text-[var(--gg-muted)] block mb-1">সাজানো (Sort)</span>
+            <span className="text-xs font-semibold text-[var(--gg-muted)] block mb-1">{tr('discoverSortLabel')}</span>
             <select
               value={sort}
               onChange={(e) => { setSort(e.target.value as SortMode); setPage(1); }}
               className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm text-[var(--gg-ink)]"
             >
-              <option value="latest">সাম্প্রতিক প্রকাশিত</option>
-              <option value="popular">সবচেয়ে বেশি পঠিত</option>
-              <option value="liked">সবচেয়ে বেশি লাইক</option>
-              <option value="rated">সর্বোচ্চ রেটিং</option>
+              <option value="latest">{tr('sortLatest')}</option>
+              <option value="popular">{tr('sortPopular')}</option>
+              <option value="liked">{tr('sortLiked')}</option>
+              <option value="rated">{tr('sortRated')}</option>
             </select>
           </label>
 
           <label className="block">
-            <span className="text-xs font-semibold text-[var(--gg-muted)] block mb-1">অ্যাক্সেস (Access)</span>
+            <span className="text-xs font-semibold text-[var(--gg-muted)] block mb-1">{tr('discoverAccessLabel')}</span>
             <select
               value={tierFilter}
               onChange={(e) => { setTierFilter(e.target.value as 'all' | 'free' | 'premium'); setPage(1); }}
               className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-sm text-[var(--gg-ink)]"
             >
-              <option value="all">সব লেখা</option>
-              <option value="free">বিনামূল্যে পঠনযোগ্য</option>
-              <option value="premium">পেইড গল্প ও সিরিজ</option>
+              <option value="all">{tr('discoverAllAccess')}</option>
+              <option value="free">{tr('discoverFreeOnly')}</option>
+              <option value="premium">{tr('discoverPaidOnly')}</option>
             </select>
           </label>
         </div>
@@ -205,7 +206,7 @@ export const DiscoverView: React.FC = () => {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 border-t border-[var(--gg-line)] text-xs">
             {trendingTerms.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[var(--gg-muted)] font-semibold">জনপ্রিয়:</span>
+                <span className="text-[var(--gg-muted)] font-semibold">{tr('discoverTrendingLabel')}</span>
                 {trendingTerms.map((term) => (
                   <button
                     key={term}
@@ -213,14 +214,14 @@ export const DiscoverView: React.FC = () => {
                     onClick={() => commitSearch(term)}
                     className="text-[var(--gg-brand)] hover:underline font-medium"
                   >
-                    {term}
+                    {localizeCategory(term, uiLang)}
                   </button>
                 ))}
               </div>
             )}
             {recentSearches.length > 0 && (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[var(--gg-muted)] font-semibold">সাম্প্রতিক:</span>
+                <span className="text-[var(--gg-muted)] font-semibold">{tr('discoverRecentLabel')}</span>
                 {recentSearches.slice(0, 4).map((term) => (
                   <button
                     key={term}
@@ -240,9 +241,9 @@ export const DiscoverView: React.FC = () => {
       {/* AI Mood Story Recommendations */}
       <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
         <div>
-          <p className="text-xs font-semibold text-[var(--gg-brand)]">AI মুড সাজেশন (সবার জন্য)</p>
+          <p className="text-xs font-semibold text-[var(--gg-brand)]">{tr('discoverAiTitle')}</p>
           <p className="text-xs text-[var(--gg-muted)] mt-0.5">
-            কেমন গল্প পড়তে মন চাইছে লিখুন — গল্পঘরের প্রকাশিত লেখা থেকেই সেরা সাজেশন পাবেন।
+            {tr('discoverAiSubtitle')}
           </p>
         </div>
         <form onSubmit={handleAiRecommend} className="flex flex-col sm:flex-row gap-2">
@@ -250,7 +251,7 @@ export const DiscoverView: React.FC = () => {
             type="text"
             value={aiMood}
             onChange={(e) => setAiMood(e.target.value)}
-            placeholder="যেমন: বৃষ্টির রাতের রহস্যময় ছোটগল্প বা আবেগী প্রেমের গল্প…"
+            placeholder={tr('discoverAiPlaceholder')}
             className="flex-1 min-w-0 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm text-[var(--gg-ink)]"
           />
           <button
@@ -258,7 +259,7 @@ export const DiscoverView: React.FC = () => {
             disabled={aiRecBusy}
             className="px-4 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold whitespace-nowrap disabled:opacity-50"
           >
-            {aiRecBusy ? 'খুঁজছে…' : 'AI সাজেশন নিন'}
+            {aiRecBusy ? tr('discoverAiBusy') : tr('discoverAiBtn')}
           </button>
         </form>
         {(aiRecMessage || aiRecPicks.length > 0) && (
@@ -276,10 +277,10 @@ export const DiscoverView: React.FC = () => {
                       key={pick.storyId}
                       type="button"
                       onClick={() => navigate('reader', { storyId: st.id })}
-                      className="text-left p-3.5 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] hover:border-[var(--gg-brand)] transition-colors space-y-1"
+                      className="text-start p-3.5 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] hover:border-[var(--gg-brand)] transition-colors space-y-1"
                     >
                       <p className="font-semibold text-sm text-[var(--gg-ink)]">{st.title}</p>
-                      <p className="text-xs text-[var(--gg-muted)]">{st.author} · {st.category}</p>
+                      <p className="text-xs text-[var(--gg-muted)]">{st.author} · {localizeCategory(st.category, uiLang)}</p>
                       <p className="text-xs text-[var(--gg-ink-soft)] leading-relaxed">{pick.reason}</p>
                     </button>
                   );
@@ -294,7 +295,7 @@ export const DiscoverView: React.FC = () => {
 
       {/* Results summary */}
       <div className="flex items-center justify-between text-sm text-[var(--gg-muted)] tabular-nums">
-        <span>{filtered.length}টি ফলাফল পাওয়া গেছে</span>
+        <span>{tr('discoverResultsCount', { n: filtered.length })}</span>
         {(query || category !== 'সব' || lang !== 'সব' || tierFilter !== 'all') && (
           <button
             type="button"
@@ -307,7 +308,7 @@ export const DiscoverView: React.FC = () => {
             }}
             className="text-[var(--gg-brand)] font-semibold hover:underline"
           >
-            ফিল্টার মুছুন
+            {tr('discoverClearFilters')}
           </button>
         )}
       </div>
@@ -315,7 +316,7 @@ export const DiscoverView: React.FC = () => {
       {/* Series Results */}
       {grouped.series.length > 0 && (
         <section>
-          <h2 className="font-literary text-xl font-bold mb-4">ধারাবাহিক সিরিজ ({grouped.series.length})</h2>
+          <h2 className="font-literary text-xl font-bold mb-4">{tr('discoverSeriesHeading', { n: grouped.series.length })}</h2>
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
             {grouped.series.map((g) => (
               <SeriesCard key={g.key} group={g} />
@@ -341,7 +342,7 @@ export const DiscoverView: React.FC = () => {
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface)] text-sm font-medium disabled:opacity-40"
               >
-                <ChevronLeft className="w-4 h-4" /> আগের পৃষ্ঠা
+                <ChevronLeft className="w-4 h-4 rtl:rotate-180" /> {tr('discoverPrevPage')}
               </button>
               <span className="text-sm font-mono-num text-[var(--gg-muted)]">
                 {pagedStandalone.safePage} / {pagedStandalone.totalPages}
@@ -352,16 +353,16 @@ export const DiscoverView: React.FC = () => {
                 onClick={() => setPage((p) => p + 1)}
                 className="inline-flex items-center gap-1 px-4 py-2 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface)] text-sm font-medium disabled:opacity-40"
               >
-                পরের পৃষ্ঠা <ChevronRight className="w-4 h-4" />
+                {tr('discoverNextPage')} <ChevronRight className="w-4 h-4 rtl:rotate-180" />
               </button>
             </div>
           )}
         </section>
       ) : grouped.series.length === 0 ? (
         <div className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-10 text-center">
-          <h2 className="font-literary text-xl font-bold mb-2">কোনো মিল পাওয়া যায়নি</h2>
+          <h2 className="font-literary text-xl font-bold mb-2">{tr('discoverNoMatchTitle')}</h2>
           <p className="text-sm text-[var(--gg-muted)]">
-            অন্য কোনো শিরোনাম, লেখকের নাম বা ক্যাটাগরি দিয়ে চেষ্টা করুন।
+            {tr('discoverNoMatchBody')}
           </p>
         </div>
       ) : null}

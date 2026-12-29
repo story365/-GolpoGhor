@@ -5,14 +5,16 @@ import { DEFAULT_LOGO_PATH } from '../../firebase/config';
 import { hasPremiumBadge, hasVerificationBadge, isStaffRole } from '../../utils/storyUtils';
 import { usePWAInstall } from '../../utils/pwa';
 import { Modal } from '../ui/Modal';
+import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 import type { AppView } from '../../types';
+import type { TranslationKey } from '../../utils/i18n';
 
-const NAV_ITEMS: { id: AppView; label: string }[] = [
-  { id: 'home', label: 'হোম' },
-  { id: 'discover', label: 'খুঁজুন' },
-  { id: 'library', label: 'লাইব্রেরি' },
-  { id: 'community', label: 'কমিউনিটি' },
-  { id: 'studio', label: 'স্টুডিও' },
+const NAV_ITEMS: { id: AppView; key: TranslationKey }[] = [
+  { id: 'home', key: 'navHome' },
+  { id: 'discover', key: 'navDiscover' },
+  { id: 'library', key: 'navLibrary' },
+  { id: 'community', key: 'navCommunity' },
+  { id: 'studio', key: 'navStudio' },
 ];
 
 export const Header: React.FC = () => {
@@ -30,6 +32,7 @@ export const Header: React.FC = () => {
     openStaffModal,
     openSupportModal,
     notify,
+    tr,
   } = useApp();
 
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
@@ -115,7 +118,7 @@ export const Header: React.FC = () => {
             )}
           </span>
           <span className="font-literary text-xl font-bold tracking-tight text-[var(--gg-brand)] whitespace-nowrap shrink-0">
-            গল্পঘর
+            {tr('brandName')}
           </span>
         </a>
 
@@ -137,7 +140,7 @@ export const Header: React.FC = () => {
                     : 'text-[var(--gg-ink-soft)] border-transparent hover:text-[var(--gg-ink)]'
                 }`}
               >
-                {item.label}
+                {tr(item.key)}
               </button>
             );
           })}
@@ -152,34 +155,36 @@ export const Header: React.FC = () => {
               }`}
             >
               <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-              অ্যাডমিন
+              {tr('navAdmin')}
             </button>
           )}
         </nav>
 
         {/* Zone 3: Support, Install, Theme, Notifications & Account */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <LanguageSwitcher variant="header" />
+
           <button
             type="button"
             onClick={openSupportModal}
             className="h-8 w-8 sm:h-9 sm:w-9 lg:w-auto lg:px-2.5 rounded-lg flex items-center justify-center gap-1.5 text-[var(--gg-brand)] bg-[var(--gg-brand-soft)] hover:bg-[var(--gg-brand)] hover:text-white transition-colors shrink-0 whitespace-nowrap"
-            aria-label="মেসেজ ও সহায়তা"
-            title="মেসেজ ও সহায়তা"
+            aria-label={tr('navSupport')}
+            title={tr('navSupport')}
           >
             <MessageCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span className="hidden lg:inline text-xs font-semibold">সহায়তা</span>
+            <span className="hidden lg:inline text-xs font-semibold">{tr('navSupport')}</span>
           </button>
 
           {!isInstalled && (
             <button
               type="button"
               onClick={handleInstallClick}
-              className="h-8 w-8 sm:h-9 sm:w-9 lg:w-auto lg:px-2.5 rounded-lg flex items-center justify-center gap-1.5 border border-[var(--gg-line)] text-[var(--gg-ink)] hover:border-[var(--gg-brand)] hover:text-[var(--gg-brand)] transition-colors shrink-0 whitespace-nowrap"
-              aria-label="অ্যাপ ইনস্টল"
-              title="অ্যাপ ইনস্টল"
+              className="hidden sm:flex h-8 sm:h-9 lg:w-auto w-8 sm:w-9 lg:px-2.5 rounded-lg items-center justify-center gap-1.5 border border-[var(--gg-line)] text-[var(--gg-ink)] hover:border-[var(--gg-brand)] hover:text-[var(--gg-brand)] transition-colors shrink-0 whitespace-nowrap"
+              aria-label={tr('navInstall')}
+              title={tr('navInstall')}
             >
               <Download className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span className="hidden lg:inline text-xs font-semibold">ইনস্টল</span>
+              <span className="hidden lg:inline text-xs font-semibold">{tr('navInstall')}</span>
             </button>
           )}
 
@@ -198,8 +203,8 @@ export const Header: React.FC = () => {
               type="button"
               onClick={() => navigate('notifications')}
               className="relative w-8 h-8 sm:w-9 sm:h-9 rounded-lg flex items-center justify-center text-[var(--gg-ink-soft)] hover:bg-[var(--gg-brand-soft)] hover:text-[var(--gg-brand)] transition-colors shrink-0"
-              aria-label={`Notifications${unreadNotifCount ? ` (${unreadNotifCount} unread)` : ''}`}
-              title={unreadNotifCount ? `${unreadNotifCount}টি অপঠিত নোটিফিকেশন` : 'নোটিফিকেশন'}
+              aria-label={`${tr('navNotifications')}${unreadNotifCount ? ` (${unreadNotifCount})` : ''}`}
+              title={tr('navNotifications')}
             >
               <Bell className="w-4 h-4" />
               {unreadNotifCount > 0 && (
@@ -215,10 +220,10 @@ export const Header: React.FC = () => {
           <button
             type="button"
             onClick={() => (user ? openProfileModal() : openAuthModal('login'))}
-            className="inline-flex items-center gap-1 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap shrink-0 max-w-[130px]"
+            className="inline-flex items-center gap-1 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap shrink-0 max-w-[120px] sm:max-w-[130px]"
           >
             <span className="truncate">
-              {user ? (profile?.name || user.displayName || 'Account').split(' ')[0] : 'লগইন'}
+              {user ? (profile?.name || user.displayName || 'Account').split(' ')[0] : tr('navLogin')}
             </span>
             {user && hasPremiumBadge(profile) && (
               <Crown className="w-3.5 h-3.5 text-[#f4d18c] shrink-0" aria-label="Premium member" />

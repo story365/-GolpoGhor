@@ -88,16 +88,18 @@ service cloud.firestore {
         && request.resource.data.banned == false
         && validText(request.resource.data.name, 1, 80)
         && request.resource.data.keys().hasAll(['uid', 'name', 'email', 'role', 'verified', 'banned'])
+        && (!('preferredLang' in request.resource.data) || request.resource.data.preferredLang in ['bn', 'en', 'hi', 'ar', 'es', 'zh'])
         && request.resource.data.keys().hasOnly([
           'uid', 'name', 'email', 'role', 'verified', 'banned', 'createdAt', 'updatedAt',
-          'bio', 'avatarUrl', 'coverUrl', 'notificationPrefs'
+          'bio', 'avatarUrl', 'coverUrl', 'notificationPrefs', 'preferredLang'
         ]);
 
       allow update: if isValidId(uid) && (
         isAdmin() || (
           isOwner(uid)
           && activeUser()
-          && changedOnly(['name', 'bio', 'avatarUrl', 'coverUrl', 'notificationPrefs', 'updatedAt'])
+          && changedOnly(['name', 'bio', 'avatarUrl', 'coverUrl', 'notificationPrefs', 'preferredLang', 'updatedAt'])
+          && (!('preferredLang' in request.resource.data) || request.resource.data.preferredLang in ['bn', 'en', 'hi', 'ar', 'es', 'zh'])
           && validText(request.resource.data.name, 1, 80)
           && request.resource.data.get('role', 'reader') == resource.data.get('role', 'reader')
           && request.resource.data.get('verified', false) == resource.data.get('verified', false)

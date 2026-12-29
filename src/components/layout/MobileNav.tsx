@@ -2,17 +2,18 @@ import React from 'react';
 import { Home, Compass, Library, Users, PenTool } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import type { AppView } from '../../types';
+import type { TranslationKey } from '../../utils/i18n';
 
-const MOBILE_TABS: { id: AppView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { id: 'home', label: 'হোম', icon: Home },
-  { id: 'discover', label: 'খুঁজুন', icon: Compass },
-  { id: 'library', label: 'লাইব্রেরি', icon: Library },
-  { id: 'community', label: 'কমিউনিটি', icon: Users },
-  { id: 'studio', label: 'লিখুন', icon: PenTool },
+const MOBILE_TABS: { id: AppView; key: TranslationKey; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'home', key: 'navHome', icon: Home },
+  { id: 'discover', key: 'navDiscover', icon: Compass },
+  { id: 'library', key: 'navLibrary', icon: Library },
+  { id: 'community', key: 'navCommunity', icon: Users },
+  { id: 'studio', key: 'navWrite', icon: PenTool },
 ];
 
 export const MobileNav: React.FC = () => {
-  const { view, navigate } = useApp();
+  const { view, navigate, tr } = useApp();
 
   return (
     <nav
@@ -34,7 +35,7 @@ export const MobileNav: React.FC = () => {
               aria-current={active ? 'page' : undefined}
             >
               <Icon className="w-5 h-5" aria-hidden="true" />
-              <span className="text-[11px] leading-none whitespace-nowrap">{tab.label}</span>
+              <span className="text-[11px] leading-none whitespace-nowrap">{tr(tab.key)}</span>
             </button>
           );
         })}

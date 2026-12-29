@@ -4,6 +4,7 @@ import { useApp } from '../../contexts/AppContext';
 import { fetchMyStories } from '../../firebase/service';
 import type { Story } from '../../types';
 import { getOfflineStoriesMap } from '../../utils/offlineCache';
+import { localizeCategory } from '../../utils/i18n';
 
 type LibTab = 'saved' | 'continue' | 'favorites' | 'completed' | 'history' | 'following' | 'mine';
 
@@ -19,6 +20,8 @@ export const LibraryView: React.FC = () => {
     handleFollowWriter,
     navigate,
     openAuthModal,
+    uiLang,
+    tr,
   } = useApp();
 
   const [tab, setTab] = useState<LibTab>('saved');
@@ -62,21 +65,21 @@ export const LibraryView: React.FC = () => {
   }, [following, stories]);
 
   const tabs: { id: LibTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'saved', label: `সংরক্ষিত (${savedStories.length})`, icon: Bookmark },
-    { id: 'continue', label: `চলমান (${continueList.length})`, icon: BookMarked },
-    { id: 'favorites', label: `প্রিয় (${favoriteStories.length})`, icon: Star },
-    { id: 'completed', label: `সম্পন্ন (${completedList.length})`, icon: CheckCircle2 },
-    { id: 'history', label: `ইতিহাস (${historyList.length})`, icon: Clock },
-    { id: 'following', label: `অনুসরণ (${followedAuthors.length})`, icon: Users },
-    { id: 'mine', label: `আমার লেখা (${myStories.length})`, icon: PenLine },
+    { id: 'saved', label: tr('libTabSaved', { n: savedStories.length }), icon: Bookmark },
+    { id: 'continue', label: tr('libTabContinue', { n: continueList.length }), icon: BookMarked },
+    { id: 'favorites', label: tr('libTabFav', { n: favoriteStories.length }), icon: Star },
+    { id: 'completed', label: tr('libTabCompleted', { n: completedList.length }), icon: CheckCircle2 },
+    { id: 'history', label: tr('libTabHistory', { n: historyList.length }), icon: Clock },
+    { id: 'following', label: tr('libTabFollowing', { n: followedAuthors.length }), icon: Users },
+    { id: 'mine', label: tr('libTabMine', { n: myStories.length }), icon: PenLine },
   ];
 
   return (
     <div className="space-y-6 pb-10">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">ব্যক্তিগত পাঠাগার</p>
-          <h1 className="font-literary text-3xl font-bold">আমার লাইব্রেরি</h1>
+          <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">{tr('libKicker')}</p>
+          <h1 className="font-literary text-3xl font-bold">{tr('libTitle')}</h1>
         </div>
         {!user && (
           <button
@@ -84,7 +87,7 @@ export const LibraryView: React.FC = () => {
             onClick={() => openAuthModal('login')}
             className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
           >
-            সিঙ্ক করতে লগইন করুন
+            {tr('libLoginSync')}
           </button>
         )}
       </div>
@@ -117,7 +120,7 @@ export const LibraryView: React.FC = () => {
               <div key={s.id} className="p-4 rounded-xl border border-[var(--gg-line)] flex flex-col justify-between gap-3">
                 <div>
                   <h3 className="font-literary font-bold">{s.title}</h3>
-                  <p className="text-xs text-[var(--gg-muted)] mt-1">{s.author} · অফলাইনে উপলব্ধ</p>
+                  <p className="text-xs text-[var(--gg-muted)] mt-1">{s.author}</p>
                 </div>
                 <div className="flex items-center gap-2">
                   <button
@@ -125,21 +128,21 @@ export const LibraryView: React.FC = () => {
                     onClick={() => navigate('reader', { storyId: s.id })}
                     className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold"
                   >
-                    পড়ুন
+                    {tr('readBtn')}
                   </button>
                   <button
                     type="button"
                     onClick={() => handleBookmarkStory(s)}
                     className="px-3 py-1.5 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold"
                   >
-                    সরান
+                    {tr('libRemoveBtn')}
                   </button>
                 </div>
               </div>
             ))}
             {savedStories.length === 0 && (
               <p className="text-sm text-[var(--gg-muted)] col-span-full py-6 text-center">
-                এখনো কোনো গল্প সংরক্ষণ করেননি।
+                {tr('libEmptySaved')}
               </p>
             )}
           </div>
@@ -152,7 +155,7 @@ export const LibraryView: React.FC = () => {
                 <div className="min-w-0">
                   <p className="font-literary font-bold truncate">{h.title}</p>
                   <p className="text-xs text-[var(--gg-muted)] tabular-nums">
-                    {h.author} · {h.completed ? 'সম্পন্ন' : `${h.scrollPct}% পড়া`}
+                    {h.author} · {h.completed ? tr('completed') : `${h.scrollPct}%`}
                   </p>
                 </div>
                 <button
@@ -160,12 +163,12 @@ export const LibraryView: React.FC = () => {
                   onClick={() => navigate('reader', { storyId: h.storyId })}
                   className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold shrink-0"
                 >
-                  {h.completed ? 'আবার পড়ুন' : 'চালিয়ে যান'}
+                  {h.completed ? tr('libRereadBtn') : tr('libResumeBtn')}
                 </button>
               </div>
             ))}
             {(tab === 'continue' ? continueList : tab === 'completed' ? completedList : historyList).length === 0 && (
-              <p className="text-sm text-[var(--gg-muted)] py-6 text-center">কোনো পাঠের ইতিহাস নেই।</p>
+              <p className="text-sm text-[var(--gg-muted)] py-6 text-center">{tr('libEmptyHistory')}</p>
             )}
           </div>
         )}
@@ -183,12 +186,12 @@ export const LibraryView: React.FC = () => {
                   onClick={() => navigate('reader', { storyId: s.id })}
                   className="w-fit px-3 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold"
                 >
-                  পড়ুন
+                  {tr('readBtn')}
                 </button>
               </div>
             ))}
             {favoriteStories.length === 0 && (
-              <p className="text-sm text-[var(--gg-muted)] col-span-full py-6 text-center">প্রিয় তালিকায় কোনো লেখা নেই।</p>
+              <p className="text-sm text-[var(--gg-muted)] col-span-full py-6 text-center">{tr('libEmptyFav')}</p>
             )}
           </div>
         )}
@@ -200,22 +203,22 @@ export const LibraryView: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('author', { author: { id: a.uid, name: a.name } })}
-                  className="text-left"
+                  className="text-start"
                 >
                   <p className="font-bold text-[var(--gg-ink)] hover:text-[var(--gg-brand)]">{a.name}</p>
-                  <p className="text-xs text-[var(--gg-muted)] tabular-nums">{a.count}টি প্রকাশিত লেখা</p>
+                  <p className="text-xs text-[var(--gg-muted)] tabular-nums">{tr('homeCatalogCount', { stories: a.count, series: 0 }).split('·')[0].trim()}</p>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleFollowWriter(a.uid, a.name)}
                   className="px-3.5 py-1.5 rounded-lg border border-[var(--gg-line)] text-xs font-semibold"
                 >
-                  আনফলো
+                  {tr('libUnfollowBtn')}
                 </button>
               </div>
             ))}
             {followedAuthors.length === 0 && (
-              <p className="text-sm text-[var(--gg-muted)] py-6 text-center">কোনো লেখককে ফলো করছেন না।</p>
+              <p className="text-sm text-[var(--gg-muted)] py-6 text-center">{tr('libEmptyFollowing')}</p>
             )}
           </div>
         )}
@@ -227,11 +230,11 @@ export const LibraryView: React.FC = () => {
                 <div>
                   <p className="font-literary font-bold">{s.title}</p>
                   <p className="text-xs text-[var(--gg-muted)]">
-                    স্ট্যাটাস: <strong className="text-[var(--gg-ink-soft)]">{s.status}</strong> · {s.category}
-                    {s.seriesKey ? ` · ${s.seriesTitle} / পর্ব ${s.episodeNumber}` : ''}
+                    <strong className="text-[var(--gg-ink-soft)]">{s.status}</strong> · {localizeCategory(s.category, uiLang)}
+                    {s.seriesKey ? ` · ${s.seriesTitle} / ${tr('episodeLabel', { n: s.episodeNumber || 1 })}` : ''}
                   </p>
                   {s.status === 'rejected' && s.adminNote && (
-                    <p className="text-xs text-[var(--gg-danger)] mt-1">অ্যাডমিন নোট: {s.adminNote}</p>
+                    <p className="text-xs text-[var(--gg-danger)] mt-1">{s.adminNote}</p>
                   )}
                 </div>
                 <button
@@ -239,19 +242,19 @@ export const LibraryView: React.FC = () => {
                   onClick={() => navigate('studio', { editId: s.id })}
                   className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold w-fit"
                 >
-                  সম্পাদনা
+                  {tr('libEditBtn')}
                 </button>
               </div>
             ))}
             {myStories.length === 0 && (
               <div className="py-8 text-center space-y-3">
-                <p className="text-sm text-[var(--gg-muted)]">আপনার এখনো কোনো লেখা বা ড্রাফট নেই।</p>
+                <p className="text-sm text-[var(--gg-muted)]">{tr('libEmptyMine')}</p>
                 <button
                   type="button"
                   onClick={() => navigate('studio')}
                   className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
                 >
-                  নতুন লেখা লিখুন
+                  {tr('homeWriteNewBtn')}
                 </button>
               </div>
             )}

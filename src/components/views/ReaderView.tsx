@@ -7,8 +7,11 @@ import {
   BadgeCheck,
   Crown,
   Volume2,
+  Play,
   Pause,
   Square,
+  SkipBack,
+  SkipForward,
   Maximize2,
   Minimize2,
   Flag,
@@ -19,6 +22,7 @@ import {
   ChevronRight,
   SlidersHorizontal,
   MessageSquareReply,
+  Languages,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
@@ -50,10 +54,19 @@ import {
   savePositionBookmark,
   saveStoryOffline,
 } from '../../utils/offlineCache';
-import { audioReader, type TTSState } from '../../utils/tts';
+import { audioReader, type TTSSnapshot } from '../../utils/tts';
+import { isFemaleVoiceName, isNaturalVoiceName } from '../../utils/ttsVoice';
 import { friendlyFirebaseError } from '../../firebase/config';
 import { callAiViaWorker } from '../../firebase/aiApi';
 import { AdSlot } from '../ads/AdSlot';
+import {
+  getBcp47ForLangName,
+  getDefaultTranslateTarget,
+  getTextDirForLangName,
+  localizeCategory,
+  TRANSLATE_TARGET_LANGS,
+  type TranslateTargetLang,
+} from '../../utils/i18n';
 
 export const ReaderView: React.FC = () => {
   const {
@@ -83,6 +96,8 @@ export const ReaderView: React.FC = () => {
     myPurchases,
     requireAuth,
     ads,
+    uiLang,
+    tr,
   } = useApp();
 
   const [story, setStory] = useState<Story | null>(null);
@@ -114,21 +129,94 @@ export const ReaderView: React.FC = () => {
   );
 
   // Audio TTS state
-  const [ttsState, setTtsState] = useState<TTSState>('stopped');
-  const [ttsRate, setTtsRate] = useState(1);
+  const [ttsSnap, setTtsSnap] = useState<TTSSnapshot>(() => audioReader.getSnapshot());
+  const [ttsRate, setTtsRate] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('gg_tts_rate') || 1);
+    return Number.isFinite(saved) && saved >= 0.7 && saved <= 1.5 ? saved : 1;
+  });
+  const [ttsVoiceMap, setTtsVoiceMap] = useState<Record<string, string>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem('gg_tts_voice_map') || '{}') || {};
+    } catch {
+      return {};
+    }
+  });
+  const [voicesTick, setVoicesTick] = useState(0);
 
   // AI Recap state
   const [recapBusy, setRecapBusy] = useState(false);
   const [recapText, setRecapText] = useState('');
   const [recapHeading, setRecapHeading] = useState('');
 
+  // AI Story Translation state (in-memory cache keyed by storyId:targetLang)
+  const [targetLang, setTargetLang] = useState<TranslateTargetLang>(() =>
+    getDefaultTranslateTarget(undefined, uiLang)
+  );
+  const [translateBusy, setTranslateBusy] = useState(false);
+  const [activeTranslationKey, setActiveTranslationKey] = useState<string | null>(null);
+  const [translationCache, setTranslationCache] = useState<
+    Record<string, { lang: string; title: string; summary: string; text: string }>
+  >({});
+
   useEffect(() => {
-    audioReader.setListener(setTtsState);
+    audioReader.setSnapshotListener(setTtsSnap);
+    const unsubVoices = audioReader.subscribeVoices(() => setVoicesTick((n) => n + 1));
     return () => {
-      audioReader.setListener(undefined);
+      unsubVoices();
+      audioReader.setSnapshotListener(undefined);
       audioReader.stop();
     };
   }, []);
+
+  const ttsState = ttsSnap.state;
+  const activeAudioLangName =
+    activeTranslationKey && translationCache[activeTranslationKey]
+      ? translationCache[activeTranslationKey].lang
+      : story?.lang;
+  const activeAudioBcp47 = getBcp47ForLangName(activeAudioLangName, uiLang);
+  const activeAudioLangKey = activeAudioBcp47.split('-')[0].toLowerCase();
+  const selectedVoiceUri = ttsVoiceMap[activeAudioLangKey] || '';
+  const availableVoices = useMemo(
+    () => audioReader.getVoicesForLang(activeAudioBcp47, true),
+    [activeAudioBcp47, voicesTick]
+  );
+  const hasNaturalFemaleVoice = useMemo(
+    () => availableVoices.some((v) => isFemaleVoiceName(v.name) && isNaturalVoiceName(v.name)),
+    [availableVoices]
+  );
+  const selectedVoiceLabel = useMemo(() => {
+    if (ttsSnap.activeVoiceName) return ttsSnap.activeVoiceName;
+    if (selectedVoiceUri) {
+      const found = availableVoices.find((v) => (v.voiceURI || v.name) === selectedVoiceUri);
+      if (found) return found.name;
+    }
+    return availableVoices[0]?.name || '';
+  }, [ttsSnap.activeVoiceName, selectedVoiceUri, availableVoices]);
+
+  const handleChangeTtsRate = (nextRate: number) => {
+    setTtsRate(nextRate);
+    try {
+      localStorage.setItem('gg_tts_rate', String(nextRate));
+    } catch {
+      // ignore storage errors
+    }
+    audioReader.setRate(nextRate);
+  };
+
+  const handleChangeTtsVoice = (nextUri: string) => {
+    setTtsVoiceMap((prev) => {
+      const updated = { ...prev };
+      if (nextUri) updated[activeAudioLangKey] = nextUri;
+      else delete updated[activeAudioLangKey];
+      try {
+        localStorage.setItem('gg_tts_voice_map', JSON.stringify(updated));
+      } catch {
+        // ignore storage errors
+      }
+      return updated;
+    });
+    audioReader.setVoice(nextUri || undefined);
+  };
 
   useEffect(() => {
     localStorage.setItem('gg_reader_font', String(fontSize));
@@ -145,6 +233,7 @@ export const ReaderView: React.FC = () => {
     setError(null);
     setRecapText('');
     setRecapHeading('');
+    setActiveTranslationKey(null);
     audioReader.stop();
 
     const load = async () => {
@@ -196,6 +285,10 @@ export const ReaderView: React.FC = () => {
       active = false;
     };
   }, [activeStoryId, profile?.role, user]);
+
+  useEffect(() => {
+    setTargetLang(getDefaultTranslateTarget(story?.lang, uiLang));
+  }, [story?.id, story?.lang, uiLang]);
 
   useEffect(() => {
     if (!story) return;
@@ -294,6 +387,44 @@ export const ReaderView: React.FC = () => {
       setRecapText(res.recap);
     } finally {
       setRecapBusy(false);
+    }
+  };
+
+  const handleTranslateStory = async () => {
+    if (!story || isLocked || !requireAuth()) return;
+    const cacheKey = `${story.id}:${targetLang}`;
+    if (translationCache[cacheKey]) {
+      setActiveTranslationKey(cacheKey);
+      audioReader.stop();
+      return;
+    }
+    setTranslateBusy(true);
+    try {
+      const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+        task: 'translate_story',
+        title: story.title,
+        summary: story.summary || '',
+        text: story.body,
+        targetLang,
+      });
+      if (!res.ok || !res.translatedText) {
+        notify(res.error || 'Could not translate story.', 'error');
+        return;
+      }
+      setTranslationCache((prev) => ({
+        ...prev,
+        [cacheKey]: {
+          lang: res.targetLang || targetLang,
+          title: res.translatedTitle || story.title,
+          summary: res.translatedSummary ?? (story.summary || ''),
+          text: res.translatedText!,
+        },
+      }));
+      setActiveTranslationKey(cacheKey);
+      audioReader.stop();
+      notify(tr('readerShowingTranslated', { lang: res.targetLang || targetLang }), 'success');
+    } finally {
+      setTranslateBusy(false);
     }
   };
 
@@ -396,13 +527,13 @@ export const ReaderView: React.FC = () => {
   if (error || !story) {
     return (
       <div className="max-w-xl mx-auto py-12 text-center rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-8">
-        <h2 className="font-literary text-xl font-bold mb-2">{error || 'লেখাটি পাওয়া যায়নি।'}</h2>
+        <h2 className="font-literary text-xl font-bold mb-2">{error || 'Story not found'}</h2>
         <button
           type="button"
           onClick={() => navigate('home')}
           className="mt-4 px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
         >
-          হোমপেজে ফিরে যান
+          {tr('readerGoHome')}
         </button>
       </div>
     );
@@ -425,9 +556,16 @@ export const ReaderView: React.FC = () => {
     repliesByParent.set(c.parentId!, arr);
   });
 
+  const activeTranslation =
+    !isLocked && activeTranslationKey ? translationCache[activeTranslationKey] || null : null;
+  const displayTitle = activeTranslation?.title || story.title;
+  const displaySummary = activeTranslation ? activeTranslation.summary : story.summary;
+  const activeLangName = activeTranslation?.lang || story.lang;
+  const displayDir = getTextDirForLangName(activeLangName);
+  const displayBcp47 = getBcp47ForLangName(activeLangName, uiLang);
   const displayBody = isLocked
     ? story.previewText || story.body.slice(0, Math.min(700, Math.floor(story.body.length * 0.3)))
-    : story.body;
+    : activeTranslation?.text || story.body;
 
   return (
     <div className="pb-16">
@@ -447,8 +585,8 @@ export const ReaderView: React.FC = () => {
             onClick={() => goBack('home')}
             className="inline-flex items-center gap-1.5 text-sm font-medium opacity-80 hover:opacity-100"
           >
-            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-            ফিরে যান
+            <ArrowLeft className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
+            {tr('backBtn')}
           </button>
 
           <div className="flex items-center gap-1.5">
@@ -457,7 +595,7 @@ export const ReaderView: React.FC = () => {
                 type="button"
                 onClick={() => setShowToc((v) => !v)}
                 className="p-2 rounded-lg hover:bg-black/5 dark:hover:bg-white/10"
-                aria-label="Toggle table of contents"
+                aria-label={tr('readerTocTitle')}
               >
                 <List className="w-4 h-4" />
               </button>
@@ -466,10 +604,10 @@ export const ReaderView: React.FC = () => {
               type="button"
               onClick={() => setShowPrefs((v) => !v)}
               className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10"
-              aria-label="Reading preferences"
+              aria-label={tr('readerPrefsBtn')}
             >
               <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-              ফন্ট ও থিম
+              {tr('readerPrefsBtn')}
             </button>
             <button
               type="button"
@@ -487,7 +625,7 @@ export const ReaderView: React.FC = () => {
           <div className="mb-6 p-4 rounded-xl border border-current/12 bg-black/4 space-y-4 text-sm">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold opacity-70">থিম:</span>
+                <span className="text-xs font-semibold opacity-70">{tr('readerThemeLabel')}</span>
                 {(['default', 'sepia', 'dark'] as const).map((m) => (
                   <button
                     key={m}
@@ -503,7 +641,7 @@ export const ReaderView: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold opacity-70">ফন্ট:</span>
+                <span className="text-xs font-semibold opacity-70">{tr('readerFontLabel')}</span>
                 <button
                   type="button"
                   onClick={() => setFontSize((s) => Math.max(14, s - 2))}
@@ -524,20 +662,20 @@ export const ReaderView: React.FC = () => {
 
             <div className="flex flex-wrap items-center gap-4">
               <label className="flex items-center gap-2 text-xs">
-                <span className="opacity-70 font-semibold">টাইপফেস:</span>
+                <span className="opacity-70 font-semibold">{tr('readerTypefaceLabel')}</span>
                 <select
                   value={fontFamily}
                   onChange={(e) => setFontFamily(e.target.value as ReaderFontFamily)}
                   className="rounded-lg border border-current/20 bg-transparent px-2 py-1 text-xs"
                 >
-                  <option value="serif">Serif (সাহিত্য)</option>
-                  <option value="sans">Sans (আধুনিক)</option>
+                  <option value="serif">Serif</option>
+                  <option value="sans">Sans</option>
                   <option value="mono">Mono</option>
                 </select>
               </label>
 
               <label className="flex items-center gap-2 text-xs">
-                <span className="opacity-70 font-semibold">লাইন স্পেসিং:</span>
+                <span className="opacity-70 font-semibold">{tr('readerLineHeightLabel')}</span>
                 <select
                   value={lineHeight}
                   onChange={(e) => setLineHeight(Number(e.target.value))}
@@ -550,7 +688,7 @@ export const ReaderView: React.FC = () => {
               </label>
 
               <label className="flex items-center gap-2 text-xs">
-                <span className="opacity-70 font-semibold">প্রস্থ:</span>
+                <span className="opacity-70 font-semibold">{tr('readerWidthLabel')}</span>
                 <select
                   value={width}
                   onChange={(e) => setWidth(e.target.value as ReaderWidth)}
@@ -568,7 +706,7 @@ export const ReaderView: React.FC = () => {
         {/* Table of Contents */}
         {showToc && toc.length > 0 && (
           <div className="mb-6 p-4 rounded-xl border border-current/12 bg-black/4">
-            <p className="text-xs font-semibold opacity-70 mb-2">সূচিপত্র (Table of Contents)</p>
+            <p className="text-xs font-semibold opacity-70 mb-2">{tr('readerTocTitle')}</p>
             <ul className="space-y-1 text-sm">
               {toc.map((item) => (
                 <li key={item.index}>{item.label}</li>
@@ -591,11 +729,11 @@ export const ReaderView: React.FC = () => {
 
         {/* Story Meta */}
         <div className="flex flex-wrap items-center gap-x-2 text-xs opacity-75 mb-2">
-          <span className="font-semibold text-[var(--gg-gold)]">{story.category}</span>
+          <span className="font-semibold text-[var(--gg-gold)]">{localizeCategory(story.category, uiLang)}</span>
           <span>·</span>
           <span>{story.lang}</span>
           <span>·</span>
-          <span className="tabular-nums">{minutes} মিনিট পাঠ ({words} শব্দ)</span>
+          <span className="tabular-nums">{tr('minReadWords', { n: minutes, w: words })}</span>
           {formatStoryDate(story.createdAt) && (
             <>
               <span>·</span>
@@ -607,22 +745,26 @@ export const ReaderView: React.FC = () => {
         {story.seriesKey && (
           <p className="text-xs font-medium text-[var(--gg-brand)] mb-2 flex flex-wrap items-center gap-1.5">
             <span>
-              {story.seriesTitle} · পর্ব {story.episodeNumber}
+              {story.seriesTitle} · {tr('episodeLabel', { n: story.episodeNumber || 1 })}
               {story.episodeTitle ? ` — ${story.episodeTitle}` : ''}
             </span>
             {story.isFinalEpisode && (
-              <span className="font-bold text-[var(--gg-gold)]">· শেষ পর্ব (সমাপ্ত)</span>
+              <span className="font-bold text-[var(--gg-gold)]">· {tr('finalEpisode')} ({tr('completed')})</span>
             )}
           </p>
         )}
 
-        <h1 className="font-literary text-3xl sm:text-4xl font-bold leading-tight text-balance">
-          {story.title}
+        <h1
+          dir={displayDir}
+          lang={displayBcp47}
+          className="font-literary text-3xl sm:text-4xl font-bold leading-tight text-balance"
+        >
+          {displayTitle}
         </h1>
 
         <div className="flex flex-wrap items-center justify-between gap-3 mt-4 pb-5 border-b border-current/10">
           <div className="flex items-center gap-2 text-sm">
-            <span>লেখক:</span>
+            <span>{tr('readerAuthorLabel')}</span>
             <button
               type="button"
               onClick={() => navigate('author', { author: { id: story.authorId, name: story.author } })}
@@ -637,7 +779,7 @@ export const ReaderView: React.FC = () => {
               )}
             </button>
             <span className="opacity-60">·</span>
-            <span className="opacity-75 tabular-nums">{story.reads || 0} পাঠ</span>
+            <span className="opacity-75 tabular-nums">{tr('readsCount', { n: story.reads || 0 })}</span>
             {avgRating > 0 && (
               <>
                 <span className="opacity-60">·</span>
@@ -658,20 +800,26 @@ export const ReaderView: React.FC = () => {
                   : 'bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)]'
               }`}
             >
-              {following.has(story.authorId) ? 'ফলো করছেন' : 'ফলো করুন'}
+              {following.has(story.authorId) ? tr('followingBtn') : tr('followBtn')}
             </button>
             <button
               type="button"
               onClick={() => openDonateModal({ authorId: story.authorId, authorName: story.author })}
               className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--gg-gold-soft)] text-[var(--gg-gold)] hover:opacity-85"
             >
-              সহায়তা
+              {tr('supportWriterBtn')}
             </button>
           </div>
         </div>
 
-        {story.summary && (
-          <p className="mt-5 text-sm italic opacity-80 leading-relaxed">{story.summary}</p>
+        {displaySummary && (
+          <p
+            dir={displayDir}
+            lang={displayBcp47}
+            className="mt-5 text-sm italic opacity-80 leading-relaxed"
+          >
+            {displaySummary}
+          </p>
         )}
 
         {!isLocked && (
@@ -683,10 +831,53 @@ export const ReaderView: React.FC = () => {
               className="px-3.5 py-2 rounded-xl border border-current/15 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50"
             >
               {recapBusy
-                ? 'AI রিক্যাপ তৈরি হচ্ছে…'
+                ? tr('readerRecapBusy')
                 : prevEp && !prevEp.isPremium
-                  ? `আগের পর্বের AI রিক্যাপ (পর্ব ${prevEp.episodeNumber})`
-                  : 'AI সংক্ষিপ্ত রিক্যাপ'}
+                  ? tr('readerRecapPrevBtn', { n: prevEp.episodeNumber || 1 })
+                  : tr('readerRecapBtn')}
+            </button>
+
+            <div className="inline-flex flex-wrap items-center gap-1.5 rounded-xl border border-current/15 px-2.5 py-1.5 text-xs">
+              <Languages className="w-3.5 h-3.5 text-[var(--gg-brand)] shrink-0" aria-hidden="true" />
+              <span className="font-semibold opacity-75">{tr('readerTranslateLabel')}</span>
+              <select
+                aria-label={tr('readerTranslateLabel')}
+                value={targetLang}
+                onChange={(e) => setTargetLang(e.target.value as TranslateTargetLang)}
+                className="rounded-lg border border-current/20 bg-transparent px-2 py-1 text-xs font-medium"
+              >
+                {TRANSLATE_TARGET_LANGS.map((langOption) => (
+                  <option key={langOption} value={langOption} className="text-[#18211d] bg-white">
+                    {langOption}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={translateBusy}
+                onClick={() => void handleTranslateStory()}
+                className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand)] text-white font-semibold disabled:opacity-50 whitespace-nowrap"
+              >
+                {translateBusy ? tr('readerTranslateBusy') : tr('readerTranslateBtn')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {activeTranslation && (
+          <div className="mt-3 px-3.5 py-2 rounded-xl bg-[var(--gg-brand-soft)] text-xs flex flex-wrap items-center justify-between gap-2">
+            <span className="font-semibold text-[var(--gg-brand)]">
+              {tr('readerShowingTranslated', { lang: activeTranslation.lang })}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTranslationKey(null);
+                audioReader.stop();
+              }}
+              className="font-semibold underline text-[var(--gg-ink)] hover:text-[var(--gg-brand)]"
+            >
+              {tr('readerShowOriginal')}
             </button>
           </div>
         )}
@@ -700,7 +891,7 @@ export const ReaderView: React.FC = () => {
                 onClick={() => setRecapText('')}
                 className="text-xs opacity-65 hover:opacity-100"
               >
-                বন্ধ
+                {tr('closeBtn')}
               </button>
             </div>
             <p className="whitespace-pre-wrap">{recapText}</p>
@@ -708,66 +899,184 @@ export const ReaderView: React.FC = () => {
         )}
 
         {/* Audio TTS Player */}
-        <div className="mt-6 p-3.5 rounded-xl bg-[var(--gg-brand-soft)] flex flex-wrap items-center gap-2.5 text-sm">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-xs mr-auto">
-            <Volume2 className="w-4 h-4 text-[var(--gg-brand)]" aria-hidden="true" />
-            {ttsState === 'playing'
-              ? 'অডিও চলছে…'
-              : ttsState === 'paused'
-                ? 'বিরতি দেওয়া হয়েছে'
-                : 'অডিওতে শুনুন'}
-          </span>
-          <button
-            type="button"
-            disabled={ttsState === 'playing' || !audioReader.isSupported() || isLocked}
-            onClick={() =>
-              audioReader.play(
-                `${story.title}। লেখক ${story.author}। ${story.body}`,
-                story.lang === 'English' ? 'en-US' : 'bn-BD',
-                ttsRate
-              )
-            }
-            className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold disabled:opacity-45"
-          >
-            শুনুন
-          </button>
-          <button
-            type="button"
-            disabled={ttsState !== 'playing'}
-            onClick={() => audioReader.pause()}
-            className="p-1.5 rounded-lg bg-black/10 disabled:opacity-40"
-            aria-label="Pause audio"
-          >
-            <Pause className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            disabled={ttsState === 'stopped'}
-            onClick={() => audioReader.stop()}
-            className="p-1.5 rounded-lg bg-black/10 disabled:opacity-40"
-            aria-label="Stop audio"
-          >
-            <Square className="w-4 h-4" />
-          </button>
-          <select
-            aria-label="Audio playback speed"
-            value={ttsRate}
-            onChange={(e) => setTtsRate(Number(e.target.value))}
-            className="rounded-lg border border-current/20 bg-transparent px-2 py-1 text-xs"
-          >
-            <option value={0.85}>0.85x</option>
-            <option value={1}>1.0x</option>
-            <option value={1.15}>1.15x</option>
-            <option value={1.3}>1.3x</option>
-          </select>
+        <div className="mt-6 p-4 rounded-2xl bg-[var(--gg-brand-soft)] border border-[var(--gg-brand)]/15 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              {ttsState === 'playing' ? (
+                <div className="flex items-end gap-0.5 h-4 w-4 shrink-0" aria-hidden="true">
+                  <span className="gg-audio-bar w-1 h-3 rounded-sm bg-[var(--gg-brand)]" style={{ animationDelay: '0ms' }} />
+                  <span className="gg-audio-bar w-1 h-4 rounded-sm bg-[var(--gg-brand)]" style={{ animationDelay: '180ms' }} />
+                  <span className="gg-audio-bar w-1 h-2.5 rounded-sm bg-[var(--gg-brand)]" style={{ animationDelay: '340ms' }} />
+                </div>
+              ) : (
+                <Volume2 className="w-4 h-4 text-[var(--gg-brand)] shrink-0" aria-hidden="true" />
+              )}
+              <div className="min-w-0">
+                <p className="text-xs font-bold leading-tight">
+                  {ttsState === 'playing'
+                    ? tr('readerAudioPlaying')
+                    : ttsState === 'paused'
+                      ? tr('readerAudioPaused')
+                      : tr('readerAudioTitle')}
+                </p>
+                {selectedVoiceLabel && (
+                  <p className="text-[11px] opacity-75 truncate mt-0.5">
+                    {selectedVoiceLabel.replace(/^Microsoft\s+/i, '').replace(/\s+Online\s+\(Natural\)/i, '')}
+                    {(ttsSnap.isFemaleVoice || isFemaleVoiceName(selectedVoiceLabel)) && (
+                      <span className="ms-1.5 font-semibold text-[var(--gg-brand)]">
+                        · {tr('readerAudioFemaleBadge')}
+                      </span>
+                    )}
+                    {(ttsSnap.isNaturalVoice || isNaturalVoiceName(selectedVoiceLabel)) && (
+                      <span className="ms-1.5 font-semibold text-[var(--gg-gold)]">
+                        · {tr('readerAudioNaturalBadge')}
+                      </span>
+                    )}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {ttsSnap.totalChunks > 0 && ttsState !== 'stopped' && (
+              <span className="text-[11px] font-mono-num opacity-80 whitespace-nowrap">
+                {tr('readerAudioProgress', { cur: ttsSnap.currentChunk, total: ttsSnap.totalChunks })}
+              </span>
+            )}
+          </div>
+
+          <div className="h-1.5 w-full rounded-full bg-current/10 overflow-hidden" aria-hidden="true">
+            <div
+              className="h-full rounded-full bg-[var(--gg-brand)] transition-[width] duration-300"
+              style={{ width: `${ttsSnap.percent}%` }}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                disabled={ttsState === 'stopped' || ttsSnap.currentChunk <= 1}
+                onClick={() => audioReader.skipPrev()}
+                className="p-2 rounded-xl bg-black/8 dark:bg-white/10 hover:bg-black/15 disabled:opacity-35 transition-colors"
+                aria-label={tr('readerAudioPrevSentence')}
+                title={tr('readerAudioPrevSentence')}
+              >
+                <SkipBack className="w-3.5 h-3.5" />
+              </button>
+
+              {ttsState === 'playing' ? (
+                <button
+                  type="button"
+                  onClick={() => audioReader.pause()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-xs font-semibold hover:bg-[var(--gg-brand-hover)] transition-colors"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                  {tr('readerAudioPause')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  disabled={!audioReader.isSupported() || isLocked}
+                  onClick={() => {
+                    if (ttsState === 'paused') {
+                      audioReader.resume();
+                    } else {
+                      audioReader.play(
+                        `${displayTitle}. ${story.author}. ${displayBody}`,
+                        displayBcp47,
+                        {
+                          rate: ttsRate,
+                          voiceURI: selectedVoiceUri || undefined,
+                          preferFemale: true,
+                        }
+                      );
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-xs font-semibold hover:bg-[var(--gg-brand-hover)] disabled:opacity-45 transition-colors"
+                >
+                  <Play className="w-3.5 h-3.5" fill="currentColor" />
+                  {ttsState === 'paused' ? tr('readerAudioResume') : tr('readerAudioListen')}
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={ttsState === 'stopped'}
+                onClick={() => audioReader.stop()}
+                className="p-2 rounded-xl bg-black/8 dark:bg-white/10 hover:bg-black/15 disabled:opacity-35 transition-colors"
+                aria-label={tr('readerAudioStop')}
+                title={tr('readerAudioStop')}
+              >
+                <Square className="w-3.5 h-3.5" />
+              </button>
+
+              <button
+                type="button"
+                disabled={ttsState === 'stopped' || ttsSnap.currentChunk >= ttsSnap.totalChunks}
+                onClick={() => audioReader.skipNext()}
+                className="p-2 rounded-xl bg-black/8 dark:bg-white/10 hover:bg-black/15 disabled:opacity-35 transition-colors"
+                aria-label={tr('readerAudioNextSentence')}
+                title={tr('readerAudioNextSentence')}
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 ms-auto min-w-0 max-w-full">
+              <select
+                aria-label={tr('readerAudioSpeed')}
+                value={ttsRate}
+                onChange={(e) => handleChangeTtsRate(Number(e.target.value))}
+                className="rounded-lg border border-current/20 bg-transparent px-2 py-1.5 text-xs font-medium tabular-nums"
+              >
+                <option value={0.8} className="text-[#18211d] bg-white">0.8x</option>
+                <option value={0.9} className="text-[#18211d] bg-white">0.9x</option>
+                <option value={1} className="text-[#18211d] bg-white">1.0x</option>
+                <option value={1.1} className="text-[#18211d] bg-white">1.1x</option>
+                <option value={1.25} className="text-[#18211d] bg-white">1.25x</option>
+              </select>
+
+              {availableVoices.length > 0 && (
+                <select
+                  aria-label={tr('readerAudioVoiceLabel')}
+                  value={selectedVoiceUri}
+                  onChange={(e) => handleChangeTtsVoice(e.target.value)}
+                  className="rounded-lg border border-current/20 bg-transparent px-2 py-1.5 text-xs max-w-[190px] truncate"
+                >
+                  <option value="" className="text-[#18211d] bg-white">
+                    {tr('readerAudioAutoVoice')}
+                  </option>
+                  {availableVoices.map((v) => {
+                    const uri = v.voiceURI || v.name;
+                    const shortName = v.name
+                      .replace(/^Microsoft\s+/i, '')
+                      .replace(/\s+Online\s+\(Natural\)/i, '')
+                      .slice(0, 34);
+                    const tags: string[] = [];
+                    if (isFemaleVoiceName(v.name)) tags.push('♀');
+                    if (isNaturalVoiceName(v.name)) tags.push('HD');
+                    return (
+                      <option key={uri} value={uri} className="text-[#18211d] bg-white">
+                        {shortName}{tags.length ? ` (${tags.join(' ')})` : ''}
+                      </option>
+                    );
+                  })}
+                </select>
+              )}
+            </div>
+          </div>
+
+          {!hasNaturalFemaleVoice && (
+            <p className="text-[11px] opacity-65">{tr('readerAudioNoVoiceHint')}</p>
+          )}
         </div>
 
         {/* Saved position jumper */}
         {savedPos > 5 && (
           <div className="mt-4 flex items-center justify-between text-xs px-3.5 py-2 rounded-lg bg-[var(--gg-gold-soft)]">
-            <span>শেষ সংরক্ষিত অবস্থান: <strong className="font-mono-num">{savedPos}%</strong></span>
+            <span>{tr('readerSavedPos')} <strong className="font-mono-num">{savedPos}%</strong></span>
             <button type="button" onClick={handleJumpSaved} className="font-semibold text-[var(--gg-brand)] hover:underline">
-              সেখানে যান →
+              {tr('readerJumpSaved')}
             </button>
           </div>
         )}
@@ -777,6 +1086,8 @@ export const ReaderView: React.FC = () => {
 
         {/* Story Body */}
         <div
+          dir={displayDir}
+          lang={displayBcp47}
           className={`mt-8 whitespace-pre-wrap break-words ${fontClass}`}
           style={{ fontSize: `${fontSize}px`, lineHeight }}
         >
@@ -788,22 +1099,18 @@ export const ReaderView: React.FC = () => {
           <div className="mt-8 p-6 rounded-2xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] text-center space-y-3">
             <Lock className="w-7 h-7 mx-auto text-[var(--gg-gold)]" aria-hidden="true" />
             <h3 className="font-literary text-xl font-bold">
-              {story.seriesKey ? 'এটি একটি পেইড সিরিজ' : 'এটি একটি পেইড লেখা'}
+              {story.seriesKey ? tr('readerLockedSeriesTitle') : tr('readerLockedStoryTitle')}
             </h3>
             <p className="text-sm opacity-85 max-w-md mx-auto">
-              প্রিমিয়াম সদস্যপদ থাকলেও পেইড সিরিজ বা পেইড লেখা পড়তে হলে আলাদাভাবে কিনতে হবে।
-              {story.price ? ` মূল্য: ৳${story.price}` : ''}
+              {tr('readerLockedNote')}
+              {story.price ? ` · ৳${story.price}` : ''}
             </p>
             <button
               type="button"
               onClick={() => openPurchaseModal({ story, isSeries: !!story.seriesKey })}
               className="px-5 py-2.5 rounded-xl bg-[var(--gg-gold)] text-[#112e25] text-sm font-bold hover:opacity-90"
             >
-              {story.price
-                ? `৳${story.price} দিয়ে ${story.seriesKey ? 'সিরিজ কিনুন' : 'কিনুন'}`
-                : story.seriesKey
-                  ? 'পেইড সিরিজ কিনুন'
-                  : 'লেখাটি কিনুন'}
+              {story.price ? `${tr('paidLabel')} · ৳${story.price}` : tr('paidLabel')}
             </button>
           </div>
         )}
@@ -820,14 +1127,14 @@ export const ReaderView: React.FC = () => {
               onClick={() => prevEp && navigate('reader', { storyId: prevEp.id })}
               className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-black/5 text-sm font-semibold disabled:opacity-35"
             >
-              <ChevronLeft className="w-4 h-4" /> আগের পর্ব
+              <ChevronLeft className="w-4 h-4 rtl:rotate-180" /> {tr('readerPrevEpisode')}
             </button>
             <button
               type="button"
               onClick={() => navigate('series', { seriesKey: getCanonicalSeriesKey(story) || story.seriesKey! })}
               className="px-4 py-2 rounded-xl bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-sm font-semibold"
             >
-              সব পর্ব ({siblings.length})
+              {tr('readerAllEpisodesCount', { n: siblings.length })}
             </button>
             <button
               type="button"
@@ -835,7 +1142,7 @@ export const ReaderView: React.FC = () => {
               onClick={() => nextEp && navigate('reader', { storyId: nextEp.id })}
               className="inline-flex items-center gap-1 px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold disabled:opacity-35"
             >
-              {story.isFinalEpisode && !nextEp ? 'সমাপ্ত' : 'পরের পর্ব'} {!story.isFinalEpisode || nextEp ? <ChevronRight className="w-4 h-4" /> : null}
+              {story.isFinalEpisode && !nextEp ? tr('completed') : tr('readerNextEpisode')} {!story.isFinalEpisode || nextEp ? <ChevronRight className="w-4 h-4 rtl:rotate-180" /> : null}
             </button>
           </div>
         )}
@@ -859,7 +1166,7 @@ export const ReaderView: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-sm font-semibold"
           >
             <Heart className="w-4 h-4" aria-hidden="true" />
-            লাইক ({story.likes || 0})
+            {tr('readerLikeBtn', { n: story.likes || 0 })}
           </button>
           <button
             type="button"
@@ -867,48 +1174,48 @@ export const ReaderView: React.FC = () => {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-black/5 text-sm font-semibold"
           >
             <Bookmark className="w-4 h-4" fill={bookmarks.has(story.id) ? 'currentColor' : 'none'} />
-            {bookmarks.has(story.id) ? 'সংরক্ষিত' : 'সংরক্ষণ'}
+            {bookmarks.has(story.id) ? tr('readerSavedBtn') : tr('readerSaveBtn')}
           </button>
           <button
             type="button"
             onClick={() => {
               toggleFavorite(story.id);
-              notify(favorites.has(story.id) ? 'প্রিয় তালিকা থেকে সরানো হয়েছে।' : 'প্রিয় তালিকায় যোগ হয়েছে।', 'success');
+              notify(favorites.has(story.id) ? tr('libRemoveBtn') : tr('readerFavBtn'), 'success');
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-black/5 text-sm font-semibold"
           >
             <Star className="w-4 h-4" fill={favorites.has(story.id) ? 'currentColor' : 'none'} />
-            প্রিয়
+            {tr('readerFavBtn')}
           </button>
           <button
             type="button"
             onClick={handleSavePosition}
             className="px-4 py-2 rounded-xl bg-black/5 text-sm font-semibold"
           >
-            অবস্থান সেভ ({scrollPct}%)
+            {tr('readerSavePosBtn', { n: scrollPct })}
           </button>
           <button
             type="button"
             onClick={() => handleShareStory(story.id, story.title)}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-black/5 text-sm font-semibold"
           >
-            <Share2 className="w-4 h-4" aria-hidden="true" /> শেয়ার
+            <Share2 className="w-4 h-4" aria-hidden="true" /> {tr('shareBtn')}
           </button>
           <button
             type="button"
             onClick={() => openReportModal({ targetType: 'story', targetId: story.id, storyId: story.id, label: story.title })}
-            className="ml-auto inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-medium text-[var(--gg-danger)] hover:bg-[var(--gg-danger-soft)]"
+            className="ms-auto inline-flex items-center gap-1 px-3 py-2 rounded-xl text-xs font-medium text-[var(--gg-danger)] hover:bg-[var(--gg-danger-soft)]"
           >
-            <Flag className="w-3.5 h-3.5" aria-hidden="true" /> রিপোর্ট
+            <Flag className="w-3.5 h-3.5" aria-hidden="true" /> {tr('readerReportBtn')}
           </button>
         </div>
 
         {/* Ratings & Reviews */}
         <section className="mt-10 pt-6 border-t border-current/10 space-y-4">
-          <h2 className="font-literary text-xl font-bold">রেটিং ও রিভিউ ({reviews.length})</h2>
+          <h2 className="font-literary text-xl font-bold">{tr('readerReviewsTitle', { n: reviews.length })}</h2>
           <div className="p-4 rounded-xl bg-black/4 space-y-3">
             <div className="flex items-center gap-1.5">
-              <span className="text-xs font-semibold mr-2">আপনার রেটিং:</span>
+              <span className="text-xs font-semibold me-2">{tr('readerYourRating')}</span>
               {[1, 2, 3, 4, 5].map((n) => (
                 <button
                   key={n}
@@ -925,7 +1232,7 @@ export const ReaderView: React.FC = () => {
               rows={2}
               value={reviewText}
               onChange={(e) => setReviewText(e.target.value)}
-              placeholder="গল্পটি সম্পর্কে আপনার অনুভূতি লিখুন…"
+              placeholder={tr('readerReviewPlaceholder')}
               className="w-full rounded-xl border border-current/15 bg-transparent px-3.5 py-2.5 text-sm"
             />
             <button
@@ -933,7 +1240,7 @@ export const ReaderView: React.FC = () => {
               onClick={handleSubmitReview}
               className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-xs font-semibold"
             >
-              রিভিউ জমা দিন
+              {tr('readerSubmitReview')}
             </button>
           </div>
           <div className="space-y-3">
@@ -951,7 +1258,7 @@ export const ReaderView: React.FC = () => {
 
         {/* Comments & Replies */}
         <section className="mt-10 pt-6 border-t border-current/10 space-y-4">
-          <h2 className="font-literary text-xl font-bold">মন্তব্য ({comments.length})</h2>
+          <h2 className="font-literary text-xl font-bold">{tr('readerCommentsTitle', { n: comments.length })}</h2>
           <div className="space-y-3">
             {topComments.map((c) => {
               const isOwner = user?.uid === c.uid;
@@ -960,7 +1267,7 @@ export const ReaderView: React.FC = () => {
                 <div key={c.id} className="p-4 rounded-xl bg-black/4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-bold">
-                      {c.name} {c.edited && <span className="text-xs font-normal opacity-60">(সম্পাদিত)</span>}
+                      {c.name} {c.edited && <span className="text-xs font-normal opacity-60">({tr('readerEditBtn')})</span>}
                     </p>
                     <div className="flex items-center gap-2 text-xs">
                       <button
@@ -968,26 +1275,26 @@ export const ReaderView: React.FC = () => {
                         onClick={() => setReplyParentId(c.id)}
                         className="inline-flex items-center gap-1 opacity-75 hover:opacity-100"
                       >
-                        <MessageSquareReply className="w-3.5 h-3.5" /> রিপ্লাই
+                        <MessageSquareReply className="w-3.5 h-3.5" /> {tr('readerReplyBtn')}
                       </button>
                       {isOwner && (
                         <button type="button" onClick={() => handleEditComment(c)} className="opacity-75 hover:opacity-100">
-                          এডিট
+                          {tr('readerEditBtn')}
                         </button>
                       )}
                       {(canModerate || isOwner) && (
                         <button type="button" onClick={() => handleDeleteComment(c.id)} className="text-[var(--gg-danger)]">
-                          মুছুন
+                          {tr('readerDeleteBtn')}
                         </button>
                       )}
                     </div>
                   </div>
                   <p className="text-sm leading-relaxed">{c.text}</p>
                   {replies.length > 0 && (
-                    <div className="mt-2 pl-4 space-y-2 border-t border-current/10 pt-2">
+                    <div className="mt-2 ps-4 space-y-2 border-t border-current/10 pt-2">
                       {replies.map((rep) => (
                         <div key={rep.id} className="text-xs">
-                          <span className="font-bold mr-1.5">{rep.name}:</span>
+                          <span className="font-bold me-1.5">{rep.name}:</span>
                           <span>{rep.text}</span>
                         </div>
                       ))}
@@ -997,22 +1304,22 @@ export const ReaderView: React.FC = () => {
               );
             })}
             {topComments.length === 0 && (
-              <p className="text-sm opacity-65">এখনো কোনো মন্তব্য নেই। প্রথম মন্তব্যটি আপনি লিখুন!</p>
+              <p className="text-sm opacity-65">{tr('readerNoComments')}</p>
             )}
           </div>
 
           <div className="space-y-2 pt-2">
             {replyParentId && (
               <div className="flex items-center justify-between text-xs text-[var(--gg-brand)]">
-                <span>একটি মন্তব্যের রিপ্লাই লিখছেন</span>
-                <button type="button" onClick={() => setReplyParentId(null)} className="underline">বাতিল</button>
+                <span>{tr('readerReplyBtn')}</span>
+                <button type="button" onClick={() => setReplyParentId(null)} className="underline">{tr('readerCancelBtn')}</button>
               </div>
             )}
             <textarea
               rows={3}
               value={commentText}
               onChange={(e) => setCommentText(e.target.value)}
-              placeholder="আপনার মন্তব্য লিখুন…"
+              placeholder={tr('readerCommentPlaceholder')}
               className="w-full rounded-xl border border-current/15 bg-transparent px-3.5 py-2.5 text-sm"
             />
             <button
@@ -1020,7 +1327,7 @@ export const ReaderView: React.FC = () => {
               onClick={handleAddComment}
               className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
             >
-              মন্তব্য পাঠান
+              {tr('readerSendComment')}
             </button>
           </div>
         </section>

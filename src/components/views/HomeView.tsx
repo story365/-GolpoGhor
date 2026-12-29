@@ -11,6 +11,7 @@ import {
 } from '../../utils/storyUtils';
 import { SeriesCard, StoryCard } from '../stories/StoryCard';
 import { AdSlot } from '../ads/AdSlot';
+import { localizeCategory } from '../../utils/i18n';
 
 export const HomeView: React.FC = () => {
   const {
@@ -24,6 +25,8 @@ export const HomeView: React.FC = () => {
     history,
     following,
     navigate,
+    uiLang,
+    tr,
   } = useApp();
 
   const [selectedCategory, setSelectedCategory] = useState('সব');
@@ -92,7 +95,7 @@ export const HomeView: React.FC = () => {
       {/* Announcement Banner (from Firestore settings/app) */}
       {settings.topBannerActive && settings.topBannerText && (
         <div className="rounded-xl border border-[var(--gg-gold)]/35 bg-[var(--gg-gold-soft)] px-4 py-3 text-sm text-[var(--gg-ink)]">
-          <span className="font-semibold text-[var(--gg-gold)] mr-2">ঘোষণা:</span>
+          <span className="font-semibold text-[var(--gg-gold)] me-2">{tr('homeAnnouncement')}</span>
           {settings.topBannerText}
         </div>
       )}
@@ -101,13 +104,13 @@ export const HomeView: React.FC = () => {
       <section className="rounded-3xl bg-[#123d30] text-white p-7 md:p-12 grid lg:grid-cols-[1.35fr_0.65fr] gap-8 items-stretch overflow-hidden">
         <div className="flex flex-col justify-center">
           <p className="text-xs font-semibold tracking-widest text-[#d7b068] mb-3">
-            A Home for Every Story · গল্পের নিরাপদ আঙিনা
+            {tr('homeHeroKicker')}
           </p>
           <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold leading-[1.14] text-balance">
-            প্রতিটি গল্পের আছে নিজস্ব এক পৃথিবী।
+            {tr('homeHeroTitle')}
           </h1>
           <p className="text-[#d6e4dc] text-base md:text-lg leading-relaxed max-w-xl mt-4">
-            পড়ুন, লিখুন, ধারাবাহিক সিরিজ তৈরি করুন এবং পাঠক-লেখক কমিউনিটির সাথে আপনার কল্পনা ভাগ করে নিন।
+            {tr('homeHeroBody')}
           </p>
           <div className="flex flex-wrap items-center gap-3 mt-7">
             <button
@@ -115,8 +118,8 @@ export const HomeView: React.FC = () => {
               onClick={() => navigate('discover')}
               className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-[#d7b068] text-[#112e25] font-bold text-sm hover:opacity-95 transition-opacity whitespace-nowrap"
             >
-              গল্প খুঁজুন
-              <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              {tr('homeExploreBtn')}
+              <ArrowRight className="w-4 h-4 rtl:rotate-180" aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -124,34 +127,34 @@ export const HomeView: React.FC = () => {
               className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-white/25 text-white font-semibold text-sm hover:bg-white/10 transition-colors whitespace-nowrap"
             >
               <PenTool className="w-4 h-4" aria-hidden="true" />
-              লেখা শুরু করুন
+              {tr('homeStartWritingBtn')}
             </button>
           </div>
         </div>
 
         <div className="hidden lg:flex flex-col justify-between rounded-2xl border border-white/12 bg-white/5 p-6">
           <div>
-            <p className="text-xs tracking-wider text-[#d7b068] font-medium">সম্প্রদায়ের পরিসংখ্যান</p>
+            <p className="text-xs tracking-wider text-[#d7b068] font-medium">{tr('homeStatsKicker')}</p>
             <p className="font-literary text-xl font-semibold mt-2 leading-snug">
-              বাংলা ও বহুভাষিক সাহিত্যের আধুনিক পাঠাগার
+              {tr('homeStatsTitle')}
             </p>
           </div>
           <div className="grid grid-cols-2 gap-4 pt-6 border-t border-white/15 tabular-nums">
             <div>
               <p className="text-2xl font-bold text-white">{stories.length}</p>
-              <p className="text-xs text-[#c5d7cd]">প্রকাশিত লেখা</p>
+              <p className="text-xs text-[#c5d7cd]">{tr('homeStatStories')}</p>
             </div>
             <div>
               <p className="text-2xl font-bold text-white">{totalWriters}</p>
-              <p className="text-xs text-[#c5d7cd]">সক্রিয় লেখক</p>
+              <p className="text-xs text-[#c5d7cd]">{tr('homeStatWriters')}</p>
             </div>
             <div>
               <p className="text-2xl font-bold text-white">{totalReads}</p>
-              <p className="text-xs text-[#c5d7cd]">মোট পাঠ</p>
+              <p className="text-xs text-[#c5d7cd]">{tr('homeStatReads')}</p>
             </div>
             <div>
               <p className="text-2xl font-bold text-white">{grouped.series.length}</p>
-              <p className="text-xs text-[#c5d7cd]">ধারাবাহিক সিরিজ</p>
+              <p className="text-xs text-[#c5d7cd]">{tr('homeStatSeries')}</p>
             </div>
           </div>
         </div>
@@ -163,14 +166,14 @@ export const HomeView: React.FC = () => {
           <div className="flex items-center justify-between mb-4">
             <h2 className="font-literary text-2xl font-bold flex items-center gap-2">
               <BookMarked className="w-5 h-5 text-[var(--gg-brand)]" aria-hidden="true" />
-              পড়া চালিয়ে যান
+              {tr('homeContinueTitle')}
             </h2>
             <button
               type="button"
               onClick={() => navigate('library')}
               className="text-sm font-semibold text-[var(--gg-brand)] hover:underline"
             >
-              আমার লাইব্রেরি →
+              {tr('homeMyLibraryLink')}
             </button>
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -179,7 +182,7 @@ export const HomeView: React.FC = () => {
                 key={item.storyId}
                 type="button"
                 onClick={() => navigate('reader', { storyId: item.storyId })}
-                className="text-left rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-4 hover:border-[var(--gg-brand)] transition-colors"
+                className="text-start rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-4 hover:border-[var(--gg-brand)] transition-colors"
               >
                 <p className="font-literary font-bold text-[var(--gg-ink)] line-clamp-1">{item.title}</p>
                 <p className="text-xs text-[var(--gg-muted)] mt-0.5">{item.author}</p>
@@ -209,7 +212,7 @@ export const HomeView: React.FC = () => {
 
       {!storiesLoading && storiesError && stories.length === 0 && (
         <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-8 text-center">
-          <h2 className="font-literary text-xl font-bold mb-2">গল্প লোড করা যায়নি</h2>
+          <h2 className="font-literary text-xl font-bold mb-2">{tr('homeLoadErrorTitle')}</h2>
           <p className="text-sm text-[var(--gg-muted)] max-w-md mx-auto mb-5">{storiesError}</p>
           <button
             type="button"
@@ -217,23 +220,23 @@ export const HomeView: React.FC = () => {
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
           >
             <RefreshCw className="w-4 h-4" aria-hidden="true" />
-            আবার চেষ্টা করুন
+            {tr('homeRetryBtn')}
           </button>
         </section>
       )}
 
       {!storiesLoading && !storiesError && stories.length === 0 && (
         <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-10 text-center">
-          <h2 className="font-literary text-2xl font-bold mb-2">এখনো কোনো প্রকাশিত গল্প নেই</h2>
+          <h2 className="font-literary text-2xl font-bold mb-2">{tr('homeEmptyTitle')}</h2>
           <p className="text-sm text-[var(--gg-muted)] max-w-md mx-auto mb-5">
-            প্রথম লেখক হিসেবে আপনার গল্প জমা দিন অথবা কিছুক্ষণ পর আবার ঘুরে দেখুন।
+            {tr('homeEmptyBody')}
           </p>
           <button
             type="button"
             onClick={() => navigate('studio')}
             className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
           >
-            নতুন লেখা লিখুন
+            {tr('homeWriteNewBtn')}
           </button>
         </section>
       )}
@@ -243,15 +246,15 @@ export const HomeView: React.FC = () => {
         <section>
           <div className="flex items-end justify-between gap-4 mb-5">
             <div>
-              <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">বিশেষ নির্বাচন</p>
-              <h2 className="font-literary text-2xl md:text-3xl font-bold">সম্পাদকের পছন্দ ও ফিচার্ড</h2>
+              <p className="text-xs font-semibold text-[var(--gg-gold)] mb-1">{tr('homeFeaturedKicker')}</p>
+              <h2 className="font-literary text-2xl md:text-3xl font-bold">{tr('homeFeaturedTitle')}</h2>
             </div>
             <button
               type="button"
               onClick={() => navigate('discover')}
               className="text-sm font-semibold text-[var(--gg-brand)] hover:underline whitespace-nowrap"
             >
-              সব দেখুন →
+              {tr('homeSeeAll')}
             </button>
           </div>
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -271,9 +274,9 @@ export const HomeView: React.FC = () => {
           <div className="flex items-end justify-between gap-4 mb-5">
             <div>
               <p className="text-xs font-semibold text-[var(--gg-brand)] mb-1 inline-flex items-center gap-1">
-                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> আপনার জন্য
+                <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> {tr('homeForYouKicker')}
               </p>
-              <h2 className="font-literary text-2xl font-bold">প্রস্তাবিত গল্পসমূহ</h2>
+              <h2 className="font-literary text-2xl font-bold">{tr('homeForYouTitle')}</h2>
             </div>
           </div>
           <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -289,21 +292,21 @@ export const HomeView: React.FC = () => {
         <section>
           <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-4">
             <div>
-              <h2 className="font-literary text-2xl md:text-3xl font-bold">প্রকাশিত গল্প ও সিরিজ</h2>
+              <h2 className="font-literary text-2xl md:text-3xl font-bold">{tr('homeCatalogTitle')}</h2>
               <p className="text-xs text-[var(--gg-muted)] mt-1 tabular-nums">
-                {filteredCatalog.length}টি লেখা · {grouped.series.length}টি সিরিজ
+                {tr('homeCatalogCount', { stories: filteredCatalog.length, series: grouped.series.length })}
               </p>
             </div>
 
             <select
-              aria-label="Sort stories"
+              aria-label={tr('discoverSortLabel')}
               value={sortMode}
               onChange={(e) => setSortMode(e.target.value as 'latest' | 'popular' | 'liked')}
               className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface)] px-3.5 py-2 text-sm text-[var(--gg-ink)] w-full sm:w-52"
             >
-              <option value="latest">সাম্প্রতিক প্রকাশিত</option>
-              <option value="popular">সবচেয়ে বেশি পঠিত</option>
-              <option value="liked">সবচেয়ে বেশি লাইক</option>
+              <option value="latest">{tr('sortLatest')}</option>
+              <option value="popular">{tr('sortPopular')}</option>
+              <option value="liked">{tr('sortLiked')}</option>
             </select>
           </div>
 
@@ -319,7 +322,7 @@ export const HomeView: React.FC = () => {
                     : 'bg-[var(--gg-brand-soft)] text-[var(--gg-ink-soft)] hover:text-[var(--gg-brand)]'
                 }`}
               >
-                {cat}
+                {localizeCategory(cat, uiLang)}
               </button>
             ))}
           </div>
@@ -339,14 +342,14 @@ export const HomeView: React.FC = () => {
       {trendingStories.length > 0 && (
         <section className="grid lg:grid-cols-[1.2fr_0.8fr] gap-8 pt-4 border-t border-[var(--gg-line)]">
           <div>
-            <h2 className="font-literary text-2xl font-bold mb-4">জনপ্রিয় ও ট্রেন্ডিং</h2>
+            <h2 className="font-literary text-2xl font-bold mb-4">{tr('homeTrendingTitle')}</h2>
             <div className="divide-y divide-[var(--gg-line)] border-t border-b border-[var(--gg-line)]">
               {trendingStories.map((s, idx) => (
                 <button
                   key={s.id}
                   type="button"
                   onClick={() => navigate('reader', { storyId: s.id })}
-                  className="w-full py-3.5 flex items-start gap-4 text-left hover:bg-[var(--gg-brand-soft)]/50 px-2 rounded-lg transition-colors"
+                  className="w-full py-3.5 flex items-start gap-4 text-start hover:bg-[var(--gg-brand-soft)]/50 px-2 rounded-lg transition-colors"
                 >
                   <span className="font-mono-num text-lg font-bold text-[var(--gg-gold)] w-7 shrink-0">
                     {String(idx + 1).padStart(2, '0')}
@@ -356,9 +359,9 @@ export const HomeView: React.FC = () => {
                       {s.seriesTitle || s.title}
                     </p>
                     <p className="text-xs text-[var(--gg-muted)] mt-0.5 tabular-nums">
-                      {s.author} · {s.category}
-                      {s.seriesKey && s.episodeNumber ? ` · পর্ব ${s.episodeNumber}` : ''}
-                      {` · ${s.reads || 0} পাঠ`}
+                      {s.author} · {localizeCategory(s.category, uiLang)}
+                      {s.seriesKey && s.episodeNumber ? ` · ${tr('episodeLabel', { n: s.episodeNumber })}` : ''}
+                      {` · ${tr('readsCount', { n: s.reads || 0 })}`}
                     </p>
                   </div>
                 </button>
@@ -367,22 +370,22 @@ export const HomeView: React.FC = () => {
           </div>
 
           <div>
-            <h2 className="font-literary text-2xl font-bold mb-4">জনপ্রিয় ও নতুন লেখক</h2>
+            <h2 className="font-literary text-2xl font-bold mb-4">{tr('homeWritersTitle')}</h2>
             <div className="divide-y divide-[var(--gg-line)] border-t border-b border-[var(--gg-line)]">
               {newWriters.map((w) => (
                 <button
                   key={w.id}
                   type="button"
                   onClick={() => navigate('author', { author: { id: w.id, name: w.name } })}
-                  className="w-full py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--gg-brand-soft)]/50 px-2 rounded-lg transition-colors"
+                  className="w-full py-3.5 flex items-center justify-between gap-3 text-start hover:bg-[var(--gg-brand-soft)]/50 px-2 rounded-lg transition-colors"
                 >
                   <div className="min-w-0">
                     <p className="font-semibold text-[var(--gg-ink)] truncate">{w.name}</p>
                     <p className="text-xs text-[var(--gg-muted)] tabular-nums">
-                      {w.count}টি লেখা · {w.reads} পাঠ
+                      {tr('writerCountMeta', { count: w.count, reads: w.reads })}
                     </p>
                   </div>
-                  <span className="text-xs font-semibold text-[var(--gg-brand)] shrink-0">প্রোফাইল →</span>
+                  <span className="text-xs font-semibold text-[var(--gg-brand)] shrink-0">{tr('homeProfileLink')}</span>
                 </button>
               ))}
             </div>

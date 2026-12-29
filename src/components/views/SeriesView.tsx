@@ -10,6 +10,7 @@ import {
   isSeriesCompleted,
 } from '../../utils/storyUtils';
 import { AdSlot } from '../ads/AdSlot';
+import { localizeCategory } from '../../utils/i18n';
 
 export const SeriesView: React.FC = () => {
   const {
@@ -25,6 +26,8 @@ export const SeriesView: React.FC = () => {
     handleShareSeries,
     navigate,
     goBack,
+    uiLang,
+    tr,
   } = useApp();
 
   const seriesAd = useMemo(() => {
@@ -46,7 +49,7 @@ export const SeriesView: React.FC = () => {
           onClick={() => navigate('home')}
           className="px-5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
         >
-          হোমপেজে ফিরে যান
+          {tr('readerGoHome')}
         </button>
       </div>
     );
@@ -69,7 +72,7 @@ export const SeriesView: React.FC = () => {
         onClick={() => goBack('home')}
         className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--gg-muted)] hover:text-[var(--gg-brand)]"
       >
-        <ArrowLeft className="w-4 h-4" /> ফিরে যান
+        <ArrowLeft className="w-4 h-4 rtl:rotate-180" /> {tr('backBtn')}
       </button>
 
       <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 md:p-8 space-y-4">
@@ -77,8 +80,8 @@ export const SeriesView: React.FC = () => {
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-xs font-semibold text-[var(--gg-gold)] mb-2">
-                ধারাবাহিক সিরিজ · {first.category} · {first.lang}
-                {seriesCompleted ? ' · সমাপ্ত' : ''}
+                {tr('seriesLabel')} · {localizeCategory(first.category, uiLang)} · {first.lang}
+                {seriesCompleted ? ` · ${tr('completed')}` : ''}
               </p>
               <h1 className="font-literary text-3xl font-bold break-words">{first.seriesTitle || first.title}</h1>
             </div>
@@ -87,10 +90,10 @@ export const SeriesView: React.FC = () => {
                 type="button"
                 onClick={() => handleShareSeries(activeSeriesKey, first.seriesTitle || first.title)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] text-xs font-semibold text-[var(--gg-ink)] hover:border-[var(--gg-brand)] hover:text-[var(--gg-brand)] transition-colors shrink-0 whitespace-nowrap"
-                aria-label="Share series link"
+                aria-label={tr('shareBtn')}
               >
                 <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-                শেয়ার
+                {tr('shareBtn')}
               </button>
             )}
           </div>
@@ -109,33 +112,33 @@ export const SeriesView: React.FC = () => {
               )}
             </button>
             <span>·</span>
-            <span className="tabular-nums">{episodes.length}টি প্রকাশিত পর্ব</span>
+            <span className="tabular-nums">{tr('episodesCount', { n: episodes.length })}</span>
             <span>·</span>
-            <span className="tabular-nums">{totalReads} মোট পাঠ</span>
+            <span className="tabular-nums">{tr('readsCount', { n: totalReads })}</span>
             {isPaidSeries && (
               <>
                 <span>·</span>
                 <span className="inline-flex items-center gap-1 font-semibold text-[var(--gg-gold)]">
                   {canReadSeries ? <CheckCircle2 className="w-3.5 h-3.5 text-[var(--gg-brand)]" /> : <Lock className="w-3.5 h-3.5" />}
-                  {canReadSeries ? 'আনলকড' : `পেইড সিরিজ${seriesPrice ? ` · ৳${seriesPrice}` : ''}`}
+                  {canReadSeries ? tr('unlockedLabel') : `${tr('paidLabel')}${seriesPrice ? ` · ৳${seriesPrice}` : ''}`}
                 </span>
               </>
             )}
           </div>
-          {first.topic && <p className="text-sm text-[var(--gg-ink-soft)] mt-3">বিষয়: {first.topic}</p>}
+          {first.topic && <p className="text-sm text-[var(--gg-ink-soft)] mt-3">{tr('topicLabel')} {first.topic}</p>}
         </div>
 
         {isPaidSeries && !canReadSeries && paidEpisode && (
           <div className="rounded-xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs text-[var(--gg-ink-soft)] leading-relaxed">
-              প্রিমিয়াম সদস্যপদ থাকলেও এই পেইড সিরিজটি পড়তে হলে আলাদাভাবে কিনতে হবে।
+              {tr('readerLockedNote')}
             </p>
             <button
               type="button"
               onClick={() => openPurchaseModal({ story: { ...paidEpisode, price: seriesPrice || paidEpisode.price }, isSeries: true })}
               className="px-4 py-2 rounded-xl bg-[var(--gg-gold)] text-[#112e25] text-xs font-bold hover:opacity-90 shrink-0 whitespace-nowrap"
             >
-              {seriesPrice ? `৳${seriesPrice} দিয়ে সিরিজ কিনুন` : 'সিরিজটি কিনুন'}
+              {seriesPrice ? `${tr('paidLabel')} · ৳${seriesPrice}` : tr('paidLabel')}
             </button>
           </div>
         )}
@@ -154,17 +157,17 @@ export const SeriesView: React.FC = () => {
               <div className="space-y-1 min-w-0">
                 <p className="text-xs text-[var(--gg-muted)] tabular-nums flex flex-wrap items-center gap-1.5">
                   <span>
-                    পর্ব {ep.episodeNumber}
-                    {ep.isFinalEpisode ? ' (শেষ পর্ব)' : ''} · {minutes} মি. পাঠ · {ep.reads || 0} পাঠ
-                    {prog?.completed ? ' · সম্পন্ন' : prog && prog.scrollPct > 5 ? ` · ${prog.scrollPct}% পড়া` : ''}
+                    {tr('episodeLabel', { n: ep.episodeNumber || 1 })}
+                    {ep.isFinalEpisode ? ` (${tr('finalEpisode')})` : ''} · {tr('minRead', { n: minutes })} · {tr('readsCount', { n: ep.reads || 0 })}
+                    {prog?.completed ? ` · ${tr('completed')}` : prog && prog.scrollPct > 5 ? ` · ${prog.scrollPct}%` : ''}
                   </span>
                   {ep.isFinalEpisode && (
-                    <span className="font-bold text-[var(--gg-gold)]">· সমাপ্ত</span>
+                    <span className="font-bold text-[var(--gg-gold)]">· {tr('completed')}</span>
                   )}
                   {ep.isPremium && (
                     <span className="inline-flex items-center gap-1 font-semibold text-[var(--gg-gold)]">
                       · {locked ? <Lock className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3 text-[var(--gg-brand)]" />}
-                      {locked ? (ep.price ? `পেইড ৳${ep.price}` : 'পেইড') : 'আনলকড'}
+                      {locked ? (ep.price ? `${tr('paidLabel')} ৳${ep.price}` : tr('paidLabel')) : tr('unlockedLabel')}
                     </span>
                   )}
                 </p>
@@ -180,7 +183,7 @@ export const SeriesView: React.FC = () => {
                 onClick={() => navigate('reader', { storyId: ep.id })}
                 className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold shrink-0 whitespace-nowrap"
               >
-                <BookOpen className="w-4 h-4" /> {locked ? 'প্রিভিউ পড়ুন' : 'পড়ুন'}
+                <BookOpen className="w-4 h-4" /> {locked ? tr('readPreviewBtn') : tr('readBtn')}
               </button>
             </div>
           );

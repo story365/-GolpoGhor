@@ -52,6 +52,7 @@ const AppShell: React.FC = () => {
     refreshMyPurchases,
     swUpdateReady,
     applyUpdate,
+    tr,
   } = useApp();
   const handledPayReturnRef = useRef(false);
   const [dismissedNoticeId, setDismissedNoticeId] = useState<string>(() => {
@@ -176,11 +177,9 @@ const AppShell: React.FC = () => {
     if (maintenanceBlocked) {
       return (
         <section className="max-w-xl mx-auto my-16 rounded-3xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-10 text-center space-y-3">
-          <p className="text-xs font-semibold text-[var(--gg-gold)]">Maintenance Mode</p>
-          <h1 className="font-literary text-2xl font-bold">গল্পঘর সাময়িকভাবে মেইনটেন্যান্সে আছে</h1>
-          <p className="text-sm text-[var(--gg-muted)]">
-            অ্যাপের উন্নয়ন ও রক্ষণাবেক্ষণের কাজ চলছে। অনুগ্রহ করে কিছুক্ষণ পর আবার চেষ্টা করুন।
-          </p>
+          <p className="text-xs font-semibold text-[var(--gg-gold)]">{tr('maintenanceKicker')}</p>
+          <h1 className="font-literary text-2xl font-bold">{tr('maintenanceTitle')}</h1>
+          <p className="text-sm text-[var(--gg-muted)]">{tr('maintenanceBody')}</p>
         </section>
       );
     }
@@ -225,23 +224,23 @@ const AppShell: React.FC = () => {
         {swUpdateReady && (
           <div className="mb-6 rounded-2xl border border-[var(--gg-brand)]/40 bg-[var(--gg-brand-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm text-[var(--gg-ink)]">
-              <strong className="text-[var(--gg-brand)] mr-2">নতুন সংস্করণ প্রস্তুত!</strong>
-              সর্বশেষ পরিবর্তন দেখতে অ্যাপটি রিফ্রেশ করুন।
+              <strong className="text-[var(--gg-brand)] me-2">{tr('swUpdateTitle')}</strong>
+              {tr('swUpdateBody')}
             </p>
             <button
               type="button"
               onClick={applyUpdate}
               className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold hover:opacity-90 shrink-0"
             >
-              এখনই আপডেট করুন
+              {tr('swUpdateBtn')}
             </button>
           </div>
         )}
         {showUpdateBanner && (
           <div className="mb-6 rounded-2xl border border-[var(--gg-brand)]/35 bg-[var(--gg-brand-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
             <div className="text-sm text-[var(--gg-ink)]">
-              <strong className="text-[var(--gg-brand)] mr-2">
-                নতুন আপডেট (v{settings.latestVersion})
+              <strong className="text-[var(--gg-brand)] me-2">
+                v{settings.latestVersion}
               </strong>
               {settings.updateNotes && <span>{settings.updateNotes}</span>}
             </div>
@@ -253,7 +252,7 @@ const AppShell: React.FC = () => {
                   rel="noopener noreferrer"
                   className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold hover:opacity-90"
                 >
-                  আপডেট করুন
+                  {tr('updateNow')}
                 </a>
               ) : (
                 <button
@@ -261,7 +260,7 @@ const AppShell: React.FC = () => {
                   onClick={() => globalThis.location.reload()}
                   className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold hover:opacity-90"
                 >
-                  রিফ্রেশ করুন
+                  {tr('refreshBtn')}
                 </button>
               )}
               <button
@@ -269,7 +268,7 @@ const AppShell: React.FC = () => {
                 onClick={() => setUpdateBannerHidden(true)}
                 className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--gg-muted)] hover:text-[var(--gg-ink)]"
               >
-                পরে
+                {tr('laterBtn')}
               </button>
             </div>
           </div>
@@ -281,13 +280,13 @@ const AppShell: React.FC = () => {
             className="mb-6 rounded-2xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3"
           >
             <div className="text-sm text-[var(--gg-ink)] min-w-0">
-              <strong className="text-[var(--gg-gold)] mr-2">নতুন গল্প প্রকাশিত!</strong>
+              <strong className="text-[var(--gg-gold)] me-2">{tr('newStoryAlert')}</strong>
               <span className="font-semibold">
                 {latestNewStoryAlert.seriesTitle && latestNewStoryAlert.episodeNumber
-                  ? `${latestNewStoryAlert.seriesTitle} · পর্ব ${latestNewStoryAlert.episodeNumber}`
+                  ? `${latestNewStoryAlert.seriesTitle} · ${tr('episodeLabel', { n: latestNewStoryAlert.episodeNumber })}`
                   : latestNewStoryAlert.title}
               </span>
-              <span className="text-[var(--gg-muted)] ml-2 text-xs">— {latestNewStoryAlert.author}</span>
+              <span className="text-[var(--gg-muted)] ms-2 text-xs">— {latestNewStoryAlert.author}</span>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
@@ -299,14 +298,14 @@ const AppShell: React.FC = () => {
                 }}
                 className="px-3.5 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold hover:opacity-90"
               >
-                এখনই পড়ুন
+                {tr('readNow')}
               </button>
               <button
                 type="button"
                 onClick={dismissNewStoryAlert}
                 className="px-2.5 py-1.5 rounded-lg text-xs text-[var(--gg-muted)] hover:text-[var(--gg-ink)]"
               >
-                বন্ধ
+                {tr('closeBtn')}
               </button>
             </div>
           </div>
@@ -353,7 +352,7 @@ const AppShell: React.FC = () => {
                 onClick={dismissNotice}
                 className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold"
               >
-                বুঝেছি
+                {tr('understoodBtn')}
               </button>
             </div>
           </div>
