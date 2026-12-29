@@ -42,6 +42,7 @@ import {
 } from '../../firebase/service';
 import { checkGatewayWorkerHealth, verifyGatewayPayment } from '../../firebase/paymentApi';
 import { sendPushViaWorker } from '../../firebase/pushApi';
+import { callAiViaWorker, type AiModerationResult } from '../../firebase/aiApi';
 import type {
   AdPlacement,
   AuditLog,
@@ -134,6 +135,8 @@ export const AdminPanelView: React.FC = () => {
   const [payWorkerUrl, setPayWorkerUrl] = useState(settings.paymentWorkerUrl || '');
   const [fcmVapidKey, setFcmVapidKey] = useState(settings.fcmVapidKey || '');
   const [workerHealth, setWorkerHealth] = useState<{ ok: boolean; configured: boolean; autoApproveReady: boolean } | null>(null);
+  const [aiModBusyId, setAiModBusyId] = useState<string | null>(null);
+  const [aiModResult, setAiModResult] = useState<(AiModerationResult & { storyTitle: string }) | null>(null);
   const [monthlyPriceInput, setMonthlyPriceInput] = useState(String(settings.premiumMonthlyPrice || 149));
   const [yearlyPriceInput, setYearlyPriceInput] = useState(String(settings.premiumYearlyPrice || 1490));
   const [minWithdrawInput, setMinWithdrawInput] = useState(String(settings.minWithdrawalAmount || 500));
@@ -648,6 +651,38 @@ export const AdminPanelView: React.FC = () => {
                       <div className="flex flex-wrap items-center gap-1.5">
                         {s.status === 'pending' && (
                           <>
+                            <button
+                              type="button"
+                              disabled={aiModBusyId === s.id}
+                              onClick={async () => {
+                                setAiModBusyId(s.id);
+                                try {
+                                  const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+                                    task: 'moderate_story',
+                                    title: s.title,
+                                    text: s.body,
+                                    category: s.category,
+                                    lang: s.lang,
+                                  });
+                                  if (!res.ok) {
+                                    notify(res.error || 'AI চেক করা যায়নি।', 'error');
+                                    return;
+                                  }
+                                  setAiModResult({
+                                    storyTitle: s.title,
+                                    riskLevel: res.riskLevel || 'caution',
+                                    verdictLabel: res.verdictLabel || 'পর্যালোচনা প্রয়োজন',
+                                    summary: res.summary || '',
+                                    flags: res.flags || [],
+                                  });
+                                } finally {
+                                  setAiModBusyId(null);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-paper)] text-[var(--gg-ink)] text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                            >
+                              {aiModBusyId === s.id ? 'চেক হচ্ছে…' : 'AI চেক'}
+                            </button>
                             {isFutureScheduledTime(s.scheduledAt) && (
                               <button
                                 type="button"
@@ -2313,6 +2348,61 @@ export const AdminPanelView: React.FC = () => {
             {busyKey === 'save_settings' ? 'সেভ হচ্ছে…' : 'সেটিংস সেভ করুন'}
           </button>
         </section>
+      )}
+
+      {aiModResult && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="AI মডারেশন বিশ্লেষণ"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3 shadow-xl">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-[var(--gg-muted)]">AI মডারেশন সহায়তা</p>
+                <h3 className="font-literary text-lg font-bold truncate">{aiModResult.storyTitle}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiModResult(null)}
+                className="text-xs text-[var(--gg-muted)] hover:text-[var(--gg-ink)] shrink-0"
+              >
+                বন্ধ
+              </button>
+            </div>
+            <p
+              className={`text-xs font-bold ${
+                aiModResult.riskLevel === 'high'
+                  ? 'text-[var(--gg-danger)]'
+                  : aiModResult.riskLevel === 'safe'
+                    ? 'text-[var(--gg-brand)]'
+                    : 'text-[var(--gg-gold)]'
+              }`}
+            >
+              ফলাফল: {aiModResult.verdictLabel}
+            </p>
+            {aiModResult.summary && (
+              <p className="text-sm text-[var(--gg-ink-soft)] leading-relaxed">{aiModResult.summary}</p>
+            )}
+            {aiModResult.flags.length > 0 && (
+              <ul className="space-y-1 text-xs text-[var(--gg-ink-soft)] list-disc pl-5">
+                {aiModResult.flags.map((flag, i) => (
+                  <li key={i}>{flag}</li>
+                ))}
+              </ul>
+            )}
+            <div className="pt-2 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setAiModResult(null)}
+                className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-xs font-semibold"
+              >
+                বুঝেছি
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -52,12 +52,14 @@ import {
 } from '../../utils/offlineCache';
 import { audioReader, type TTSState } from '../../utils/tts';
 import { friendlyFirebaseError } from '../../firebase/config';
+import { callAiViaWorker } from '../../firebase/aiApi';
 import { AdSlot } from '../ads/AdSlot';
 
 export const ReaderView: React.FC = () => {
   const {
     activeStoryId,
     stories,
+    settings,
     user,
     profile,
     publicProfiles,
@@ -115,6 +117,11 @@ export const ReaderView: React.FC = () => {
   const [ttsState, setTtsState] = useState<TTSState>('stopped');
   const [ttsRate, setTtsRate] = useState(1);
 
+  // AI Recap state
+  const [recapBusy, setRecapBusy] = useState(false);
+  const [recapText, setRecapText] = useState('');
+  const [recapHeading, setRecapHeading] = useState('');
+
   useEffect(() => {
     audioReader.setListener(setTtsState);
     return () => {
@@ -136,6 +143,8 @@ export const ReaderView: React.FC = () => {
     let active = true;
     setLoading(true);
     setError(null);
+    setRecapText('');
+    setRecapHeading('');
     audioReader.stop();
 
     const load = async () => {
@@ -260,6 +269,33 @@ export const ReaderView: React.FC = () => {
   }, [reviews, story?.averageRating]);
 
   const canModerate = !!(user && story && (user.uid === story.authorId || isAdminRole(profile?.role)));
+
+  const handleGenerateRecap = async () => {
+    if (!story || isLocked || !requireAuth()) return;
+    const usePrev = Boolean(prevEp && !prevEp.isPremium && prevEp.body);
+    const target = usePrev ? prevEp! : story;
+    setRecapBusy(true);
+    try {
+      const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+        task: 'recap',
+        title: target.title,
+        text: target.body,
+        isPreviousEpisode: usePrev,
+      });
+      if (!res.ok || !res.recap) {
+        notify(res.error || 'রিক্যাপ তৈরি করা যায়নি।', 'error');
+        return;
+      }
+      setRecapHeading(
+        usePrev
+          ? `আগের পর্বের সংক্ষিপ্ত রিক্যাপ (পর্ব ${target.episodeNumber})`
+          : 'এই লেখার সংক্ষিপ্ত সারাংশ'
+      );
+      setRecapText(res.recap);
+    } finally {
+      setRecapBusy(false);
+    }
+  };
 
   const handleSavePosition = () => {
     if (!story) return;
@@ -636,6 +672,39 @@ export const ReaderView: React.FC = () => {
 
         {story.summary && (
           <p className="mt-5 text-sm italic opacity-80 leading-relaxed">{story.summary}</p>
+        )}
+
+        {!isLocked && (
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={recapBusy}
+              onClick={() => void handleGenerateRecap()}
+              className="px-3.5 py-2 rounded-xl border border-current/15 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 disabled:opacity-50"
+            >
+              {recapBusy
+                ? 'AI রিক্যাপ তৈরি হচ্ছে…'
+                : prevEp && !prevEp.isPremium
+                  ? `আগের পর্বের AI রিক্যাপ (পর্ব ${prevEp.episodeNumber})`
+                  : 'AI সংক্ষিপ্ত রিক্যাপ'}
+            </button>
+          </div>
+        )}
+
+        {recapText && (
+          <div className="mt-3 p-4 rounded-xl border border-current/15 bg-black/4 space-y-1.5 text-sm leading-relaxed">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[var(--gg-brand)]">{recapHeading}</p>
+              <button
+                type="button"
+                onClick={() => setRecapText('')}
+                className="text-xs opacity-65 hover:opacity-100"
+              >
+                বন্ধ
+              </button>
+            </div>
+            <p className="whitespace-pre-wrap">{recapText}</p>
+          </div>
         )}
 
         {/* Audio TTS Player */}

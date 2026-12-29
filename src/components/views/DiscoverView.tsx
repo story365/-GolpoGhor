@@ -13,9 +13,10 @@ import {
 import { addRecentSearch, getRecentSearches } from '../../utils/offlineCache';
 import { SeriesCard, StoryCard } from '../stories/StoryCard';
 import { AdSlot } from '../ads/AdSlot';
+import { buildAiCatalog, callAiViaWorker, type AiRecommendPick } from '../../firebase/aiApi';
 
 export const DiscoverView: React.FC = () => {
-  const { stories, settings, ads, profile } = useApp();
+  const { stories, settings, ads, profile, user, openAuthModal, navigate, notify } = useApp();
   const [query, setQuery] = useState(() => {
     try {
       return new URLSearchParams(window.location.search).get('q')?.trim() || '';
@@ -29,6 +30,10 @@ export const DiscoverView: React.FC = () => {
   const [tierFilter, setTierFilter] = useState<'all' | 'free' | 'premium'>('all');
   const [page, setPage] = useState(1);
   const [recentSearches, setRecentSearches] = useState<string[]>(() => getRecentSearches());
+  const [aiMood, setAiMood] = useState('');
+  const [aiRecBusy, setAiRecBusy] = useState(false);
+  const [aiRecMessage, setAiRecMessage] = useState('');
+  const [aiRecPicks, setAiRecPicks] = useState<AiRecommendPick[]>([]);
 
   const trendingTerms = useMemo(() => {
     if (settings.trendingSearchTerms?.length) return settings.trendingSearchTerms;
@@ -65,6 +70,38 @@ export const DiscoverView: React.FC = () => {
       setRecentSearches(getRecentSearches());
     }
   };
+
+  const handleAiRecommend = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      openAuthModal('login');
+      notify('AI গল্প সাজেশন পেতে লগইন করুন।', 'info');
+      return;
+    }
+    const mood = aiMood.trim();
+    if (mood.length < 2) {
+      notify('আপনার পছন্দের ধরন বা মুড লিখুন।', 'warning');
+      return;
+    }
+    setAiRecBusy(true);
+    try {
+      const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+        task: 'recommend',
+        mood,
+        catalog: buildAiCatalog(stories, 35),
+      });
+      if (!res.ok) {
+        notify(res.error || 'সাজেশন পাওয়া যায়নি।', 'error');
+        return;
+      }
+      setAiRecMessage(res.message || '');
+      setAiRecPicks(res.picks || []);
+    } finally {
+      setAiRecBusy(false);
+    }
+  };
+
+  const storyById = useMemo(() => new Map(stories.map((s) => [s.id, s])), [stories]);
 
   return (
     <div className="space-y-8 pb-8">
@@ -194,6 +231,59 @@ export const DiscoverView: React.FC = () => {
                     {term}
                   </button>
                 ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* AI Mood Story Recommendations */}
+      <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
+        <div>
+          <p className="text-xs font-semibold text-[var(--gg-brand)]">AI মুড সাজেশন (সবার জন্য)</p>
+          <p className="text-xs text-[var(--gg-muted)] mt-0.5">
+            কেমন গল্প পড়তে মন চাইছে লিখুন — গল্পঘরের প্রকাশিত লেখা থেকেই সেরা সাজেশন পাবেন।
+          </p>
+        </div>
+        <form onSubmit={handleAiRecommend} className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={aiMood}
+            onChange={(e) => setAiMood(e.target.value)}
+            placeholder="যেমন: বৃষ্টির রাতের রহস্যময় ছোটগল্প বা আবেগী প্রেমের গল্প…"
+            className="flex-1 min-w-0 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm text-[var(--gg-ink)]"
+          />
+          <button
+            type="submit"
+            disabled={aiRecBusy}
+            className="px-4 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold whitespace-nowrap disabled:opacity-50"
+          >
+            {aiRecBusy ? 'খুঁজছে…' : 'AI সাজেশন নিন'}
+          </button>
+        </form>
+        {(aiRecMessage || aiRecPicks.length > 0) && (
+          <div className="pt-2 border-t border-[var(--gg-line)] space-y-2.5">
+            {aiRecMessage && (
+              <p className="text-sm text-[var(--gg-ink-soft)]">{aiRecMessage}</p>
+            )}
+            {aiRecPicks.length > 0 && (
+              <div className="grid sm:grid-cols-2 gap-3">
+                {aiRecPicks.map((pick) => {
+                  const st = storyById.get(pick.storyId);
+                  if (!st) return null;
+                  return (
+                    <button
+                      key={pick.storyId}
+                      type="button"
+                      onClick={() => navigate('reader', { storyId: st.id })}
+                      className="text-left p-3.5 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] hover:border-[var(--gg-brand)] transition-colors space-y-1"
+                    >
+                      <p className="font-semibold text-sm text-[var(--gg-ink)]">{st.title}</p>
+                      <p className="text-xs text-[var(--gg-muted)]">{st.author} · {st.category}</p>
+                      <p className="text-xs text-[var(--gg-ink-soft)] leading-relaxed">{pick.reason}</p>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>

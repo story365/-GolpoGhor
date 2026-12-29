@@ -49,6 +49,7 @@ import {
   validateStoryPayload,
 } from '../../utils/storyUtils';
 import { friendlyFirebaseError } from '../../firebase/config';
+import { callAiViaWorker, type AiPlotIdea } from '../../firebase/aiApi';
 
 type StudioTab = 'dashboard' | 'editor' | 'stories' | 'verification' | 'earnings';
 
@@ -83,6 +84,13 @@ export const WriterStudioView: React.FC = () => {
   const [uploadingCover, setUploadingCover] = useState(false);
   const [seriesPrices, setSeriesPrices] = useState<Record<string, string>>({});
   const [busySeriesKey, setBusySeriesKey] = useState<string | null>(null);
+
+  // AI writing assistant state
+  const [aiBusy, setAiBusy] = useState<'proofread' | 'titles' | 'summary' | 'ideas' | null>(null);
+  const [aiCorrected, setAiCorrected] = useState<string | null>(null);
+  const [aiTitles, setAiTitles] = useState<string[]>([]);
+  const [aiSummaryDraft, setAiSummaryDraft] = useState<{ summary: string; tags: string[] } | null>(null);
+  const [aiIdeas, setAiIdeas] = useState<AiPlotIdea[]>([]);
 
   // Verification state
   const [verStatement, setVerStatement] = useState('');
@@ -225,7 +233,61 @@ export const WriterStudioView: React.FC = () => {
     setIsPremium(false);
     setPrice('0');
     setScheduledAt('');
+    setAiCorrected(null);
+    setAiTitles([]);
+    setAiSummaryDraft(null);
+    setAiIdeas([]);
     localStorage.removeItem(AUTOSAVE_KEY);
+  };
+
+  const runWriterAi = async (mode: 'proofread' | 'titles' | 'summary' | 'ideas') => {
+    if (!user) return openAuthModal('login');
+    const cleanBody = body.trim();
+    const cleanTitle = title.trim();
+    if (mode === 'proofread' && cleanBody.length < 15) {
+      return notify('সংশোধনের জন্য অন্তত ১৫ অক্ষরের লেখা লিখুন।', 'warning');
+    }
+    if (mode === 'summary' && cleanBody.length < 40) {
+      return notify('সারাংশ ও ট্যাগের জন্য অন্তত ৪০ অক্ষরের লেখা লিখুন।', 'warning');
+    }
+    if ((mode === 'titles' || mode === 'ideas') && cleanBody.length < 30 && cleanTitle.length < 3) {
+      return notify('AI সাজেশনের জন্য গল্পের শিরোনাম বা কিছুটা অংশ লিখুন।', 'warning');
+    }
+
+    setAiBusy(mode);
+    try {
+      const taskMap = {
+        proofread: 'proofread',
+        titles: 'suggest_titles',
+        summary: 'summarize_and_tags',
+        ideas: 'plot_ideas',
+      } as const;
+      const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+        task: taskMap[mode],
+        title: cleanTitle,
+        text: cleanBody,
+        category,
+        lang,
+      });
+      if (!res.ok) {
+        notify(res.error || 'AI সহায়তা পাওয়া যায়নি।', 'error');
+        return;
+      }
+      if (mode === 'proofread' && res.correctedText) {
+        setAiCorrected(res.correctedText);
+        notify('সংশোধিত খসড়া প্রস্তুত! দেখে নিন ও চাইলে এডিটরে বসান।', 'success');
+      } else if (mode === 'titles' && res.titles?.length) {
+        setAiTitles(res.titles);
+      } else if (mode === 'summary' && (res.summary || res.tags?.length)) {
+        setAiSummaryDraft({ summary: res.summary || '', tags: res.tags || [] });
+      } else if (mode === 'ideas' && res.ideas?.length) {
+        setAiIdeas(res.ideas);
+      } else {
+        notify('কোনো সাজেশন পাওয়া যায়নি। আবার চেষ্টা করুন।', 'info');
+      }
+    } finally {
+      setAiBusy(null);
+    }
   };
 
   const applyFormat = (prefix: string, suffix = '') => {
@@ -795,6 +857,157 @@ export const WriterStudioView: React.FC = () => {
                     </span>
                   )}
                 </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-[var(--gg-brand)]">AI লেখা সহায়ক (সবার জন্য)</p>
+                    <p className="text-[11px] text-[var(--gg-muted)]">
+                      বানান সংশোধন, শিরোনাম, সারাংশ-ট্যাগ ও পরের পর্বের আইডিয়া এক ক্লিকেই তৈরি করুন।
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={Boolean(aiBusy)}
+                      onClick={() => void runWriterAi('proofread')}
+                      className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                    >
+                      {aiBusy === 'proofread' ? 'সংশোধন চলছে…' : 'বানান ঠিক করুন'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(aiBusy)}
+                      onClick={() => void runWriterAi('titles')}
+                      className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                    >
+                      {aiBusy === 'titles' ? 'খুঁজছে…' : 'শিরোনাম সাজেশন'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(aiBusy)}
+                      onClick={() => void runWriterAi('summary')}
+                      className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                    >
+                      {aiBusy === 'summary' ? 'তৈরি হচ্ছে…' : 'সারাংশ ও ট্যাগ'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(aiBusy)}
+                      onClick={() => void runWriterAi('ideas')}
+                      className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                    >
+                      {aiBusy === 'ideas' ? 'ভাবছে…' : 'পরের পর্বের আইডিয়া'}
+                    </button>
+                  </div>
+                </div>
+
+                {aiTitles.length > 0 && (
+                  <div className="pt-2 border-t border-[var(--gg-line)] space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold text-[var(--gg-ink)]">প্রস্তাবিত শিরোনাম (ক্লিক করে বসান):</p>
+                      <button type="button" onClick={() => setAiTitles([])} className="text-[11px] text-[var(--gg-muted)] hover:underline">বাদ দিন</button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {aiTitles.map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          onClick={() => {
+                            setTitle(t);
+                            setAiTitles([]);
+                            notify('শিরোনাম এডিটরে বসানো হয়েছে।', 'success');
+                          }}
+                          className="text-xs px-3 py-1.5 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-surface)] text-[var(--gg-ink)] hover:border-[var(--gg-brand)] text-left"
+                        >
+                          {t}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {aiSummaryDraft && (
+                  <div className="pt-2 border-t border-[var(--gg-line)] space-y-2 text-xs">
+                    {aiSummaryDraft.summary && (
+                      <p className="text-[var(--gg-ink-soft)] leading-relaxed">
+                        <strong>সারাংশ:</strong> {aiSummaryDraft.summary}
+                      </p>
+                    )}
+                    {aiSummaryDraft.tags.length > 0 && (
+                      <p className="text-[var(--gg-muted)]">
+                        <strong>ট্যাগ:</strong> {aiSummaryDraft.tags.join(', ')}
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (aiSummaryDraft.summary) setSummary(aiSummaryDraft.summary);
+                          if (aiSummaryDraft.tags.length) setTags(aiSummaryDraft.tags.join(', '));
+                          setAiSummaryDraft(null);
+                          notify('সারাংশ ও ট্যাগ বসানো হয়েছে।', 'success');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white font-semibold"
+                      >
+                        এডিটরে বসান
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiSummaryDraft(null)}
+                        className="px-2.5 py-1.5 rounded-lg text-[var(--gg-muted)] hover:underline"
+                      >
+                        বাতিল
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {aiIdeas.length > 0 && (
+                  <div className="pt-2 border-t border-[var(--gg-line)] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs font-semibold text-[var(--gg-ink)]">পরের পর্বের প্লট আইডিয়া:</p>
+                      <button type="button" onClick={() => setAiIdeas([])} className="text-[11px] text-[var(--gg-muted)] hover:underline">বন্ধ</button>
+                    </div>
+                    <ul className="space-y-1.5 text-xs text-[var(--gg-ink-soft)]">
+                      {aiIdeas.map((idea, idx) => (
+                        <li key={idx} className="leading-relaxed">
+                          <strong className="text-[var(--gg-ink)]">{idx + 1}. {idea.heading}:</strong> {idea.detail}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
+                {aiCorrected && (
+                  <div className="pt-2 border-t border-[var(--gg-line)] space-y-2 text-xs">
+                    <p className="font-semibold text-[var(--gg-ink)]">সংশোধিত লেখা (মিলিয়ে দেখে তারপর বসান):</p>
+                    <div className="max-h-56 overflow-y-auto rounded-lg border border-[var(--gg-line)] bg-[var(--gg-surface)] p-3 whitespace-pre-wrap leading-relaxed font-literary text-sm text-[var(--gg-ink)]">
+                      {aiCorrected}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBody(aiCorrected);
+                          setAiCorrected(null);
+                          notify('সংশোধিত লেখা এডিটরে বসানো হয়েছে।', 'success');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white font-semibold"
+                      >
+                        মূল লেখায় বসান
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAiCorrected(null)}
+                        className="px-2.5 py-1.5 rounded-lg text-[var(--gg-muted)] hover:underline"
+                      >
+                        বাতিল
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <label className="block">
