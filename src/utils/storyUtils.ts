@@ -23,10 +23,44 @@ export function isPartEligible(category: string): boolean {
 
 export function seriesSlug(value: string): string {
   return String(value || '')
+    .normalize('NFC')
     .trim()
     .toLocaleLowerCase()
     .replace(/\s+/g, '-')
-    .replace(/[^\p{L}\p{N}\-_]/gu, '');
+    .replace(/[^\p{L}\p{M}\p{N}\-_]/gu, '');
+}
+
+export function getCanonicalSeriesKey(
+  story: Pick<Story, 'authorId' | 'seriesKey' | 'seriesTitle'>
+): string | null {
+  const titleSlug = story.seriesTitle ? seriesSlug(story.seriesTitle) : '';
+  if (story.authorId && titleSlug) {
+    return `${story.authorId}__${titleSlug}`;
+  }
+  const raw = String(story.seriesKey || '').trim();
+  return raw || null;
+}
+
+export function filterEpisodesForSeries(stories: Story[], targetSeriesKey: string | null | undefined): Story[] {
+  const rawTarget = String(targetSeriesKey || '').trim();
+  if (!rawTarget) return [];
+  const normTarget = rawTarget.normalize('NFC');
+  const anchor = stories.find(
+    (s) =>
+      s.seriesKey === rawTarget ||
+      String(s.seriesKey || '').trim().normalize('NFC') === normTarget ||
+      getCanonicalSeriesKey(s) === normTarget
+  );
+  const canonTarget = anchor ? getCanonicalSeriesKey(anchor) : normTarget;
+  return stories
+    .filter((s) => {
+      if (!s.seriesKey && !s.seriesTitle) return false;
+      if (s.seriesKey === rawTarget) return true;
+      if (String(s.seriesKey || '').trim().normalize('NFC') === normTarget) return true;
+      const sCanon = getCanonicalSeriesKey(s);
+      return Boolean(sCanon && canonTarget && sCanon === canonTarget);
+    })
+    .sort((a, b) => (Number(a.episodeNumber) || 0) - (Number(b.episodeNumber) || 0));
 }
 
 export function estimateReadingTime(text: string): { words: number; minutes: number } {
@@ -274,10 +308,11 @@ export function groupSeriesAndStandalone(stories: Story[]): {
   const groups = new Map<string, Story[]>();
 
   for (const s of stories) {
-    if (s.seriesKey) {
-      const list = groups.get(s.seriesKey) || [];
+    const canonKey = s.seriesKey || s.seriesTitle ? getCanonicalSeriesKey(s) : null;
+    if (canonKey) {
+      const list = groups.get(canonKey) || [];
       list.push(s);
-      groups.set(s.seriesKey, list);
+      groups.set(canonKey, list);
     } else {
       standalone.push(s);
     }
@@ -315,10 +350,11 @@ export function dedupeStoriesBySeries(
   const bestEpisode = new Map<string, Story>();
   if (prefer === 'first_episode') {
     for (const s of stories) {
-      if (!s.seriesKey) continue;
-      const cur = bestEpisode.get(s.seriesKey);
+      const canonKey = s.seriesKey || s.seriesTitle ? getCanonicalSeriesKey(s) : null;
+      if (!canonKey) continue;
+      const cur = bestEpisode.get(canonKey);
       if (!cur || (Number(s.episodeNumber) || Infinity) < (Number(cur.episodeNumber) || Infinity)) {
-        bestEpisode.set(s.seriesKey, s);
+        bestEpisode.set(canonKey, s);
       }
     }
   }
@@ -326,10 +362,11 @@ export function dedupeStoriesBySeries(
   const seen = new Set<string>();
   const result: Story[] = [];
   for (const s of stories) {
-    const key = s.seriesKey ? `series:${s.seriesKey}` : `story:${s.id}`;
+    const canonKey = s.seriesKey || s.seriesTitle ? getCanonicalSeriesKey(s) : null;
+    const key = canonKey ? `series:${canonKey}` : `story:${s.id}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    result.push(s.seriesKey && prefer === 'first_episode' ? bestEpisode.get(s.seriesKey) || s : s);
+    result.push(canonKey && prefer === 'first_episode' ? bestEpisode.get(canonKey) || s : s);
   }
   return result;
 }

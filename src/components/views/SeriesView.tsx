@@ -4,6 +4,7 @@ import { useApp } from '../../contexts/AppContext';
 import {
   canReadPaidStory,
   estimateReadingTime,
+  filterEpisodesForSeries,
   getAuthorBadgeState,
   isActivePremium,
   isSeriesCompleted,
@@ -33,9 +34,7 @@ export const SeriesView: React.FC = () => {
 
   const episodes = useMemo(() => {
     if (!activeSeriesKey) return [];
-    return stories
-      .filter((s) => s.seriesKey === activeSeriesKey)
-      .sort((a, b) => (Number(a.episodeNumber) || 0) - (Number(b.episodeNumber) || 0));
+    return filterEpisodesForSeries(stories, activeSeriesKey);
   }, [activeSeriesKey, stories]);
 
   if (!episodes.length) {

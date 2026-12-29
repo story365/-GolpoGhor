@@ -44,6 +44,7 @@ import type {
 } from '../types';
 import {
   buildDirectThreadId,
+  filterEpisodesForSeries,
   getTimestampSeconds,
   getTransactionSortMs,
   isEarnedWriterTransaction,
@@ -296,19 +297,24 @@ export async function updateSeriesPricing(
 ): Promise<number> {
   const safePrice = isPremium ? Math.max(0, Math.min(50000, Math.round(Number(price) || 0))) : 0;
   const qSnap = await getDocs(
-    query(collection(db, 'stories'), where('authorId', '==', authorId), where('seriesKey', '==', seriesKey), limit(200))
+    query(collection(db, 'stories'), where('authorId', '==', authorId), limit(200))
   );
   if (qSnap.empty) return 0;
+  const authorStories = qSnap.docs.map(
+    (d) => ({ id: d.id, ...(d.data() as Omit<Story, 'id'>) } as Story)
+  );
+  const matching = filterEpisodesForSeries(authorStories, seriesKey);
+  if (!matching.length) return 0;
   const batch = writeBatch(db);
-  qSnap.docs.forEach((d) => {
-    batch.update(doc(db, 'stories', d.id), {
+  matching.forEach((s) => {
+    batch.update(doc(db, 'stories', s.id), {
       isPremium,
       price: safePrice,
       updatedAt: serverTimestamp(),
     });
   });
   await batch.commit();
-  return qSnap.size;
+  return matching.length;
 }
 
 // ---- BOOKMARKS & FOLLOWING ----

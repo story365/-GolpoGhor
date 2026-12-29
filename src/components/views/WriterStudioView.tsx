@@ -284,6 +284,26 @@ export const WriterStudioView: React.FC = () => {
       .filter(Boolean)
       .slice(0, 15);
 
+    const trimmedSeriesTitle = seriesTitle.trim();
+    let resolvedSeriesKey: string | null = null;
+    if (isEpisode && isPartEligible(category)) {
+      const targetSlug = seriesSlug(trimmedSeriesTitle);
+      const canonicalKey = `${user.uid}__${targetSlug}`;
+      const matchingExisting = myStories.filter(
+        (s) => s.seriesKey && seriesSlug(s.seriesTitle || '') === targetSlug
+      );
+      if (matchingExisting.some((s) => s.seriesKey === canonicalKey)) {
+        resolvedSeriesKey = canonicalKey;
+      } else if (matchingExisting.length > 0) {
+        const sortedExisting = [...matchingExisting].sort(
+          (a, b) => (a.episodeNumber || 999999) - (b.episodeNumber || 999999)
+        );
+        resolvedSeriesKey = sortedExisting[0].seriesKey || canonicalKey;
+      } else {
+        resolvedSeriesKey = canonicalKey;
+      }
+    }
+
     setSaving(true);
     try {
       await saveStoryDoc(
@@ -296,9 +316,8 @@ export const WriterStudioView: React.FC = () => {
           topic: category === 'অন্যান্য' ? topic.trim() : null,
           tags: cleanTags,
           coverUrl: coverUrl.trim() || null,
-          seriesTitle: isEpisode && isPartEligible(category) ? seriesTitle.trim() : null,
-          seriesKey:
-            isEpisode && isPartEligible(category) ? `${user.uid}__${seriesSlug(seriesTitle)}` : null,
+          seriesTitle: isEpisode && isPartEligible(category) ? trimmedSeriesTitle : null,
+          seriesKey: resolvedSeriesKey,
           episodeNumber: isEpisode && isPartEligible(category) ? epNum : null,
           episodeTitle: isEpisode && isPartEligible(category) ? episodeTitle.trim() : null,
           isFinalEpisode: isEpisode && isPartEligible(category) ? isFinalEpisode : false,
@@ -704,11 +723,17 @@ export const WriterStudioView: React.FC = () => {
                     <div className="grid sm:grid-cols-3 gap-3 pt-1">
                       <input
                         type="text"
+                        list="gg-existing-series-list"
                         value={seriesTitle}
                         onChange={(e) => setSeriesTitle(e.target.value)}
                         placeholder="সিরিজের নাম"
                         className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface)] px-3 py-2 text-sm"
                       />
+                      <datalist id="gg-existing-series-list">
+                        {mySeriesGroups.map((g) => (
+                          <option key={g.key} value={g.title} />
+                        ))}
+                      </datalist>
                       <input
                         type="number"
                         min={1}

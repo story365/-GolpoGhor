@@ -1,6 +1,6 @@
 import type { AppView, PublicProfile, Story } from '../types';
 import { buildRouteUrl, createEmptyRoute, normalizeRoute } from './navigationHistory';
-import { getTimestampSeconds, isSafeHttpUrl } from './storyUtils';
+import { filterEpisodesForSeries, getTimestampSeconds, isSafeHttpUrl } from './storyUtils';
 
 export const SITE_ORIGIN = 'https://golpoghor.2bd.net';
 export const SITE_NAME = 'GolpoGhor — গল্পঘর';
@@ -275,7 +275,7 @@ export function buildSeoMetadata(input: SeoInput): SeoMetadata {
   }
 
   if (view === 'series' && activeSeriesKey) {
-    const episodes = stories.filter((item) => item.seriesKey === activeSeriesKey);
+    const episodes = filterEpisodesForSeries(stories, activeSeriesKey);
     const first = episodes[0];
     if (first) {
       const seriesTitle = first.seriesTitle || first.title;

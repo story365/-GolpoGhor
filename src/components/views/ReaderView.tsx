@@ -35,8 +35,10 @@ import type { ReaderFontFamily, ReaderWidth, Story, StoryComment, StoryReview } 
 import {
   canReadPaidStory,
   estimateReadingTime,
+  filterEpisodesForSeries,
   formatStoryDate,
   getAuthorBadgeState,
+  getCanonicalSeriesKey,
   getTableOfContents,
   isActivePremium,
   isAdminRole,
@@ -216,11 +218,10 @@ export const ReaderView: React.FC = () => {
   }, [story, recordProgress]);
 
   const siblings = useMemo(() => {
-    if (!story?.seriesKey) return [];
-    return stories
-      .filter((s) => s.seriesKey === story.seriesKey)
-      .sort((a, b) => (Number(a.episodeNumber) || 0) - (Number(b.episodeNumber) || 0));
-  }, [stories, story?.seriesKey]);
+    if (!story?.seriesKey && !story?.seriesTitle) return [];
+    const key = getCanonicalSeriesKey(story) || story.seriesKey;
+    return filterEpisodesForSeries(stories, key);
+  }, [stories, story]);
 
   const siblingIdx = siblings.findIndex((s) => s.id === story?.id);
   const prevEp = siblingIdx > 0 ? siblings[siblingIdx - 1] : null;
@@ -754,7 +755,7 @@ export const ReaderView: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => navigate('series', { seriesKey: story.seriesKey! })}
+              onClick={() => navigate('series', { seriesKey: getCanonicalSeriesKey(story) || story.seriesKey! })}
               className="px-4 py-2 rounded-xl bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-sm font-semibold"
             >
               সব পর্ব ({siblings.length})

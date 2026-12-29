@@ -12,9 +12,11 @@ import {
   dedupeStoriesBySeries,
   estimateReadingTime,
   filterAndSortStories,
+  filterEpisodesForSeries,
   formatScheduledDateTime,
   fromDateTimeLocalValue,
   getAuthorBadgeState,
+  getCanonicalSeriesKey,
   getDailyAdMode,
   getLocalDateKey,
   getTransactionSortMs,
@@ -490,4 +492,122 @@ test('shouldShowPushPrompt gates properly on auth, browser support, permission, 
   );
 });
 
+test('Bengali seriesSlug preserves vowel marks and merges split legacy/stripped series keys', () => {
+  assert.equal(seriesSlug('বাকেরগঞ্জ এক্সপ্রেস'), 'বাকেরগঞ্জ-এক্সপ্রেস');
+  // In Unicode NFC, Bengali precomposed 'য়' (U+09DF) normalizes to 'য' + '়' (U+09AF U+09BC)
+  assert.equal(seriesSlug('বৃষ্টির ছায়ায় কুয়াশার গান'), 'বৃষ্টির ছায়ায় কুয়াশার গান'.replace(/\s+/g, '-'));
+  assert.equal(seriesSlug('ছায়ায়'.normalize('NFD')), seriesSlug('ছায়ায়'.normalize('NFC')));
 
+  const authorId = 'y3tGbbcwh7g5dV3zMiDWiCROA3w1';
+  const legacyKey = `${authorId}__বাকেরগঞ্জ-এক্সপ্রেস`;
+  const strippedKey = `${authorId}__বকরগঞজ-একসপরস`;
+
+  const splitSeries: Story[] = [
+    ...Array.from({ length: 11 }, (_, idx) => ({
+      id: `bk-${idx + 1}`,
+      title: `বাকেরগঞ্জ এক্সপ্রেস - পর্ব ${idx + 1}`,
+      body: 'গল্পের অংশ',
+      category: 'উপন্যাস',
+      lang: 'বাংলা',
+      seriesKey: legacyKey,
+      seriesTitle: 'বাকেরগঞ্জ এক্সপ্রেস',
+      episodeNumber: idx + 1,
+      episodeTitle: `পর্ব ${idx + 1}`,
+      author: 'নীলাক্ষর',
+      authorId,
+      status: 'published' as const,
+      likes: 1,
+      reads: 10,
+      hiddenByAdmin: false,
+      createdAt: { seconds: 1000 + idx },
+    })),
+    {
+      id: 'bk-12',
+      title: 'বাকেরগঞ্জ এক্সপ্রেস - পর্ব ১২',
+      body: 'নতুন পর্ব',
+      category: 'উপন্যাস',
+      lang: 'বাংলা',
+      seriesKey: strippedKey,
+      seriesTitle: 'বাকেরগঞ্জ এক্সপ্রেস',
+      episodeNumber: 12,
+      episodeTitle: 'পর্ব ১২',
+      author: 'নীলাক্ষর',
+      authorId,
+      status: 'published' as const,
+      likes: 5,
+      reads: 20,
+      hiddenByAdmin: false,
+      createdAt: { seconds: 2000 },
+    },
+  ];
+
+  // Both legacy and stripped keys resolve to the exact same canonical key
+  assert.equal(getCanonicalSeriesKey(splitSeries[0]), legacyKey);
+  assert.equal(getCanonicalSeriesKey(splitSeries[11]), legacyKey);
+
+  // groupSeriesAndStandalone merges all 12 episodes into 1 series in order 1..12
+  const grouped = groupSeriesAndStandalone(splitSeries);
+  assert.equal(grouped.series.length, 1);
+  assert.equal(grouped.series[0].episodes.length, 12);
+  assert.equal(grouped.series[0].episodes[0].episodeNumber, 1);
+  assert.equal(grouped.series[0].episodes[11].episodeNumber, 12);
+
+  // dedupeStoriesBySeries returns 1 entry instead of 2 split cards
+  assert.equal(dedupeStoriesBySeries(splitSeries, 'first_seen').length, 1);
+  assert.equal(dedupeStoriesBySeries(splitSeries, 'first_episode').length, 1);
+
+  // filterEpisodesForSeries returns all 12 episodes whether queried by legacy OR stripped key
+  const byLegacy = filterEpisodesForSeries(splitSeries, legacyKey);
+  const byStripped = filterEpisodesForSeries(splitSeries, strippedKey);
+  assert.equal(byLegacy.length, 12);
+  assert.equal(byStripped.length, 12);
+  assert.deepEqual(byLegacy.map((s) => s.episodeNumber), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+  assert.deepEqual(byStripped.map((s) => s.episodeNumber), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+
+  // Also verify precomposed 'য়' (U+09DF) vs decomposed 'য়' (U+09AF U+09BC) merge cleanly
+  const rainSeries: Story[] = [
+    {
+      id: 'rn-1',
+      title: 'বৃষ্টির ছায়ায় কুয়াশার গান - পর্ব ১',
+      body: 'পর্ব ১',
+      category: 'উপন্যাস',
+      lang: 'বাংলা',
+      seriesKey: `${authorId}__বৃষ্টির-ছায়ায়-কুয়াশার-গান`,
+      seriesTitle: 'বৃষ্টির ছায়ায় কুয়াশার গান',
+      episodeNumber: 1,
+      author: 'নীলাক্ষর',
+      authorId,
+      status: 'published',
+      likes: 1,
+      reads: 1,
+      hiddenByAdmin: false,
+      createdAt: { seconds: 100 },
+    },
+    {
+      id: 'rn-10',
+      title: 'বৃষ্টির ছায়ায় কুয়াশার গান - পর্ব ১০',
+      body: 'পর্ব ১০',
+      category: 'উপন্যাস',
+      lang: 'বাংলা',
+      seriesKey: `${authorId}__বষটর-ছয়য়-কয়শর-গন`,
+      seriesTitle: 'বৃষ্টির ছায়ায় কুয়াশার গান',
+      episodeNumber: 10,
+      author: 'নীলাক্ষর',
+      authorId,
+      status: 'published',
+      likes: 1,
+      reads: 1,
+      hiddenByAdmin: false,
+      createdAt: { seconds: 200 },
+    },
+  ];
+  assert.equal(groupSeriesAndStandalone(rainSeries).series.length, 1);
+  assert.equal(
+    filterEpisodesForSeries(rainSeries, `${authorId}__বৃষ্টির-ছায়ায়-কুয়াশার-গান`).length,
+    2
+  );
+  assert.equal(
+    filterEpisodesForSeries(rainSeries, `${authorId}__বষটর-ছয়য়-কয়শর-গন`).length,
+    2
+  );
+});
