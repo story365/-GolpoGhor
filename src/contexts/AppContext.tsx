@@ -206,7 +206,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [publicProfiles, setPublicProfiles] = useState<Record<string, PublicProfile>>({});
   const lastSyncedBadgeKeyRef = useRef<string>('');
   const lastSyncedLangUidRef = useRef<string>('');
-  const lastSyncedLangUidRef = useRef<string>('');
 
   const [favorites, setFavorites] = useState<Set<string>>(() => {
     try { return new Set(JSON.parse(localStorage.getItem(FAVORITES_KEY) || '[]')); } catch { return new Set(); }
@@ -315,19 +314,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (key: TranslationKey, vars?: Record<string, string | number>) => translateKey(uiLang, key, vars),
     [uiLang]
   );
-
-  // Sync saved account language once per signed-in uid so manual switching in-session stays intact
-  useEffect(() => {
-    if (!profile?.uid) {
-      lastSyncedLangUidRef.current = '';
-      return;
-    }
-    if (lastSyncedLangUidRef.current === profile.uid) return;
-    lastSyncedLangUidRef.current = profile.uid;
-    if (isSupportedLang(profile.preferredLang)) {
-      setUiLang(profile.preferredLang);
-    }
-  }, [profile?.uid, profile?.preferredLang, setUiLang]);
 
   // Sync saved account language once per signed-in uid so manual switching in-session stays intact
   useEffect(() => {
