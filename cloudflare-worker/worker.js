@@ -192,7 +192,7 @@ async function getServiceAccessToken(sa) {
   const claim = strToBase64Url(
     JSON.stringify({
       iss: sa.client_email,
-      scope: 'https://www.googleapis.com/auth/datastore',
+      scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/firebase.messaging',
       aud: GOOGLE_TOKEN_URL,
       iat: now,
       exp: now + 3600,
@@ -1045,6 +1045,377 @@ async function handleStoryShare(request, env, url) {
   });
 }
 
+function getProjectId(env, sa) {
+  return String(env.FIREBASE_PROJECT_ID || (sa && sa.project_id) || DEFAULT_PROJECT_ID).trim();
+}
+
+function resolveSafeSiteUrl(rawUrl, env) {
+  const allowedOrigins = parseAllowedOrigins(env);
+  const fallback = `${DEFAULT_SITE_ORIGIN}/?view=notifications`;
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return fallback;
+  if (trimmed.startsWith('/')) {
+    return `${DEFAULT_SITE_ORIGIN}${trimmed}`;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return fallback;
+    if (parsed.origin === DEFAULT_SITE_ORIGIN || allowedOrigins.includes(parsed.origin)) {
+      return parsed.href;
+    }
+    return fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+async function fsDeleteDoc(env, sa, accessToken, fullDocPath) {
+  const clean = String(fullDocPath || '').replace(/^\/+/, '');
+  if (!clean) return;
+  const url = clean.startsWith('projects/')
+    ? `https://firestore.googleapis.com/v1/${clean}`
+    : `${firestoreBaseUrl(env, sa)}/${clean}`;
+  await fetch(url, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }).catch(() => {});
+}
+
+async function fsRunQuery(env, sa, accessToken, structuredQuery) {
+  const res = await fetch(`${firestoreBaseUrl(env, sa)}:runQuery`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({ structuredQuery }),
+  });
+  if (!res.ok) throw new Error(`Firestore runQuery failed (${res.status})`);
+  const rows = await res.json();
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((r) => r && r.document && r.document.name)
+    .map((r) => ({
+      name: r.document.name,
+      id: r.document.name.split('/').pop(),
+      data: fromFirestoreFields(r.document.fields || {}),
+    }));
+}
+
+async function fsListUserFcmTokens(env, sa, accessToken, uid) {
+  if (!uid || !SAFE_ID_RE.test(uid)) return [];
+  const res = await fetch(`${firestoreBaseUrl(env, sa)}/users/${uid}/fcmTokens?pageSize=50`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.status === 404) return [];
+  if (!res.ok) return [];
+  const json = await res.json();
+  return (json.documents || [])
+    .map((d) => ({
+      name: d.name,
+      token: fromFirestoreValue(d.fields?.token),
+    }))
+    .filter((x) => typeof x.token === 'string' && x.token.length >= 20);
+}
+
+async function fsListAllFcmTokens(env, sa, accessToken, maxCount = 500) {
+  const rows = await fsRunQuery(env, sa, accessToken, {
+    from: [{ collectionId: 'fcmTokens', allDescendants: true }],
+    limit: maxCount,
+  });
+  const seen = new Set();
+  const out = [];
+  for (const r of rows) {
+    const tok = typeof r.data?.token === 'string' ? r.data.token.trim() : '';
+    if (tok.length >= 20 && !seen.has(tok)) {
+      seen.add(tok);
+      out.push({ name: r.name, token: tok });
+    }
+  }
+  return out;
+}
+
+function isPermanentFcmError(status, bodyText) {
+  if (status === 404) return true;
+  if (!bodyText) return false;
+  return (
+    bodyText.includes('UNREGISTERED') ||
+    bodyText.includes('registration-token-not-registered') ||
+    bodyText.includes('InvalidRegistration')
+  );
+}
+
+async function sendFcmToTokens(env, sa, accessToken, tokenEntries, payload) {
+  const projectId = getProjectId(env, sa);
+  const fcmUrl = `https://fcm.googleapis.com/v1/projects/${projectId}/messages:send`;
+  const title = String(payload.title || 'গল্পঘর').slice(0, 140);
+  const body = String(payload.body || 'নতুন আপডেট এসেছে।').slice(0, 500);
+  const safeUrl = resolveSafeSiteUrl(payload.url, env);
+  const tag = String(payload.tag || 'golpoghor-update').slice(0, 80);
+
+  let sent = 0;
+  let failed = 0;
+  let cleaned = 0;
+  const staleNames = [];
+
+  const chunkSize = 10;
+  for (let i = 0; i < tokenEntries.length; i += chunkSize) {
+    const chunk = tokenEntries.slice(i, i + chunkSize);
+    await Promise.all(
+      chunk.map(async (entry) => {
+        try {
+          const res = await fetch(fcmUrl, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              message: {
+                token: entry.token,
+                notification: { title, body },
+                data: { title, body, url: safeUrl, tag },
+                webpush: {
+                  headers: { Urgency: 'high' },
+                  notification: {
+                    title,
+                    body,
+                    icon: `${DEFAULT_SITE_ORIGIN}/pwa-192x192.png`,
+                    badge: `${DEFAULT_SITE_ORIGIN}/pwa-192x192.png`,
+                    tag,
+                    renotify: true,
+                  },
+                  fcm_options: { link: safeUrl },
+                },
+              },
+            }),
+          });
+          if (res.ok) {
+            sent += 1;
+          } else {
+            failed += 1;
+            const errText = await res.text().catch(() => '');
+            if (isPermanentFcmError(res.status, errText) && entry.name) {
+              staleNames.push(entry.name);
+            }
+          }
+        } catch {
+          failed += 1;
+        }
+      })
+    );
+  }
+
+  for (const docName of staleNames) {
+    await fsDeleteDoc(env, sa, accessToken, docName);
+    cleaned += 1;
+  }
+
+  return { sent, failed, cleaned, totalTokens: tokenEntries.length };
+}
+
+async function handlePushSend(request, env, corsHeaders) {
+  const sa = parseServiceAccount(env);
+  if (!sa) {
+    return jsonResponse(
+      { ok: false, error: 'FIREBASE_SERVICE_ACCOUNT is not configured on Cloudflare Worker' },
+      503,
+      corsHeaders
+    );
+  }
+
+  const caller = await verifyFirebaseIdToken(request, env);
+  if (!caller || !caller.uid || !SAFE_ID_RE.test(caller.uid)) {
+    return jsonResponse({ ok: false, error: 'Authentication required' }, 401, corsHeaders);
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return jsonResponse({ ok: false, error: 'Invalid JSON body' }, 400, corsHeaders);
+  }
+
+  const mode = String(body?.mode || 'user').trim();
+  const title = String(body?.title || '').trim().slice(0, 140);
+  const msgBody = String(body?.body || '').trim().slice(0, 500);
+  const rawUrl = String(body?.url || '/?view=notifications').trim();
+  const tag = String(body?.tag || 'golpoghor-update').trim().slice(0, 80);
+
+  if (!title || !msgBody) {
+    return jsonResponse({ ok: false, error: 'title and body are required' }, 400, corsHeaders);
+  }
+
+  const accessToken = await getServiceAccessToken(sa);
+  const callerProfile = await fsGetDoc(env, sa, accessToken, `users/${caller.uid}`);
+  if (!callerProfile || callerProfile.banned === true) {
+    return jsonResponse({ ok: false, error: 'Account not authorized' }, 403, corsHeaders);
+  }
+
+  const role = String(callerProfile.role || 'reader');
+  const isAdmin = role === 'admin' || role === 'super_admin';
+  const isStaff = isAdmin || role === 'moderator' || role === 'support';
+
+  let tokenEntries = [];
+
+  if (mode === 'broadcast') {
+    if (!isAdmin) {
+      return jsonResponse({ ok: false, error: 'Admin permission required' }, 403, corsHeaders);
+    }
+    tokenEntries = await fsListAllFcmTokens(env, sa, accessToken, 500);
+  } else if (mode === 'users') {
+    if (!isAdmin) {
+      return jsonResponse({ ok: false, error: 'Admin permission required' }, 403, corsHeaders);
+    }
+    const rawIds = Array.isArray(body?.targetUserIds) ? body.targetUserIds : [];
+    const ids = [...new Set(rawIds.map((x) => String(x || '').trim()).filter((x) => SAFE_ID_RE.test(x)))].slice(0, 100);
+    if (ids.length === 0) {
+      return jsonResponse({ ok: true, sent: 0, failed: 0, cleaned: 0, totalTokens: 0 }, 200, corsHeaders);
+    }
+    const perUser = await Promise.all(ids.map((id) => fsListUserFcmTokens(env, sa, accessToken, id)));
+    const seen = new Set();
+    for (const list of perUser) {
+      for (const entry of list) {
+        if (!seen.has(entry.token)) {
+          seen.add(entry.token);
+          tokenEntries.push(entry);
+        }
+      }
+    }
+  } else if (mode === 'user') {
+    const targetUserId = String(body?.targetUserId || '').trim();
+    if (!SAFE_ID_RE.test(targetUserId)) {
+      return jsonResponse({ ok: false, error: 'Valid targetUserId is required' }, 400, corsHeaders);
+    }
+    const notifType = String(body?.type || '').trim();
+    const isSelf = targetUserId === caller.uid;
+    const isSocialTrigger =
+      !isSelf && (notifType === 'comment' || notifType === 'follow' || notifType === 'message');
+    if (!isSelf && !isStaff && !isSocialTrigger) {
+      return jsonResponse({ ok: false, error: 'Not allowed to push to this user' }, 403, corsHeaders);
+    }
+    tokenEntries = await fsListUserFcmTokens(env, sa, accessToken, targetUserId);
+    if (!isStaff && !isSelf) {
+      const cappedBody = msgBody.slice(0, 300);
+      if (tokenEntries.length === 0) {
+        return jsonResponse({ ok: true, sent: 0, failed: 0, cleaned: 0, totalTokens: 0 }, 200, corsHeaders);
+      }
+      const stats = await sendFcmToTokens(env, sa, accessToken, tokenEntries, {
+        title,
+        body: cappedBody,
+        url: rawUrl,
+        tag,
+      });
+      return jsonResponse({ ok: true, ...stats }, 200, corsHeaders);
+    }
+  } else {
+    return jsonResponse({ ok: false, error: 'Invalid push mode' }, 400, corsHeaders);
+  }
+
+  if (tokenEntries.length === 0) {
+    return jsonResponse({ ok: true, sent: 0, failed: 0, cleaned: 0, totalTokens: 0 }, 200, corsHeaders);
+  }
+
+  const stats = await sendFcmToTokens(env, sa, accessToken, tokenEntries, {
+    title,
+    body: msgBody,
+    url: rawUrl,
+    tag,
+  });
+
+  return jsonResponse({ ok: true, ...stats }, 200, corsHeaders);
+}
+
+function parseScheduledMs(value) {
+  if (!value) return 0;
+  if (typeof value === 'string') {
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  return 0;
+}
+
+async function publishDueScheduledStoriesCron(env) {
+  const sa = parseServiceAccount(env);
+  if (!sa) return { promoted: 0, skipped: 'no_service_account' };
+  const accessToken = await getServiceAccessToken(sa);
+  const rows = await fsRunQuery(env, sa, accessToken, {
+    from: [{ collectionId: 'stories' }],
+    where: {
+      fieldFilter: {
+        field: { fieldPath: 'status' },
+        op: 'EQUAL',
+        value: { stringValue: 'scheduled' },
+      },
+    },
+    limit: 50,
+  });
+
+  const nowMs = Date.now();
+  let promoted = 0;
+
+  for (const row of rows) {
+    const s = row.data || {};
+    if (s.hiddenByAdmin === true) continue;
+    const dueMs = parseScheduledMs(s.scheduledAtTs) || parseScheduledMs(s.scheduledAt);
+    if (!dueMs || dueMs > nowMs) continue;
+
+    await fsPatchWithTimestamp(
+      env,
+      sa,
+      accessToken,
+      `stories/${row.id}`,
+      { status: 'published', scheduledAtTs: null, adminNote: 'Auto-published by Cloudflare Cron' },
+      ['reviewedAt', 'updatedAt']
+    );
+
+    const storyTitle = String(s.title || 'নতুন গল্প');
+    const authorName = String(s.author || 'গল্পঘর লেখক');
+    const storyUrl = `/?story=${encodeURIComponent(row.id)}`;
+
+    // Create in-app notification for author
+    const authorTokenSet = new Set();
+    if (s.authorId && SAFE_ID_RE.test(String(s.authorId))) {
+      await fsCreateDoc(env, sa, accessToken, 'notifications', {
+        userId: String(s.authorId),
+        type: 'moderation',
+        title: 'আপনার লেখা প্রকাশিত হয়েছে!',
+        body: `"${storyTitle}" নির্ধারিত সময়ে স্বয়ংক্রিয়ভাবে প্রকাশিত হয়েছে।`,
+        linkView: 'reader',
+        linkId: row.id,
+        read: false,
+      }).catch(() => {});
+
+      const authorTokens = await fsListUserFcmTokens(env, sa, accessToken, String(s.authorId)).catch(() => []);
+      for (const t of authorTokens) authorTokenSet.add(t.token);
+      if (authorTokens.length > 0) {
+        await sendFcmToTokens(env, sa, accessToken, authorTokens, {
+          title: 'আপনার লেখা প্রকাশিত হয়েছে!',
+          body: `"${storyTitle}" এখন পাঠকদের জন্য লাইভ।`,
+          url: storyUrl,
+          tag: `story-pub-${row.id}`,
+        }).catch(() => {});
+      }
+    }
+
+    // Broadcast new story release to all other registered devices
+    const allTokens = await fsListAllFcmTokens(env, sa, accessToken, 500).catch(() => []);
+    const readerTokens = allTokens.filter((t) => !authorTokenSet.has(t.token));
+    if (readerTokens.length > 0) {
+      await sendFcmToTokens(env, sa, accessToken, readerTokens, {
+        title: 'নতুন গল্প প্রকাশিত হয়েছে!',
+        body: `${authorName}-এর "${storyTitle}" এখন পড়ুন গল্পঘরে।`,
+        url: storyUrl,
+        tag: `story-live-${row.id}`,
+      }).catch(() => {});
+    }
+
+    promoted += 1;
+  }
+
+  return { promoted };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1055,12 +1426,14 @@ export default {
     }
 
     if (url.pathname === '/health' && request.method === 'GET') {
+      const hasSa = Boolean(parseServiceAccount(env));
       return jsonResponse(
         {
           ok: true,
           service: 'golpoghor-securepay-worker',
           configured: Boolean(env.SECUREPAY_API_KEY),
-          autoApproveReady: Boolean(env.SECUREPAY_API_KEY && parseServiceAccount(env)),
+          autoApproveReady: Boolean(env.SECUREPAY_API_KEY && hasSa),
+          pushReady: hasSa,
         },
         200,
         corsHeaders
@@ -1096,9 +1469,16 @@ export default {
       if (url.pathname === '/start-trial' && request.method === 'POST') {
         return await handleStartTrial(request, env, corsHeaders);
       }
+      if (url.pathname === '/push/send' && request.method === 'POST') {
+        return await handlePushSend(request, env, corsHeaders);
+      }
       return jsonResponse({ ok: false, error: 'Not found' }, 404, corsHeaders);
     } catch {
-      return jsonResponse({ ok: false, error: 'Payment worker internal error' }, 500, corsHeaders);
+      return jsonResponse({ ok: false, error: 'Worker internal error' }, 500, corsHeaders);
     }
+  },
+
+  async scheduled(_event, env, ctx) {
+    ctx.waitUntil(publishDueScheduledStoriesCron(env).catch(() => {}));
   },
 };

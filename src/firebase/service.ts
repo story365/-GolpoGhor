@@ -20,6 +20,7 @@ import {
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, storage } from './config';
+import { sendPushViaWorker } from './pushApi';
 import type {
   AdPlacement,
   AppNotification,
@@ -431,6 +432,15 @@ export async function toggleFollowWriter(uid: string, targetUid: string, isFollo
         read: false,
         createdAt: serverTimestamp(),
       });
+      void sendPushViaWorker(null, {
+        mode: 'user',
+        targetUserId: targetUid,
+        type: 'follow',
+        title: 'নতুন অনুসারী পেয়েছেন!',
+        body: 'একজন পাঠক আপনাকে ফলো করা শুরু করেছেন।',
+        url: '/?view=studio',
+        tag: `follow-${uid}`,
+      });
     } catch {
       // Non-blocking notification
     }
@@ -469,6 +479,15 @@ export async function addStoryComment(storyId: string, uid: string, name: string
           linkId: storyId,
           read: false,
           createdAt: serverTimestamp(),
+        });
+        void sendPushViaWorker(null, {
+          mode: 'user',
+          targetUserId: s.authorId,
+          type: 'comment',
+          title: 'আপনার গল্পে নতুন মন্তব্য!',
+          body: `${name.slice(0, 80)} "${s.title}" গল্পে মন্তব্য করেছেন: ${text.slice(0, 120)}`,
+          url: `/?story=${encodeURIComponent(storyId)}`,
+          tag: `comment-${storyId}`,
         });
       }
     }
@@ -633,6 +652,15 @@ export async function sendDirectMessage(
         linkView: 'community',
         read: false,
         createdAt: serverTimestamp(),
+      });
+      void sendPushViaWorker(null, {
+        mode: 'user',
+        targetUserId: recipientUid,
+        type: 'message',
+        title: `${sender.name.slice(0, 80)} আপনাকে মেসেজ পাঠিয়েছেন`,
+        body: text.slice(0, 140),
+        url: '/?view=community',
+        tag: `dm-${threadId}`,
       });
     } catch {
       // Non-blocking notification

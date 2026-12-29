@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Bell, BellOff, BellRing, CheckCheck, RefreshCw } from 'lucide-react';
+import { Bell, BellOff, BellRing, CheckCheck, RefreshCw, Send } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { markAllNotificationsRead, markNotificationRead } from '../../firebase/service';
 import {
@@ -9,6 +9,7 @@ import {
   isLocalPushEnabled,
   type PushAvailability,
 } from '../../firebase/messaging';
+import { sendPushViaWorker } from '../../firebase/pushApi';
 import { formatStoryDate, sortNotificationsNewestFirst } from '../../utils/storyUtils';
 import type { AppNotification } from '../../types';
 
@@ -43,6 +44,7 @@ export const NotificationsView: React.FC = () => {
   const [pushInfo, setPushInfo] = useState<PushAvailability | null>(null);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [testBusy, setTestBusy] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -78,6 +80,31 @@ export const NotificationsView: React.FC = () => {
       }
     } finally {
       setPushBusy(false);
+    }
+  };
+
+  const handleTestPush = async () => {
+    if (!user) return openAuthModal('login');
+    setTestBusy(true);
+    try {
+      const res = await sendPushViaWorker(settings.paymentWorkerUrl, {
+        mode: 'user',
+        targetUserId: user.uid,
+        type: 'test',
+        title: 'গল্পঘর — টেস্ট পুশ',
+        body: 'দারুণ! আপনার ডিভাইসে Cloudflare → FCM পুশ নোটিফিকেশন ঠিকমতো কাজ করছে।',
+        url: '/?view=notifications',
+        tag: 'gg-test-push',
+      });
+      if (res.ok && (res.sent || 0) > 0) {
+        notify(`টেস্ট পুশ পাঠানো হয়েছে (${res.sent}টি ডিভাইসে)!`, 'success');
+      } else if (res.ok) {
+        notify('কোনো সক্রিয় পুশ টোকেন পাওয়া যায়নি। "বন্ধ করুন" চেপে আবার "পুশ চালু করুন"।', 'warning');
+      } else {
+        notify(res.error || 'টেস্ট পুশ পাঠানো যায়নি।', 'error');
+      }
+    } finally {
+      setTestBusy(false);
     }
   };
 
@@ -222,22 +249,35 @@ export const NotificationsView: React.FC = () => {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          disabled={pushBusy || !pushInfo?.supported || pushInfo.permission === 'denied' || !pushInfo.vapidConfigured}
-          onClick={handleTogglePush}
-          className={`px-4 py-2 rounded-xl text-xs font-semibold shrink-0 whitespace-nowrap disabled:opacity-50 ${
-            pushEnabled && pushInfo?.permission === 'granted'
-              ? 'border border-[var(--gg-line)] bg-[var(--gg-paper)] text-[var(--gg-ink)]'
-              : 'bg-[var(--gg-brand)] text-white'
-          }`}
-        >
-          {pushBusy
-            ? 'অপেক্ষা করুন…'
-            : pushEnabled && pushInfo?.permission === 'granted'
-              ? 'বন্ধ করুন'
-              : 'পুশ চালু করুন'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {pushEnabled && pushInfo?.permission === 'granted' && (
+            <button
+              type="button"
+              disabled={testBusy}
+              onClick={handleTestPush}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+            >
+              <Send className="w-3.5 h-3.5" aria-hidden="true" />
+              {testBusy ? 'পাঠানো হচ্ছে…' : 'টেস্ট পুশ'}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={pushBusy || !pushInfo?.supported || pushInfo.permission === 'denied' || !pushInfo.vapidConfigured}
+            onClick={handleTogglePush}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap disabled:opacity-50 ${
+              pushEnabled && pushInfo?.permission === 'granted'
+                ? 'border border-[var(--gg-line)] bg-[var(--gg-paper)] text-[var(--gg-ink)]'
+                : 'bg-[var(--gg-brand)] text-white'
+            }`}
+          >
+            {pushBusy
+              ? 'অপেক্ষা করুন…'
+              : pushEnabled && pushInfo?.permission === 'granted'
+                ? 'বন্ধ করুন'
+                : 'পুশ চালু করুন'}
+          </button>
+        </div>
       </section>
 
       <div className="divide-y divide-[var(--gg-line)] rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] overflow-hidden">

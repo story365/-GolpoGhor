@@ -26,7 +26,11 @@ import { ConfirmDialog, Modal } from './components/ui/Modal';
 import { isActivePremium, isNewerVersion, isSafeHttpUrl, isStaffRole } from './utils/storyUtils';
 import { APP_VERSION } from './firebase/config';
 import { verifyGatewayPayment } from './firebase/paymentApi';
-import { listenForegroundPush } from './firebase/messaging';
+import {
+  enableBackgroundPush,
+  isLocalPushEnabled,
+  listenForegroundPush,
+} from './firebase/messaging';
 
 const DISMISSED_NOTICE_KEY = 'gg_dismissed_notice_id';
 
@@ -127,6 +131,15 @@ const AppShell: React.FC = () => {
       void refreshNotifications();
     });
   }, [user?.uid, notify, refreshNotifications]);
+
+  // Auto-sync FCM token after login if user already granted notification permission earlier
+  useEffect(() => {
+    if (!user?.uid || !settings.fcmVapidKey) return;
+    if (typeof window === 'undefined' || !('Notification' in window)) return;
+    if (Notification.permission !== 'granted') return;
+    if (isLocalPushEnabled(user.uid)) return;
+    void enableBackgroundPush(user.uid, settings.fcmVapidKey);
+  }, [user?.uid, settings.fcmVapidKey]);
 
   const showNoticeModal = !!(
     settings.noticeActive &&

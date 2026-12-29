@@ -41,6 +41,7 @@ import {
   verifyWriterAdmin,
 } from '../../firebase/service';
 import { checkGatewayWorkerHealth, verifyGatewayPayment } from '../../firebase/paymentApi';
+import { sendPushViaWorker } from '../../firebase/pushApi';
 import type {
   AdPlacement,
   AuditLog,
@@ -664,6 +665,17 @@ export const AdminPanelView: React.FC = () => {
                               type="button"
                               onClick={async () => {
                                 await moderateStoryAdmin(s.id, 'published', '', profile);
+                                if (s.authorId) {
+                                  void sendPushViaWorker(settings.paymentWorkerUrl, {
+                                    mode: 'user',
+                                    targetUserId: s.authorId,
+                                    type: 'moderation',
+                                    title: 'আপনার লেখা প্রকাশিত হয়েছে!',
+                                    body: `"${s.title}" এখন পাঠকদের জন্য প্রকাশিত হয়েছে।`,
+                                    url: `/?story=${encodeURIComponent(s.id)}`,
+                                    tag: `story-pub-${s.id}`,
+                                  });
+                                }
                                 notify('গল্পটি প্রকাশিত হয়েছে।', 'success');
                                 void loadAll();
                               }}
@@ -683,6 +695,17 @@ export const AdminPanelView: React.FC = () => {
                                 });
                                 if (note === null) return;
                                 await moderateStoryAdmin(s.id, 'rejected', note, profile);
+                                if (s.authorId) {
+                                  void sendPushViaWorker(settings.paymentWorkerUrl, {
+                                    mode: 'user',
+                                    targetUserId: s.authorId,
+                                    type: 'moderation',
+                                    title: 'আপনার লেখাটি রিজেক্ট করা হয়েছে',
+                                    body: `"${s.title}" প্রকাশিত হয়নি।${note.trim() ? ` কারণ: ${note.trim()}` : ''}`,
+                                    url: '/?view=studio',
+                                    tag: `story-rej-${s.id}`,
+                                  });
+                                }
                                 notify('গল্পটি রিজেক্ট করা হয়েছে।', 'info');
                                 void loadAll();
                               }}
@@ -698,6 +721,17 @@ export const AdminPanelView: React.FC = () => {
                               type="button"
                               onClick={async () => {
                                 await moderateStoryAdmin(s.id, 'published', '', profile);
+                                if (s.authorId) {
+                                  void sendPushViaWorker(settings.paymentWorkerUrl, {
+                                    mode: 'user',
+                                    targetUserId: s.authorId,
+                                    type: 'moderation',
+                                    title: 'আপনার লেখা প্রকাশিত হয়েছে!',
+                                    body: `"${s.title}" এখন পাঠকদের জন্য প্রকাশিত হয়েছে।`,
+                                    url: `/?story=${encodeURIComponent(s.id)}`,
+                                    tag: `story-pub-${s.id}`,
+                                  });
+                                }
                                 notify('সিডিউল করা গল্পটি এখন প্রকাশিত হয়েছে।', 'success');
                                 void loadAll();
                               }}
@@ -1631,14 +1665,40 @@ export const AdminPanelView: React.FC = () => {
                 }
                 setBusyKey('broadcast');
                 try {
+                  const titleText = bcTitle.trim();
+                  const bodyText = bcBody.trim();
                   await sendBroadcastNotification(recipients, {
                     type: 'announcement',
-                    title: bcTitle.trim(),
-                    body: bcBody.trim(),
+                    title: titleText,
+                    body: bodyText,
                   });
+                  const pushRes = await sendPushViaWorker(
+                    settings.paymentWorkerUrl,
+                    bcAudience === 'all'
+                      ? {
+                          mode: 'broadcast',
+                          title: titleText,
+                          body: bodyText,
+                          url: '/?view=notifications',
+                          tag: 'gg-broadcast',
+                        }
+                      : {
+                          mode: 'users',
+                          targetUserIds: recipients,
+                          title: titleText,
+                          body: bodyText,
+                          url: '/?view=notifications',
+                          tag: 'gg-writers',
+                        }
+                  );
                   setBcTitle('');
                   setBcBody('');
-                  notify(`${recipients.length} জন ব্যবহারকারীর কাছে নোটিফিকেশন পাঠানো হয়েছে।`, 'success');
+                  notify(
+                    pushRes.ok && (pushRes.sent || 0) > 0
+                      ? `${recipients.length} জন ব্যবহারকারীর কাছে নোটিফিকেশন ও ${pushRes.sent}টি ডিভাইসে পুশ পাঠানো হয়েছে।`
+                      : `${recipients.length} জন ব্যবহারকারীর কাছে নোটিফিকেশন পাঠানো হয়েছে।`,
+                    'success'
+                  );
                 } catch (err) {
                   notify(friendlyFirebaseError(err), 'error');
                 } finally {
