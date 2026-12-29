@@ -1,4 +1,4 @@
-const CACHE_VERSION = "golpoghor-v2.0.17";
+const CACHE_VERSION = "golpoghor-v2.0.18";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 

@@ -137,6 +137,58 @@ export async function enableBackgroundPush(
     };
   }
 
+  const formatPushError = (stage: 'sw' | 'token' | 'firestore', err: unknown): string => {
+    const e = err as { code?: string; name?: string; message?: string } | null;
+    const rawCode = String(e?.code || e?.name || '').trim();
+    const msg = String(e?.message || '').toLowerCase();
+    const codeLabel = rawCode ? ` [${rawCode.slice(0, 60)}]` : '';
+
+    if (stage === 'firestore') {
+      if (rawCode === 'permission-denied') {
+        return `Firestore rules-এ fcmTokens সেভ করার অনুমতি নেই। Firebase Console-এ নতুন firestore.rules Publish করুন।${codeLabel}`;
+      }
+      return `পুশ টোকেন ডাটাবেজে সেভ করা যায়নি।${codeLabel}`;
+    }
+
+    if (stage === 'sw') {
+      return `Service Worker চালু করা যায়নি। পেজ রিফ্রেশ করে আবার চেষ্টা করুন।${codeLabel}`;
+    }
+
+    if (
+      rawCode === 'AbortError' ||
+      msg.includes('push service error') ||
+      msg.includes('registration failed')
+    ) {
+      return `এই ব্রাউজার বা নেটওয়ার্ক থেকে Google Push Service ব্লক করা আছে (AdBlock/VPN/বিকল্প ব্রাউজার)। Chrome ব্যবহার করুন অথবা Brave হলে "Use Google services for push messaging" চালু করুন।${codeLabel}`;
+    }
+    if (rawCode === 'messaging/token-subscribe-failed' || msg.includes('applicationserverkey') || msg.includes('vapid')) {
+      return `VAPID Key বা FCM রেজিস্ট্রেশনে সমস্যা হয়েছে। Admin Settings-এর VAPID Key Firebase Cloud Messaging থেকে যাচাই করুন।${codeLabel}`;
+    }
+    if (rawCode === 'messaging/failed-service-worker-registration') {
+      return `Service Worker রেজিস্ট্রেশন ব্যর্থ হয়েছে। পেজটি একবার রিফ্রেশ করে আবার চেষ্টা করুন।${codeLabel}`;
+    }
+    if (msg.includes('api key') || rawCode.includes('installations')) {
+      return `Firebase Cloud Messaging API বা Web API Key রেস্ট্রিকশনে সমস্যা হচ্ছে।${codeLabel}`;
+    }
+    return `পুশ নোটিফিকেশন চালু করা যায়নি।${codeLabel}`;
+  };
+
+  let swReg: ServiceWorkerRegistration;
+  try {
+    const existingReg = await navigator.serviceWorker.getRegistration('/');
+    if (!existingReg) {
+      await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
+    }
+    swReg = await navigator.serviceWorker.ready;
+  } catch (err) {
+    return {
+      ok: false,
+      reason: 'error',
+      message: formatPushError('sw', err),
+    };
+  }
+
+  let token = '';
   try {
     const messaging = await getMessagingInstance();
     if (!messaging) {
@@ -147,15 +199,30 @@ export async function enableBackgroundPush(
       };
     }
 
-    const registration =
-      (await navigator.serviceWorker.getRegistration('/')) ||
-      (await navigator.serviceWorker.register('/sw.js', { scope: '/' }));
-    await navigator.serviceWorker.ready;
+    try {
+      token = await getToken(messaging, {
+        vapidKey,
+        serviceWorkerRegistration: swReg,
+      });
+    } catch (firstErr) {
+      const fe = firstErr as { name?: string; code?: string; message?: string } | null;
+      const feText = `${fe?.name || ''} ${fe?.code || ''} ${fe?.message || ''}`.toLowerCase();
+      const shouldResetSub =
+        feText.includes('invalidstateerror') ||
+        feText.includes('applicationserverkey') ||
+        feText.includes('subscription') ||
+        feText.includes('token-subscribe-failed');
+      if (!shouldResetSub) throw firstErr;
+      const oldSub = await swReg.pushManager?.getSubscription().catch(() => null);
+      if (oldSub) {
+        await oldSub.unsubscribe().catch(() => {});
+      }
+      token = await getToken(messaging, {
+        vapidKey,
+        serviceWorkerRegistration: swReg,
+      });
+    }
 
-    const token = await getToken(messaging, {
-      vapidKey,
-      serviceWorkerRegistration: registration,
-    });
     if (!token) {
       return {
         ok: false,
@@ -163,7 +230,15 @@ export async function enableBackgroundPush(
         message: 'পুশ টোকেন পাওয়া যায়নি। আবার চেষ্টা করুন।',
       };
     }
+  } catch (err) {
+    return {
+      ok: false,
+      reason: 'error',
+      message: formatPushError('token', err),
+    };
+  }
 
+  try {
     const tokenId = await computeTokenDocId(token);
     await setDoc(
       doc(db, 'users', uid, 'fcmTokens', tokenId),
@@ -180,11 +255,11 @@ export async function enableBackgroundPush(
       ok: true,
       message: 'পুশ নোটিফিকেশন চালু হয়েছে! এখন অ্যাপ বন্ধ থাকলেও নতুন আপডেট পাবেন।',
     };
-  } catch {
+  } catch (err) {
     return {
       ok: false,
       reason: 'error',
-      message: 'পুশ নোটিফিকেশন চালু করা যায়নি। Firestore rules ও VAPID Key যাচাই করুন।',
+      message: formatPushError('firestore', err),
     };
   }
 }

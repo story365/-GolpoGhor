@@ -45,6 +45,7 @@ export const NotificationsView: React.FC = () => {
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [testBusy, setTestBusy] = useState(false);
+  const [pushError, setPushError] = useState('');
 
   useEffect(() => {
     let mounted = true;
@@ -66,14 +67,18 @@ export const NotificationsView: React.FC = () => {
       if (pushEnabled && pushInfo?.permission === 'granted') {
         const res = await disableBackgroundPush(user.uid, settings.fcmVapidKey);
         setPushEnabled(false);
+        setPushError('');
         notify(res.message, 'info');
       } else {
+        setPushError('');
         const res = await enableBackgroundPush(user.uid, settings.fcmVapidKey);
         if (res.ok) {
           setPushEnabled(true);
+          setPushError('');
           notify(res.message, 'success');
         } else {
-          notify(res.message, res.reason === 'denied' ? 'warning' : 'info');
+          setPushError(res.message);
+          notify(res.message, res.reason === 'denied' ? 'warning' : 'error');
         }
         const refreshed = await getPushAvailability(settings.fcmVapidKey);
         setPushInfo(refreshed);
@@ -247,6 +252,11 @@ export const NotificationsView: React.FC = () => {
                         ? 'চালু আছে — অ্যাপ বন্ধ থাকলেও নতুন পর্ব ও আপডেটের নোটিফিকেশন পাবেন।'
                         : 'চালু করলে অ্যাপ বন্ধ থাকলেও নতুন পর্ব, মন্তব্য ও পেমেন্টের আপডেট সরাসরি পাবেন।'}
             </p>
+            {pushError && (
+              <p className="text-xs text-[var(--gg-danger)] mt-1.5 leading-relaxed break-words">
+                {pushError}
+              </p>
+            )}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
