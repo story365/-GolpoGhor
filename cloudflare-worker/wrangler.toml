@@ -1,0 +1,17 @@
+# Cloudflare Worker configuration for GolpoGhor (গল্পঘর)
+# Deployed automatically via GitHub Actions (.github/workflows/deploy-worker.yml)
+
+name = "golpoghor-pay"
+main = "worker.js"
+compatibility_date = "2026-12-23"
+
+# Preserve all Variables & Secrets configured in the Cloudflare Dashboard
+# (ALLOWED_ORIGINS, SECUREPAY_API_KEY, FIREBASE_SERVICE_ACCOUNT, GEMINI_API_KEY, etc.)
+keep_vars = true
+
+[observability]
+enabled = true
+
+# Auto-publish scheduled stories every 5 minutes (uses scheduled() handler in worker.js)
+[triggers]
+crons = ["*/5 * * * *"]
