@@ -149,9 +149,9 @@ html[lang="zh"] {
 }
 
 .gg-splash-backdrop {
-  background-color: #0e1f19;
+  background-color: #10131a;
   background-image:
-    radial-gradient(circle at 50% 38%, #1a4637 0%, #0e1f19 54%, #07110e 100%);
+    radial-gradient(circle at 50% 42%, rgba(213, 171, 96, 0.11) 0%, #151a24 38%, #10131a 74%);
 }
 
 .gg-splash-halo {
