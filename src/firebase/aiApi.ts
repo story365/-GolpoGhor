@@ -11,7 +11,16 @@ export type AiTask =
   | 'recommend'
   | 'chat'
   | 'translate_story'
-  | 'moderate_story';
+  | 'moderate_story'
+  | 'admin_support_reply'
+  | 'admin_report_triage'
+  | 'admin_daily_summary'
+  | 'admin_broadcast_writer'
+  | 'admin_featured_picker'
+  | 'admin_story_seo'
+  | 'admin_quality_score'
+  | 'admin_risk_analysis'
+  | 'admin_ad_copy';
 
 export interface AiCatalogItem {
   id: string;
@@ -43,6 +52,31 @@ export interface AiModerationResult {
   verdictLabel: string;
   summary: string;
   flags: string[];
+  qualityScore?: number;
+  originalityNote?: string;
+}
+
+export interface AiReportTriageResult {
+  verdict: 'genuine_violation' | 'needs_review' | 'likely_false';
+  verdictLabel: string;
+  summary: string;
+  recommendedAction: string;
+  draftReply: string;
+}
+
+export interface AiFeaturedSuggestion {
+  storyId: string;
+  title: string;
+  reason: string;
+  seoTitle: string;
+  metaDescription: string;
+  tags: string[];
+}
+
+export interface AiAdCopySuggestion {
+  headline: string;
+  cta: string;
+  placementTip: string;
 }
 
 export interface AiResponsePayload {
@@ -65,6 +99,24 @@ export interface AiResponsePayload {
   riskLevel?: 'safe' | 'caution' | 'high';
   verdictLabel?: string;
   flags?: string[];
+  // Admin AI fields
+  draftReply?: string;
+  verdict?: 'genuine_violation' | 'needs_review' | 'likely_false';
+  recommendedAction?: string;
+  priorities?: string[];
+  broadcastTitle?: string;
+  broadcastBody?: string;
+  featuredPicks?: AiFeaturedSuggestion[];
+  seoTitle?: string;
+  metaDescription?: string;
+  qualityScore?: number;
+  originalityNote?: string;
+  strengths?: string[];
+  issues?: string[];
+  recommendation?: 'approve' | 'review' | 'reject';
+  riskSummary?: string;
+  recommendedChecks?: string[];
+  adIdeas?: AiAdCopySuggestion[];
 }
 
 export function buildAiCatalog(stories: Story[], maxItems = 35): AiCatalogItem[] {
@@ -107,6 +159,20 @@ export async function callAiViaWorker(
     prompt?: string;
     catalog?: AiCatalogItem[];
     history?: AiChatTurn[];
+    // Admin AI payload fields
+    userName?: string;
+    reportTargetType?: string;
+    reportReason?: string;
+    reportDetails?: string;
+    metrics?: Record<string, unknown>;
+    topic?: string;
+    audience?: string;
+    placementLabel?: string;
+    placementSize?: string;
+    candidates?: Array<Record<string, unknown>>;
+    riskSignals?: Array<Record<string, unknown>>;
+    localQualityHint?: Record<string, unknown>;
+    focus?: 'dashboard' | 'audit';
   }
 ): Promise<AiResponsePayload> {
   const base = resolvePushWorkerBase(workerUrl);

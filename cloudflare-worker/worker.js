@@ -1430,6 +1430,15 @@ const AI_TASK_TIER = {
   chat: 'free',
   translate_story: 'free',
   moderate_story: 'staff',
+  admin_support_reply: 'staff',
+  admin_report_triage: 'staff',
+  admin_quality_score: 'staff',
+  admin_daily_summary: 'admin',
+  admin_broadcast_writer: 'admin',
+  admin_featured_picker: 'admin',
+  admin_story_seo: 'admin',
+  admin_risk_analysis: 'admin',
+  admin_ad_copy: 'admin',
 };
 
 const ALLOWED_TRANSLATE_LANGS = new Set([
@@ -1622,6 +1631,9 @@ async function handleAi(request, env, corsHeaders) {
   const isAdmin = role === 'admin' || role === 'super_admin';
   const isStaff = isAdmin || role === 'moderator' || role === 'support';
 
+  if (requiredTier === 'admin' && !isAdmin) {
+    return jsonResponse({ ok: false, error: 'এই AI ফিচারটি শুধু অ্যাডমিনদের জন্য।' }, 403, corsHeaders);
+  }
   if (requiredTier === 'staff' && !isStaff) {
     return jsonResponse({ ok: false, error: 'এই AI ফিচারটি শুধু অ্যাডমিন ও মডারেটরদের জন্য।' }, 403, corsHeaders);
   }
@@ -1946,6 +1958,436 @@ async function handleAi(request, env, corsHeaders) {
       200,
       corsHeaders
     );
+  }
+
+  if (task === 'admin_support_reply') {
+    const userMsg = String(body?.text || '').trim().slice(0, 2000);
+    const userName = String(body?.userName || 'ব্যবহারকারী').trim().slice(0, 80);
+    if (userMsg.length < 3) {
+      return jsonResponse({ ok: false, error: 'সাপোর্ট মেসেজ পাওয়া যায়নি।' }, 400, corsHeaders);
+    }
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction:
+        'You are the courteous, solution-oriented support lead for GolpoGhor (গল্পঘর). Draft a concise, empathetic reply (2 to 4 sentences) in the SAME language as the user message (mostly Bengali or English). Do NOT promise refunds, secret account resets, or expose internal keys/policies. Return only the draft reply text with no quotes or preamble.',
+      input: `User name: ${userName}\nUser message:\n${userMsg}`,
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    return jsonResponse({ ok: true, task, draftReply: aiRes.text.slice(0, 1200) }, 200, corsHeaders);
+  }
+
+  if (task === 'admin_report_triage') {
+    const targetType = String(body?.reportTargetType || 'story').trim().slice(0, 40);
+    const reason = String(body?.reportReason || '').trim().slice(0, 200);
+    const details = String(body?.reportDetails || '').trim().slice(0, 1500);
+    if (!reason && !details) {
+      return jsonResponse({ ok: false, error: 'রিপোর্টের তথ্য পাওয়া যায়নি।' }, 400, corsHeaders);
+    }
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction:
+        'You assist moderators of GolpoGhor (গল্পঘর) with triaging content reports. Assess whether the report indicates a genuine policy violation, needs manual review, or is likely a false/weak report. Respond strictly as JSON in concise Bengali.',
+      input: `Target type: ${targetType}\nReason: ${reason}\nDetails: ${details || '(none)'}`,
+      responseFormat: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            verdict: { type: 'string', enum: ['genuine_violation', 'needs_review', 'likely_false'] },
+            verdictLabel: { type: 'string' },
+            summary: { type: 'string' },
+            recommendedAction: { type: 'string' },
+            draftReply: { type: 'string' },
+          },
+          required: ['verdict', 'verdictLabel', 'summary', 'recommendedAction', 'draftReply'],
+        },
+      },
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    const parsed = parseAiJson(aiRes.text, {
+      verdict: 'needs_review',
+      verdictLabel: 'ম্যানুয়াল রিভিউ প্রয়োজন',
+      summary: 'AI থেকে পূর্ণাঙ্গ বিশ্লেষণ পাওয়া যায়নি।',
+      recommendedAction: 'রিপোর্টকৃত কনটেন্টটি সরাসরি পরীক্ষা করুন।',
+      draftReply: 'আপনার রিপোর্টের জন্য ধন্যবাদ। আমাদের টিম বিষয়টি পর্যালোচনা করছে।',
+    });
+    const verdict = ['genuine_violation', 'needs_review', 'likely_false'].includes(parsed?.verdict)
+      ? parsed.verdict
+      : 'needs_review';
+    return jsonResponse(
+      {
+        ok: true,
+        task,
+        verdict,
+        verdictLabel: String(parsed?.verdictLabel || 'ম্যানুয়াল রিভিউ প্রয়োজন').trim().slice(0, 80),
+        summary: String(parsed?.summary || '').trim().slice(0, 500),
+        recommendedAction: String(parsed?.recommendedAction || '').trim().slice(0, 260),
+        draftReply: String(parsed?.draftReply || '').trim().slice(0, 600),
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  if (task === 'admin_daily_summary') {
+    const rawMetrics = body?.metrics && typeof body.metrics === 'object' ? body.metrics : {};
+    const focus = body?.focus === 'audit' ? 'audit' : 'dashboard';
+    const safeMetrics = {
+      totalUsers: Number(rawMetrics.totalUsers) || 0,
+      writers: Number(rawMetrics.writers) || 0,
+      verifiedWriters: Number(rawMetrics.verifiedWriters) || 0,
+      bannedUsers: Number(rawMetrics.bannedUsers) || 0,
+      totalStories: Number(rawMetrics.totalStories) || 0,
+      publishedStories: Number(rawMetrics.publishedStories) || 0,
+      pendingStories: Number(rawMetrics.pendingStories) || 0,
+      rejectedStories: Number(rawMetrics.rejectedStories) || 0,
+      hiddenStories: Number(rawMetrics.hiddenStories) || 0,
+      totalReads: Number(rawMetrics.totalReads) || 0,
+      pendingReports: Number(rawMetrics.pendingReports) || 0,
+      unreadSupport: Number(rawMetrics.unreadSupport) || 0,
+      verifiedRevenue: Number(rawMetrics.verifiedRevenue) || 0,
+      pendingTransactions: Number(rawMetrics.pendingTransactions) || 0,
+      failedTransactions: Number(rawMetrics.failedTransactions) || 0,
+      pendingWithdrawals: Number(rawMetrics.pendingWithdrawals) || 0,
+      recentAuditActions: Array.isArray(rawMetrics.recentAuditActions)
+        ? rawMetrics.recentAuditActions.slice(0, 12).map((x) => String(x || '').slice(0, 120))
+        : [],
+    };
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction:
+        focus === 'audit'
+          ? 'You are an operations analyst for GolpoGhor (গল্পঘর). Summarize the recent admin audit activity in 3 to 4 crisp Bengali lines and highlight up to 3 notable checks or priorities. Respond strictly as JSON.'
+          : 'You are an operations analyst for GolpoGhor (গল্পঘর). Write a crisp 3 to 4 sentence Bengali executive briefing summarizing platform health and up to 3 prioritized admin actions to take right now. Respond strictly as JSON.',
+      input: JSON.stringify(safeMetrics),
+      responseFormat: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            summary: { type: 'string' },
+            priorities: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['summary', 'priorities'],
+        },
+      },
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    const parsed = parseAiJson(aiRes.text, { summary: '', priorities: [] });
+    return jsonResponse(
+      {
+        ok: true,
+        task,
+        summary: String(parsed?.summary || '').trim().slice(0, 700),
+        priorities: Array.isArray(parsed?.priorities)
+          ? parsed.priorities.map((p) => String(p || '').trim().slice(0, 180)).filter(Boolean).slice(0, 4)
+          : [],
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  if (task === 'admin_broadcast_writer') {
+    const topic = String(body?.topic || '').trim().slice(0, 260);
+    const audience = body?.audience === 'writers' ? 'writers' : 'all readers and writers';
+    const targetLang = ALLOWED_TRANSLATE_LANGS.has(String(body?.targetLang || 'বাংলা').trim())
+      ? String(body?.targetLang || 'বাংলা').trim()
+      : 'বাংলা';
+    if (topic.length < 3) {
+      return jsonResponse({ ok: false, error: 'নোটিফিকেশনের বিষয় সংক্ষেপে লিখুন।' }, 400, corsHeaders);
+    }
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction: `You write warm, engaging push/in-app announcements for GolpoGhor (গল্পঘর). Write a concise catchy title (max 60 chars) and short body (max 180 chars) strictly in ${targetLang}. Avoid spammy ALL CAPS or fake urgency. Respond strictly as JSON.`,
+      input: `Audience: ${audience}\nTopic: ${topic}\nLanguage: ${targetLang}`,
+      responseFormat: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            broadcastTitle: { type: 'string' },
+            broadcastBody: { type: 'string' },
+          },
+          required: ['broadcastTitle', 'broadcastBody'],
+        },
+      },
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    const parsed = parseAiJson(aiRes.text, { broadcastTitle: '', broadcastBody: '' });
+    return jsonResponse(
+      {
+        ok: true,
+        task,
+        targetLang,
+        broadcastTitle: String(parsed?.broadcastTitle || '').trim().slice(0, 100),
+        broadcastBody: String(parsed?.broadcastBody || '').trim().slice(0, 280),
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  if (task === 'admin_featured_picker') {
+    const rawCandidates = Array.isArray(body?.candidates) ? body.candidates.slice(0, 25) : [];
+    const candidates = rawCandidates
+      .filter((c) => c && SAFE_ID_RE.test(String(c.id || '')))
+      .map((c) => ({
+        id: String(c.id).trim(),
+        title: String(c.title || '').slice(0, 120),
+        author: String(c.author || '').slice(0, 80),
+        category: String(c.category || '').slice(0, 40),
+        lang: String(c.lang || 'বাংলা').slice(0, 24),
+        summary: String(c.summary || '').slice(0, 220),
+        reads: Number(c.reads) || 0,
+        likes: Number(c.likes) || 0,
+        featured: Boolean(c.featured),
+      }));
+    if (candidates.length === 0) {
+      return jsonResponse({ ok: true, task, featuredPicks: [] }, 200, corsHeaders);
+    }
+    const allowedIds = new Map(candidates.map((c) => [c.id, c.title]));
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction:
+        'You are the chief editor and SEO strategist for GolpoGhor (গল্পঘর). Select up to 4 published stories from the provided candidates that deserve to be featured on the homepage. NEVER invent IDs. For each pick provide a short Bengali reason, SEO meta title (max 65 chars), meta description (max 155 chars), and 4 relevant tags. Respond strictly as JSON.',
+      input: JSON.stringify(candidates),
+      responseFormat: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            featuredPicks: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  storyId: { type: 'string' },
+                  reason: { type: 'string' },
+                  seoTitle: { type: 'string' },
+                  metaDescription: { type: 'string' },
+                  tags: { type: 'array', items: { type: 'string' } },
+                },
+                required: ['storyId', 'reason', 'seoTitle', 'metaDescription', 'tags'],
+              },
+            },
+          },
+          required: ['featuredPicks'],
+        },
+      },
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    const parsed = parseAiJson(aiRes.text, { featuredPicks: [] });
+    const featuredPicks = Array.isArray(parsed?.featuredPicks)
+      ? parsed.featuredPicks
+          .filter((p) => p && allowedIds.has(String(p.storyId || '').trim()))
+          .map((p) => {
+            const id = String(p.storyId).trim();
+            return {
+              storyId: id,
+              title: allowedIds.get(id) || '',
+              reason: String(p.reason || '').trim().slice(0, 240),
+              seoTitle: String(p.seoTitle || '').trim().slice(0, 100),
+              metaDescription: String(p.metaDescription || '').trim().slice(0, 200),
+              tags: Array.isArray(p.tags)
+                ? p.tags.map((t) => String(t || '').replace(/,/g, '').trim().slice(0, 32)).filter(Boolean).slice(0, 6)
+                : [],
+            };
+          })
+          .slice(0, 4)
+      : [];
+    return jsonResponse({ ok: true, task, featuredPicks }, 200, corsHeaders);
+  }
+
+  if (task === 'admin_story_seo') {
+    if (storyBody.length < 20 && storyTitle.length < 2) {
+      return jsonResponse({ ok: false, error: 'SEO তৈরির জন্য গল্পের তথ্য পাওয়া যায়নি।' }, 400, corsHeaders);
+    }
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction:
+        'You are an SEO editor for GolpoGhor (গল্পঘর). Generate a clean, click-worthy (non-clickbait) SEO title (max 65 chars), a concise spoiler-free meta description (max 155 chars), and 5 search-friendly tags in the same language as the story. Respond strictly as JSON.',
+      input: `Title: ${storyTitle}\nCategory: ${category}\nLanguage: ${lang}\nExcerpt:\n${storyBody.slice(0, 6000)}`,
+      responseFormat: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            seoTitle: { type: 'string' },
+            metaDescription: { type: 'string' },
+            tags: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['seoTitle', 'metaDescription', 'tags'],
+        },
+      },
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    const parsed = parseAiJson(aiRes.text, { seoTitle: '', metaDescription: '', tags: [] });
+    return jsonResponse(
+      {
+        ok: true,
+        task,
+        seoTitle: String(parsed?.seoTitle || storyTitle).trim().slice(0, 100),
+        metaDescription: String(parsed?.metaDescription || '').trim().slice(0, 200),
+        tags: Array.isArray(parsed?.tags)
+          ? parsed.tags.map((t) => String(t || '').replace(/,/g, '').trim().slice(0, 32)).filter(Boolean).slice(0, 6)
+          : [],
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  if (task === 'admin_quality_score') {
+    if (storyBody.length < 5 && storyTitle.length < 2) {
+      return jsonResponse({ ok: false, error: 'কোয়ালিটি যাচাই করার মতো লেখা পাওয়া যায়নি।' }, 400, corsHeaders);
+    }
+    const hint = body?.localQualityHint && typeof body.localQualityHint === 'object' ? body.localQualityHint : {};
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction:
+        'You are a literary quality reviewer for GolpoGhor (গল্পঘর). Evaluate the submission for copy-paste repetition, gibberish/spam, completeness, readability, and literary coherence. Provide a score from 1 to 10 (10 = excellent original writing, 1-3 = obvious spam/junk/copy-paste), short Bengali originality note, up to 3 strengths, up to 4 issues, and recommendation (approve, review, reject). Respond strictly as JSON.',
+      input: `Title: ${storyTitle}\nCategory: ${category}\nLanguage: ${lang}\nAutomated repetition stats: ${JSON.stringify({
+        wordCount: Number(hint.wordCount) || 0,
+        duplicateLineRatio: Number(hint.duplicateLineRatio) || 0,
+        repeatedWordRatio: Number(hint.repeatedWordRatio) || 0,
+      })}\nBody:\n${storyBody.slice(0, 10000)}`,
+      responseFormat: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            qualityScore: { type: 'number' },
+            originalityNote: { type: 'string' },
+            strengths: { type: 'array', items: { type: 'string' } },
+            issues: { type: 'array', items: { type: 'string' } },
+            recommendation: { type: 'string', enum: ['approve', 'review', 'reject'] },
+          },
+          required: ['qualityScore', 'originalityNote', 'strengths', 'issues', 'recommendation'],
+        },
+      },
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    const parsed = parseAiJson(aiRes.text, {
+      qualityScore: 5,
+      originalityNote: 'ম্যানুয়াল রিভিউ প্রয়োজন।',
+      strengths: [],
+      issues: [],
+      recommendation: 'review',
+    });
+    const rawScore = Number(parsed?.qualityScore);
+    const qualityScore = Number.isFinite(rawScore) ? Math.max(1, Math.min(10, Math.round(rawScore))) : 5;
+    const recommendation = ['approve', 'review', 'reject'].includes(parsed?.recommendation)
+      ? parsed.recommendation
+      : 'review';
+    return jsonResponse(
+      {
+        ok: true,
+        task,
+        qualityScore,
+        originalityNote: String(parsed?.originalityNote || '').trim().slice(0, 320),
+        strengths: Array.isArray(parsed?.strengths)
+          ? parsed.strengths.map((x) => String(x || '').trim().slice(0, 140)).filter(Boolean).slice(0, 4)
+          : [],
+        issues: Array.isArray(parsed?.issues)
+          ? parsed.issues.map((x) => String(x || '').trim().slice(0, 140)).filter(Boolean).slice(0, 5)
+          : [],
+        recommendation,
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  if (task === 'admin_risk_analysis') {
+    const rawSignals = Array.isArray(body?.riskSignals) ? body.riskSignals.slice(0, 20) : [];
+    const safeSignals = rawSignals.map((s) => ({
+      severity: String(s?.severity || 'low').slice(0, 10),
+      category: String(s?.category || 'user').slice(0, 12),
+      title: String(s?.title || '').slice(0, 120),
+      detail: String(s?.detail || '').slice(0, 200),
+    }));
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction:
+        'You are a trust and safety analyst for GolpoGhor (গল্পঘর). Review these automated payment and user anomaly signals and write a crisp Bengali risk summary plus up to 4 practical verification steps. Never accuse users unfairly—advise manual verification before bans. Respond strictly as JSON.',
+      input: safeSignals.length ? JSON.stringify(safeSignals) : 'No automated anomaly signals were triggered.',
+      responseFormat: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            riskSummary: { type: 'string' },
+            recommendedChecks: { type: 'array', items: { type: 'string' } },
+          },
+          required: ['riskSummary', 'recommendedChecks'],
+        },
+      },
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    const parsed = parseAiJson(aiRes.text, { riskSummary: '', recommendedChecks: [] });
+    return jsonResponse(
+      {
+        ok: true,
+        task,
+        riskSummary: String(parsed?.riskSummary || '').trim().slice(0, 600),
+        recommendedChecks: Array.isArray(parsed?.recommendedChecks)
+          ? parsed.recommendedChecks.map((x) => String(x || '').trim().slice(0, 180)).filter(Boolean).slice(0, 4)
+          : [],
+      },
+      200,
+      corsHeaders
+    );
+  }
+
+  if (task === 'admin_ad_copy') {
+    const topic = String(body?.topic || '').trim().slice(0, 220);
+    const placementLabel = String(body?.placementLabel || 'হোম ব্যানার').trim().slice(0, 80);
+    const placementSize = String(body?.placementSize || '').trim().slice(0, 40);
+    const targetLang = ALLOWED_TRANSLATE_LANGS.has(String(body?.targetLang || 'বাংলা').trim())
+      ? String(body?.targetLang || 'বাংলা').trim()
+      : 'বাংলা';
+    if (topic.length < 3) {
+      return jsonResponse({ ok: false, error: 'বিজ্ঞাপনের বিষয় বা অফার সংক্ষেপে লিখুন।' }, 400, corsHeaders);
+    }
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction: `You are an advertising copywriter for GolpoGhor (গল্পঘর). Create exactly 3 concise, tasteful banner ad copy ideas strictly in ${targetLang} tailored for the given ad placement. Each idea needs a short headline (max 48 chars), punchy CTA (max 24 chars), and a 1-line placement/design tip. Respond strictly as JSON.`,
+      input: `Language: ${targetLang}\nOffer/Topic: ${topic}\nPlacement: ${placementLabel} (${placementSize || 'standard'})`,
+      responseFormat: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: {
+          type: 'object',
+          properties: {
+            adIdeas: {
+              type: 'array',
+              items: {
+                type: 'object',
+                properties: {
+                  headline: { type: 'string' },
+                  cta: { type: 'string' },
+                  placementTip: { type: 'string' },
+                },
+                required: ['headline', 'cta', 'placementTip'],
+              },
+            },
+          },
+          required: ['adIdeas'],
+        },
+      },
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    const parsed = parseAiJson(aiRes.text, { adIdeas: [] });
+    const adIdeas = Array.isArray(parsed?.adIdeas)
+      ? parsed.adIdeas
+          .map((item) => ({
+            headline: String(item?.headline || '').trim().slice(0, 90),
+            cta: String(item?.cta || '').trim().slice(0, 40),
+            placementTip: String(item?.placementTip || '').trim().slice(0, 180),
+          }))
+          .filter((item) => item.headline)
+          .slice(0, 3)
+      : [];
+    return jsonResponse({ ok: true, task, adIdeas }, 200, corsHeaders);
   }
 
   return jsonResponse({ ok: false, error: 'অসমর্থিত AI টাস্ক।' }, 400, corsHeaders);

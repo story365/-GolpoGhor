@@ -15,6 +15,7 @@ import {
   Star,
   Download,
   Upload,
+  Sparkles,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
@@ -42,7 +43,29 @@ import {
 } from '../../firebase/service';
 import { checkGatewayWorkerHealth, verifyGatewayPayment } from '../../firebase/paymentApi';
 import { sendPushViaWorker } from '../../firebase/pushApi';
-import { callAiViaWorker, type AiModerationResult } from '../../firebase/aiApi';
+import {
+  callAiViaWorker,
+  type AiFeaturedSuggestion,
+  type AiModerationResult,
+  type AiReportTriageResult,
+} from '../../firebase/aiApi';
+import {
+  buildAdminDailyMetrics,
+  buildFeaturedCandidateCatalog,
+  computeLocalQualitySignals,
+  detectPaymentAndUserRisks,
+} from '../../utils/adminAiUtils';
+import {
+  AdminAdCopyAiHelper,
+  AdminBroadcastAiWriter,
+  AdminDailyBriefCard,
+  AdminFeaturedAiModal,
+  AdminQualityModal,
+  AdminReportTriageModal,
+  AdminRiskAlertsCard,
+  AdminStorySeoModal,
+  type AdminQualityModalData,
+} from '../admin/AdminAiPanels';
 import type {
   AdPlacement,
   AuditLog,
@@ -137,6 +160,21 @@ export const AdminPanelView: React.FC = () => {
   const [workerHealth, setWorkerHealth] = useState<{ ok: boolean; configured: boolean; autoApproveReady: boolean } | null>(null);
   const [aiModBusyId, setAiModBusyId] = useState<string | null>(null);
   const [aiModResult, setAiModResult] = useState<(AiModerationResult & { storyTitle: string }) | null>(null);
+  const [aiQualityBusyId, setAiQualityBusyId] = useState<string | null>(null);
+  const [aiQualityData, setAiQualityData] = useState<AdminQualityModalData | null>(null);
+  const [aiFeaturedBusy, setAiFeaturedBusy] = useState(false);
+  const [aiFeaturedPicks, setAiFeaturedPicks] = useState<AiFeaturedSuggestion[] | null>(null);
+  const [aiSeoBusyId, setAiSeoBusyId] = useState<string | null>(null);
+  const [aiSeoData, setAiSeoData] = useState<{
+    storyId: string;
+    storyTitle: string;
+    seoTitle: string;
+    metaDescription: string;
+    tags: string[];
+  } | null>(null);
+  const [aiReportBusyId, setAiReportBusyId] = useState<string | null>(null);
+  const [aiReportData, setAiReportData] = useState<{ reason: string; result: AiReportTriageResult } | null>(null);
+  const [aiSupportBusyId, setAiSupportBusyId] = useState<string | null>(null);
   const [monthlyPriceInput, setMonthlyPriceInput] = useState(String(settings.premiumMonthlyPrice || 149));
   const [yearlyPriceInput, setYearlyPriceInput] = useState(String(settings.premiumYearlyPrice || 1490));
   const [minWithdrawInput, setMinWithdrawInput] = useState(String(settings.minWithdrawalAmount || 500));
@@ -274,6 +312,27 @@ export const AdminPanelView: React.FC = () => {
       .reduce((a, b) => a + (b.amount || 0), 0);
     return { published, pending, writers, verifiedWriters, totalReads, verifiedRevenue };
   }, [stories, users, transactions]);
+
+  const dailyMetrics = useMemo(
+    () =>
+      buildAdminDailyMetrics({
+        users,
+        stories,
+        reports,
+        supportMessages: supportMsgs,
+        transactions,
+        withdrawals,
+        auditLogs,
+      }),
+    [users, stories, reports, supportMsgs, transactions, withdrawals, auditLogs]
+  );
+
+  const riskAlerts = useMemo(
+    () => detectPaymentAndUserRisks({ transactions, users, stories, reports }),
+    [transactions, users, stories, reports]
+  );
+  const paymentRiskAlerts = useMemo(() => riskAlerts.filter((a) => a.category === 'payment'), [riskAlerts]);
+  const userRiskAlerts = useMemo(() => riskAlerts.filter((a) => a.category === 'user'), [riskAlerts]);
 
   if (!profile || !isStaffRole(profile.role)) {
     return (
@@ -424,6 +483,15 @@ export const AdminPanelView: React.FC = () => {
               <p className="text-xs text-[var(--gg-muted)] mt-1">{transactions.length} মোট ট্রানজেকশন</p>
             </div>
           </div>
+
+          {isFullAdmin && (
+            <AdminDailyBriefCard
+              workerUrl={settings.paymentWorkerUrl}
+              focus="dashboard"
+              metrics={dailyMetrics as unknown as Record<string, unknown>}
+              onNotify={notify}
+            />
+          )}
 
           <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -598,13 +666,46 @@ export const AdminPanelView: React.FC = () => {
             <h2 className="font-literary text-xl font-bold">
               {tab === 'pending' ? 'অনুমোদনের অপেক্ষায় থাকা লেখা' : 'সকল লেখা ও পর্ব নিয়ন্ত্রণ'}
             </h2>
-            <input
-              type="search"
-              value={storySearch}
-              onChange={(e) => setStorySearch(e.target.value)}
-              placeholder="শিরোনাম, লেখক বা UID খুঁজুন…"
-              className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm sm:w-72"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              {isFullAdmin && tab === 'stories' && (
+                <button
+                  type="button"
+                  disabled={aiFeaturedBusy}
+                  onClick={async () => {
+                    const candidates = buildFeaturedCandidateCatalog(stories);
+                    if (candidates.length === 0) {
+                      notify('সাজেশনের জন্য কোনো প্রকাশিত গল্প পাওয়া যায়নি।', 'warning');
+                      return;
+                    }
+                    setAiFeaturedBusy(true);
+                    try {
+                      const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+                        task: 'admin_featured_picker',
+                        candidates: candidates as unknown as Array<Record<string, unknown>>,
+                      });
+                      if (!res.ok) {
+                        notify(res.error || 'AI ফিচার্ড সাজেশন আনা যায়নি।', 'error');
+                        return;
+                      }
+                      setAiFeaturedPicks(res.featuredPicks || []);
+                    } finally {
+                      setAiFeaturedBusy(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold whitespace-nowrap disabled:opacity-60"
+                >
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  {aiFeaturedBusy ? 'বাছাই হচ্ছে…' : 'AI ফিচার্ড সাজেশন'}
+                </button>
+              )}
+              <input
+                type="search"
+                value={storySearch}
+                onChange={(e) => setStorySearch(e.target.value)}
+                placeholder="শিরোনাম, লেখক বা UID খুঁজুন…"
+                className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm sm:w-64"
+              />
+            </div>
           </div>
 
           <div className="overflow-x-auto">
@@ -645,10 +746,61 @@ export const AdminPanelView: React.FC = () => {
                           সময় পার হয়েছে — প্রকাশযোগ্য
                         </p>
                       )}
+                      {(() => {
+                        const q = computeLocalQualitySignals(s);
+                        if (q.duplicateLineRatio >= 0.25) {
+                          return (
+                            <p className="text-[11px] text-[var(--gg-danger)] font-semibold mt-0.5 whitespace-nowrap">
+                              সম্ভাব্য কপি-পেস্ট ({Math.round(q.duplicateLineRatio * 100)}%)
+                            </p>
+                          );
+                        }
+                        return null;
+                      })()}
                     </td>
                     <td className="py-3 pr-4">{s.reads || 0} / {s.likes || 0}</td>
                     <td className="py-3">
                       <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={aiQualityBusyId === s.id}
+                          onClick={async () => {
+                            const localSignals = computeLocalQualitySignals(s);
+                            setAiQualityBusyId(s.id);
+                            try {
+                              const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+                                task: 'admin_quality_score',
+                                title: s.title,
+                                text: s.body,
+                                category: s.category,
+                                lang: s.lang,
+                                localQualityHint: {
+                                  wordCount: localSignals.wordCount,
+                                  duplicateLineRatio: localSignals.duplicateLineRatio,
+                                  repeatedWordRatio: localSignals.repeatedWordRatio,
+                                },
+                              });
+                              if (!res.ok) {
+                                notify(res.error || 'AI কোয়ালিটি স্কোর বের করা যায়নি।', 'error');
+                                return;
+                              }
+                              setAiQualityData({
+                                storyTitle: s.title,
+                                qualityScore: res.qualityScore ?? localSignals.estimatedScore,
+                                originalityNote: res.originalityNote || '',
+                                strengths: res.strengths || [],
+                                issues: res.issues || [],
+                                recommendation: res.recommendation || 'review',
+                                localSignals,
+                              });
+                            } finally {
+                              setAiQualityBusyId(null);
+                            }
+                          }}
+                          className="px-2.5 py-1 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-paper)] text-[var(--gg-ink)] text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                        >
+                          {aiQualityBusyId === s.id ? 'স্কোর…' : 'AI স্কোর'}
+                        </button>
                         {s.status === 'pending' && (
                           <>
                             <button
@@ -789,6 +941,40 @@ export const AdminPanelView: React.FC = () => {
                         )}
                         {s.status === 'published' && (
                           <>
+                            {isFullAdmin && (
+                              <button
+                                type="button"
+                                disabled={aiSeoBusyId === s.id}
+                                onClick={async () => {
+                                  setAiSeoBusyId(s.id);
+                                  try {
+                                    const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+                                      task: 'admin_story_seo',
+                                      title: s.title,
+                                      text: s.body,
+                                      category: s.category,
+                                      lang: s.lang,
+                                    });
+                                    if (!res.ok) {
+                                      notify(res.error || 'AI SEO তৈরি করা যায়নি।', 'error');
+                                      return;
+                                    }
+                                    setAiSeoData({
+                                      storyId: s.id,
+                                      storyTitle: s.title,
+                                      seoTitle: res.seoTitle || s.title,
+                                      metaDescription: res.metaDescription || '',
+                                      tags: res.tags || [],
+                                    });
+                                  } finally {
+                                    setAiSeoBusyId(null);
+                                  }
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                              >
+                                {aiSeoBusyId === s.id ? 'SEO…' : 'AI SEO'}
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={async () => {
@@ -872,6 +1058,13 @@ export const AdminPanelView: React.FC = () => {
               </button>
             </div>
           )}
+
+          <AdminRiskAlertsCard
+            workerUrl={settings.paymentWorkerUrl}
+            alerts={userRiskAlerts}
+            scopeLabel="ব্যবহারকারী ও রিপোর্ট"
+            onNotify={notify}
+          />
 
           {users.length > 0 && (
             <div className="overflow-x-auto">
@@ -1091,6 +1284,13 @@ export const AdminPanelView: React.FC = () => {
               </button>
             </div>
           )}
+          <AdminRiskAlertsCard
+            workerUrl={settings.paymentWorkerUrl}
+            alerts={paymentRiskAlerts}
+            scopeLabel="পেমেন্ট ও TrxID"
+            onNotify={notify}
+          />
+
           <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
             <div>
               <h2 className="font-literary text-xl font-bold">সাবস্ক্রিপশন যোগ বা পরিবর্তন করুন</h2>
@@ -1535,6 +1735,16 @@ export const AdminPanelView: React.FC = () => {
               </strong>{' '}
               · {AD_PLACEMENT_SPECS[adPlacement].formats} · {AD_PLACEMENT_SPECS[adPlacement].maxFileSize}
             </p>
+            <AdminAdCopyAiHelper
+              workerUrl={settings.paymentWorkerUrl}
+              placementLabel={AD_PLACEMENT_SPECS[adPlacement].label}
+              placementSize={AD_PLACEMENT_SPECS[adPlacement].recommendedSize}
+              onUseHeadline={(headline) => {
+                setAdTitle(headline);
+                notify('AI শিরোনাম ফর্মে বসানো হয়েছে।', 'success');
+              }}
+              onNotify={notify}
+            />
             <button
               type="button"
               disabled={busyKey === 'ad_add' || busyKey === 'ad_img_upload'}
@@ -1673,6 +1883,15 @@ export const AdminPanelView: React.FC = () => {
               <option value="all">সকল ব্যবহারকারী ({users.length})</option>
               <option value="writers">শুধুমাত্র লেখক ({kpis.writers})</option>
             </select>
+            <AdminBroadcastAiWriter
+              workerUrl={settings.paymentWorkerUrl}
+              audience={bcAudience}
+              onApply={(title, body) => {
+                setBcTitle(title);
+                setBcBody(body);
+              }}
+              onNotify={notify}
+            />
             <input
               type="text"
               value={bcTitle}
@@ -1875,7 +2094,41 @@ export const AdminPanelView: React.FC = () => {
                 <p className="text-xs text-[var(--gg-ink-soft)] mt-0.5">{r.details}</p>
                 <p className="text-xs text-[var(--gg-muted)]">রিপোর্টার: {r.reporterName}</p>
               </div>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={aiReportBusyId === r.id}
+                  onClick={async () => {
+                    setAiReportBusyId(r.id);
+                    try {
+                      const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+                        task: 'admin_report_triage',
+                        reportTargetType: r.targetType,
+                        reportReason: r.reason,
+                        reportDetails: r.details,
+                      });
+                      if (!res.ok) {
+                        notify(res.error || 'AI রিপোর্ট বিশ্লেষণ করা যায়নি।', 'error');
+                        return;
+                      }
+                      setAiReportData({
+                        reason: `${r.targetType} · ${r.reason}`,
+                        result: {
+                          verdict: res.verdict || 'needs_review',
+                          verdictLabel: res.verdictLabel || 'ম্যানুয়াল রিভিউ প্রয়োজন',
+                          summary: res.summary || '',
+                          recommendedAction: res.recommendedAction || '',
+                          draftReply: res.draftReply || '',
+                        },
+                      });
+                    } finally {
+                      setAiReportBusyId(null);
+                    }
+                  }}
+                  className="px-3 py-1 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-paper)] text-xs font-semibold disabled:opacity-50"
+                >
+                  {aiReportBusyId === r.id ? 'বিশ্লেষণ…' : 'AI বিশ্লেষণ'}
+                </button>
                 <button
                   type="button"
                   onClick={async () => {
@@ -1927,7 +2180,35 @@ export const AdminPanelView: React.FC = () => {
                 placeholder="উত্তর লিখুন…"
                 className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-sm"
               />
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={aiSupportBusyId === m.id}
+                  onClick={async () => {
+                    setAiSupportBusyId(m.id);
+                    try {
+                      const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+                        task: 'admin_support_reply',
+                        userName: m.userName,
+                        text: m.message,
+                      });
+                      if (!res.ok) {
+                        notify(res.error || 'AI ড্রাফট তৈরি করা যায়নি।', 'error');
+                        return;
+                      }
+                      if (res.draftReply) {
+                        setReplyDrafts((prev) => ({ ...prev, [m.id]: res.draftReply || '' }));
+                        notify('AI রিপ্লাই ড্রাফট বক্সে বসানো হয়েছে—চাইলে এডিট করে পাঠান।', 'success');
+                      }
+                    } finally {
+                      setAiSupportBusyId(null);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-[var(--gg-line)] bg-[var(--gg-paper)] text-xs font-semibold disabled:opacity-50"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-[var(--gg-brand)]" aria-hidden="true" />
+                  {aiSupportBusyId === m.id ? 'লিখছে…' : 'AI ড্রাফট'}
+                </button>
                 <button
                   type="button"
                   onClick={async () => {
@@ -1978,6 +2259,12 @@ export const AdminPanelView: React.FC = () => {
               <Download className="w-3.5 h-3.5" /> CSV এক্সপোর্ট
             </button>
           </div>
+          <AdminDailyBriefCard
+            workerUrl={settings.paymentWorkerUrl}
+            focus="audit"
+            metrics={dailyMetrics as unknown as Record<string, unknown>}
+            onNotify={notify}
+          />
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead className="border-b border-[var(--gg-line)] text-[var(--gg-muted)]">
@@ -2403,6 +2690,53 @@ export const AdminPanelView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {aiFeaturedPicks && (
+        <AdminFeaturedAiModal
+          picks={aiFeaturedPicks}
+          onClose={() => setAiFeaturedPicks(null)}
+          onNotify={notify}
+          onFeatureStory={async (storyId, tags) => {
+            await updateStoryFlagsAdmin(storyId, { featured: true, ...(tags.length ? { tags } : {}) }, profile);
+            notify('গল্পটি Featured করা হয়েছে এবং ট্যাগ সংরক্ষিত হয়েছে।', 'success');
+            void loadAll();
+          }}
+        />
+      )}
+
+      {aiSeoData && (
+        <AdminStorySeoModal
+          storyId={aiSeoData.storyId}
+          storyTitle={aiSeoData.storyTitle}
+          seoTitle={aiSeoData.seoTitle}
+          metaDescription={aiSeoData.metaDescription}
+          tags={aiSeoData.tags}
+          onClose={() => setAiSeoData(null)}
+          onNotify={notify}
+          onApplyTags={async (storyId, tags, summary) => {
+            await updateStoryFlagsAdmin(
+              storyId,
+              { ...(tags.length ? { tags } : {}), ...(summary ? { summary } : {}) },
+              profile
+            );
+            notify('SEO ট্যাগ ও সারাংশ সংরক্ষিত হয়েছে।', 'success');
+            void loadAll();
+          }}
+        />
+      )}
+
+      {aiQualityData && (
+        <AdminQualityModal data={aiQualityData} onClose={() => setAiQualityData(null)} />
+      )}
+
+      {aiReportData && (
+        <AdminReportTriageModal
+          reason={aiReportData.reason}
+          result={aiReportData.result}
+          onClose={() => setAiReportData(null)}
+          onNotify={notify}
+        />
       )}
     </div>
   );
