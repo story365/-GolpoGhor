@@ -75,11 +75,11 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({ onComplete }) => {
             aria-hidden="true"
             className="gg-splash-halo absolute -inset-3 rounded-full bg-[#d5ab60]/20 blur-md"
           />
-          <div className="gg-splash-logo relative w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden border border-[#d5ab60]/60 shadow-[0_14px_40px_rgba(0,0,0,0.45)] bg-[#0c1714]">
+          <div className="gg-splash-logo relative w-28 h-28 sm:w-32 sm:h-32 rounded-full overflow-hidden border border-[#d5ab60]/65 shadow-[0_14px_40px_rgba(0,0,0,0.55)] bg-[#10131a] p-1">
             <img
-              src="/pwa-192x192.png"
+              src="/logo.png"
               alt="গল্পঘর লোগো"
-              className="w-full h-full object-cover"
+              className="w-full h-full object-contain"
             />
           </div>
         </div>

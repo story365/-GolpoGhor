@@ -1,4 +1,4 @@
-const CACHE_VERSION = "golpoghor-v2.0.22";
+const CACHE_VERSION = "golpoghor-v2.0.23";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const RUNTIME_CACHE = `${CACHE_VERSION}-runtime`;
 
@@ -6,7 +6,8 @@ const PRECACHE_ASSETS = [
   "/",
   "/index.html",
   "/manifest.json",
-  "/icon.svg"
+  "/logo.png",
+  "/pwa-192x192.png"
 ];
 
 self.addEventListener("install", (event) => {

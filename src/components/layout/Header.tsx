@@ -87,12 +87,12 @@ export const Header: React.FC = () => {
           className="flex items-center gap-2.5 shrink-0 whitespace-nowrap group"
           aria-label="GolpoGhor Home"
         >
-          <span className="w-8 h-8 md:w-9 md:h-9 rounded-xl overflow-hidden bg-[#164b3b] flex items-center justify-center shrink-0 ring-1 ring-[#c49a52]/35">
+          <span className="w-8 h-8 md:w-9 md:h-9 rounded-xl overflow-hidden bg-[#10131a] flex items-center justify-center shrink-0 ring-1 ring-[#d5ab60]/50">
             {!logoFailed ? (
               <img
                 src={logoSrc}
                 alt="গল্পঘর"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-contain"
                 onError={() => setLogoFailed(true)}
               />
             ) : (
