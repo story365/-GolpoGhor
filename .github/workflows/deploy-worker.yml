@@ -38,10 +38,14 @@ jobs:
       - name: Validate worker syntax
         run: node --check cloudflare-worker/worker.js
 
+      - name: Install Wrangler CLI
+        run: npm install -g wrangler@latest
+
       - name: Deploy Worker to Cloudflare
-        uses: cloudflare/wrangler-action@v3
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          workingDirectory: cloudflare-worker
-          command: deploy --keep-vars
+        working-directory: cloudflare-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          wrangler --version
+          wrangler deploy --config wrangler.toml --keep-vars
