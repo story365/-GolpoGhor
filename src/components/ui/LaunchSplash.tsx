@@ -10,6 +10,10 @@ export const LaunchSplash: React.FC<LaunchSplashProps> = ({ onComplete }) => {
   const [visible, setVisible] = useState<boolean>(() => {
     try {
       if (typeof window === 'undefined') return false;
+      const ua = window.navigator?.userAgent || '';
+      if (/\b(Googlebot|Bingbot|Slurp|DuckDuckBot|Baiduspider|YandexBot|Applebot)\b/i.test(ua)) {
+        return false;
+      }
       if (/[?&]payStatus=/.test(window.location.search)) return false;
       if (window.sessionStorage.getItem(SPLASH_SESSION_KEY) === '1') return false;
       return true;
