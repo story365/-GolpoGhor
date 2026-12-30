@@ -24,6 +24,7 @@ import { AiAssistantWidget } from './components/modals/AiAssistantWidget';
 import { SeoManager } from './components/seo/SeoManager';
 import { ToastContainer } from './components/ui/Toast';
 import { ConfirmDialog, Modal } from './components/ui/Modal';
+import { LaunchSplash } from './components/ui/LaunchSplash';
 import { isActivePremium, isNewerVersion, isSafeHttpUrl, isStaffRole } from './utils/storyUtils';
 import { APP_VERSION } from './firebase/config';
 import { verifyGatewayPayment } from './firebase/paymentApi';
@@ -63,6 +64,7 @@ const AppShell: React.FC = () => {
     }
   });
   const [updateBannerHidden, setUpdateBannerHidden] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
 
   // Global SecurePay BD return verification (covers donations returning to ?view=home and subscriptions)
   useEffect(() => {
@@ -336,7 +338,7 @@ const AppShell: React.FC = () => {
         />
       )}
       <ToastContainer />
-      {showNoticeModal && (
+      {showNoticeModal && splashDone && (
         <Modal
           title={settings.noticeTitle?.trim() || 'গুরুত্বপূর্ণ নোটিশ'}
           onClose={dismissNotice}
@@ -361,6 +363,7 @@ const AppShell: React.FC = () => {
       <DailyWelcomeAdModal
         ad={dailyInterstitialAd}
         suppressed={
+          !splashDone ||
           maintenanceBlocked ||
           view === 'admin' ||
           showNoticeModal ||
@@ -369,6 +372,7 @@ const AppShell: React.FC = () => {
       />
       <PushPromptBanner
         suppressed={
+          !splashDone ||
           maintenanceBlocked ||
           view === 'admin' ||
           view === 'notifications' ||
@@ -378,11 +382,13 @@ const AppShell: React.FC = () => {
       />
       <AiAssistantWidget
         suppressed={
+          !splashDone ||
           maintenanceBlocked ||
           view === 'admin' ||
           /[?&]payStatus=/.test(window.location.search)
         }
       />
+      <LaunchSplash onComplete={() => setSplashDone(true)} />
     </div>
   );
 };
