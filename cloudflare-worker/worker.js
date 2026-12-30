@@ -1509,22 +1509,26 @@ function parseAiJson(raw, fallback) {
   }
 }
 
-async function callGeminiInteraction(env, { input, systemInstruction, responseFormat }) {
+async function callGeminiInteraction(env, { input, systemInstruction, responseFormat, thinkingLevel = 'minimal' }) {
   const apiKey = String(env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return { ok: false, status: 503, error: 'AI সেবা এখনো কনফিগার করা হয়নি (Cloudflare-এ GEMINI_API_KEY সেট করুন)।' };
   }
 
-  const payload = {
-    model: GEMINI_DEFAULT_MODEL,
-    input,
-    system_instruction: systemInstruction,
-    store: false,
-    ...(responseFormat ? { response_format: responseFormat } : {}),
-  };
-
+  let includeThinkingConfig = Boolean(thinkingLevel);
   let lastStatus = 500;
   for (let attempt = 0; attempt < 2; attempt += 1) {
+    const payload = {
+      model: GEMINI_DEFAULT_MODEL,
+      input,
+      system_instruction: systemInstruction,
+      store: false,
+      ...(includeThinkingConfig ? { generation_config: { thinking_level: thinkingLevel } } : {}),
+      ...(responseFormat ? { response_format: responseFormat } : {}),
+    };
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 22000);
     try {
       const res = await fetch(GEMINI_INTERACTIONS_URL, {
         method: 'POST',
@@ -1534,6 +1538,7 @@ async function callGeminiInteraction(env, { input, systemInstruction, responseFo
           'User-Agent': 'aistudio-build',
         },
         body: JSON.stringify(payload),
+        signal: controller.signal,
       });
       lastStatus = res.status;
       if (res.ok) {
@@ -1544,27 +1549,49 @@ async function callGeminiInteraction(env, { input, systemInstruction, responseFo
         }
         return { ok: true, text };
       }
+      const errBody = await res.json().catch(() => null);
+      const errMsg = String(errBody?.error?.message || '').toLowerCase();
       if (res.status === 429) {
         if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 650));
+          await new Promise((r) => setTimeout(r, 600));
           continue;
         }
         return { ok: false, status: 429, error: 'AI ব্যবহারের ফ্রি লিমিট আপাতত পূর্ণ। কিছুক্ষণ পর আবার চেষ্টা করুন।' };
       }
       if (res.status === 503 && attempt === 0) {
-        await new Promise((r) => setTimeout(r, 650));
+        await new Promise((r) => setTimeout(r, 600));
         continue;
       }
+      if (
+        res.status === 400 &&
+        attempt === 0 &&
+        includeThinkingConfig &&
+        (errMsg.includes('thinking') || errMsg.includes('generation_config'))
+      ) {
+        includeThinkingConfig = false;
+        continue;
+      }
+      if (res.status === 404) {
+        return { ok: false, status: 404, error: 'AI মডেলটি এই API-তে পাওয়া যায়নি (404)।' };
+      }
       if (res.status === 400 || res.status === 403) {
-        return { ok: false, status: res.status, error: 'GEMINI_API_KEY যাচাই করতে পারেনি। Cloudflare Secret চেক করুন।' };
+        if (res.status === 403 || errMsg.includes('api key') || errMsg.includes('api_key')) {
+          return { ok: false, status: res.status, error: 'GEMINI_API_KEY যাচাই করতে পারেনি। Cloudflare Secret চেক করুন।' };
+        }
+        return { ok: false, status: res.status, error: 'AI অনুরোধ গ্রহণ করা যায়নি। আবার চেষ্টা করুন।' };
       }
       return { ok: false, status: 502, error: `AI সেবা সাময়িকভাবে ব্যস্ত (${res.status})। আবার চেষ্টা করুন।` };
-    } catch {
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        return { ok: false, status: 504, error: 'AI উত্তর আসতে বেশি সময় নিচ্ছে। একটু পরে আবার চেষ্টা করুন।' };
+      }
       if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => setTimeout(r, 350));
         continue;
       }
       return { ok: false, status: 502, error: 'AI সেবার সাথে সংযোগ করা যায়নি।' };
+    } finally {
+      clearTimeout(timer);
     }
   }
   return { ok: false, status: lastStatus, error: 'AI সেবা সাময়িকভাবে ব্যস্ত।' };
@@ -1663,6 +1690,7 @@ async function handleAi(request, env, corsHeaders) {
       systemInstruction:
         'You are a careful literary editor for GolpoGhor (গল্পঘর). Proofread spelling, punctuation, grammar, and natural flow strictly in the same language as the input (mostly Bengali). Keep the author voice, plot, paragraph breaks, and formatting intact. Return ONLY the corrected text with no commentary or quotes.',
       input: storyBody,
+      thinkingLevel: 'low',
     });
     if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
     return jsonResponse({ ok: true, task, correctedText: aiRes.text }, 200, corsHeaders);
@@ -1859,10 +1887,19 @@ async function handleAi(request, env, corsHeaders) {
       ? catalog.map((c) => `- ${c.title} (${c.category}, লেখক: ${c.author})`).join('\n')
       : '(কোনো গল্প তালিকা নেই)';
 
+    const uiLangMap = {
+      bn: 'Bengali',
+      en: 'English',
+      hi: 'Hindi',
+      ar: 'Arabic',
+      es: 'Spanish',
+      zh: 'Simplified Chinese',
+    };
+    const replyLang = uiLangMap[lang.toLowerCase()] || '';
     const aiRes = await callGeminiInteraction(env, {
-      systemInstruction:
-        'You are the concise, friendly Bengali assistant for GolpoGhor (গল্পঘর — a Bengali story publishing, reading, writer studio, and community platform at golpoghor.2bd.net). Help with site navigation (খুঁজুন, লাইব্রেরি, কমিউনিটি, রাইটার স্টুডিও, মেম্বারশিপ, নোটিফিকেশন), writing tips, and recommending ONLY stories listed in the provided catalog. Never claim access to private user records or payment keys. Keep answers concise (2–5 short lines).',
-      input: `Published stories available right now:\n${catalogText}\n\n${transcript ? `Recent conversation:\n${transcript}\n\n` : ''}ব্যবহারকারী: ${prompt}`,
+      systemInstruction: `You are the concise, friendly assistant for GolpoGhor (গল্পঘর — a multilingual story publishing, reading, writer studio, and community platform at golpoghor.2bd.net). Help with site navigation, writing tips, and recommending ONLY stories listed in the provided catalog. Never claim access to private user records or payment keys. ${replyLang ? `Reply naturally in ${replyLang} (unless the user explicitly asks in another language).` : 'Reply in the same language as the user message.'} Keep answers concise (2–5 short lines).`,
+      input: `Published stories available right now:\n${catalogText}\n\n${transcript ? `Recent conversation:\n${transcript}\n\n` : ''}User: ${prompt}`,
+      thinkingLevel: 'minimal',
     });
     if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
     return jsonResponse({ ok: true, task, reply: aiRes.text }, 200, corsHeaders);
@@ -1927,6 +1964,7 @@ async function handleAi(request, env, corsHeaders) {
     const aiRes = await callGeminiInteraction(env, {
       systemInstruction: `You are a gifted literary translator for GolpoGhor (গল্পঘর). Translate the story title, optional summary, and body faithfully into ${targetLang}. Preserve the emotional tone, literary voice, dialogue nuance, and exact paragraph breaks. Do not summarize or omit sentences. Respond strictly as JSON.`,
       input: `Target language: ${targetLang}\nTitle: ${storyTitle}\nSummary: ${sourceSummary}\nBody:\n${storyBody}`,
+      thinkingLevel: 'low',
       responseFormat: {
         type: 'text',
         mime_type: 'application/json',

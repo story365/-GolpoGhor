@@ -190,6 +190,7 @@ export async function callAiViaWorker(
 
   try {
     const idToken = await currentUser.getIdToken();
+    const timeoutMs = body.task === 'translate_story' || body.task === 'proofread' ? 60000 : 45000;
     const res = await fetchWithTimeout(`${base}/ai`, {
       method: 'POST',
       headers: {
@@ -197,7 +198,7 @@ export async function callAiViaWorker(
         Authorization: `Bearer ${idToken}`,
       },
       body: JSON.stringify(body),
-    });
+    }, timeoutMs);
     const data = (await res.json().catch(() => ({}))) as AiResponsePayload;
     if (!res.ok || !data.ok) {
       return {
