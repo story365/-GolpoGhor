@@ -61,6 +61,7 @@ import {
   AdminDailyBriefCard,
   AdminFeaturedAiModal,
   AdminQualityModal,
+  AdminRejectFeedbackModal,
   AdminReportTriageModal,
   AdminRiskAlertsCard,
   AdminStorySeoModal,
@@ -175,6 +176,7 @@ export const AdminPanelView: React.FC = () => {
   const [aiReportBusyId, setAiReportBusyId] = useState<string | null>(null);
   const [aiReportData, setAiReportData] = useState<{ reason: string; result: AiReportTriageResult } | null>(null);
   const [aiSupportBusyId, setAiSupportBusyId] = useState<string | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<Story | null>(null);
   const [monthlyPriceInput, setMonthlyPriceInput] = useState(String(settings.premiumMonthlyPrice || 149));
   const [yearlyPriceInput, setYearlyPriceInput] = useState(String(settings.premiumYearlyPrice || 1490));
   const [minWithdrawInput, setMinWithdrawInput] = useState(String(settings.minWithdrawalAmount || 500));
@@ -872,30 +874,7 @@ export const AdminPanelView: React.FC = () => {
                             </button>
                             <button
                               type="button"
-                              onClick={async () => {
-                                const note = await askPrompt({
-                                  title: 'রিজেক্ট করার কারণ',
-                                  message: `"${s.title}" কেন রিজেক্ট করছেন তা লিখুন।`,
-                                  confirmText: 'Reject',
-                                  destructive: true,
-                                  inputLabel: 'লেখকের জন্য নোট',
-                                });
-                                if (note === null) return;
-                                await moderateStoryAdmin(s.id, 'rejected', note, profile);
-                                if (s.authorId) {
-                                  void sendPushViaWorker(settings.paymentWorkerUrl, {
-                                    mode: 'user',
-                                    targetUserId: s.authorId,
-                                    type: 'moderation',
-                                    title: 'আপনার লেখাটি রিজেক্ট করা হয়েছে',
-                                    body: `"${s.title}" প্রকাশিত হয়নি।${note.trim() ? ` কারণ: ${note.trim()}` : ''}`,
-                                    url: '/?view=studio',
-                                    tag: `story-rej-${s.id}`,
-                                  });
-                                }
-                                notify('গল্পটি রিজেক্ট করা হয়েছে।', 'info');
-                                void loadAll();
-                              }}
+                              onClick={() => setRejectTarget(s)}
                               className="px-2.5 py-1 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold"
                             >
                               Reject
@@ -2736,6 +2715,43 @@ export const AdminPanelView: React.FC = () => {
           result={aiReportData.result}
           onClose={() => setAiReportData(null)}
           onNotify={notify}
+        />
+      )}
+
+      {rejectTarget && (
+        <AdminRejectFeedbackModal
+          workerUrl={settings.paymentWorkerUrl}
+          story={{
+            id: rejectTarget.id,
+            title: rejectTarget.title,
+            body: rejectTarget.body,
+            category: rejectTarget.category,
+            lang: rejectTarget.lang,
+            authorId: rejectTarget.authorId,
+          }}
+          localQualityHint={(() => {
+            const q = computeLocalQualitySignals(rejectTarget);
+            return { wordCount: q.wordCount, duplicateLineRatio: q.duplicateLineRatio };
+          })()}
+          onClose={() => setRejectTarget(null)}
+          onNotify={notify}
+          onConfirmReject={async (note) => {
+            const target = rejectTarget;
+            await moderateStoryAdmin(target.id, 'rejected', note, profile);
+            if (target.authorId) {
+              void sendPushViaWorker(settings.paymentWorkerUrl, {
+                mode: 'user',
+                targetUserId: target.authorId,
+                type: 'moderation',
+                title: 'আপনার লেখাটি রিজেক্ট করা হয়েছে',
+                body: `"${target.title}" প্রকাশিত হয়নি।${note ? ` কারণ: ${note}` : ''}`,
+                url: '/?view=studio',
+                tag: `story-rej-${target.id}`,
+              });
+            }
+            notify('গল্পটি রিজেক্ট করা হয়েছে ও নোট পাঠানো হয়েছে।', 'info');
+            void loadAll();
+          }}
         />
       )}
     </div>

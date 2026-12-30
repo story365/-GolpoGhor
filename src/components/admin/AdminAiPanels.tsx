@@ -714,3 +714,158 @@ export const AdminReportTriageModal: React.FC<{
     </div>
   );
 };
+
+interface RejectFeedbackModalProps {
+  workerUrl?: string;
+  story: { id: string; title: string; body: string; category: string; lang: string; authorId?: string };
+  localQualityHint: { wordCount: number; duplicateLineRatio: number };
+  onClose: () => void;
+  onConfirmReject: (note: string) => Promise<void>;
+  onNotify: (msg: string, type?: 'success' | 'error' | 'info' | 'warning') => void;
+}
+
+export const AdminRejectFeedbackModal: React.FC<RejectFeedbackModalProps> = ({
+  workerUrl,
+  story,
+  localQualityHint,
+  onClose,
+  onConfirmReject,
+  onNotify,
+}) => {
+  const [reasonHint, setReasonHint] = useState('');
+  const [note, setNote] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const handleGenerateAi = async () => {
+    setAiBusy(true);
+    try {
+      const res = await callAiViaWorker(workerUrl, {
+        task: 'admin_rejection_feedback',
+        title: story.title,
+        text: story.body,
+        category: story.category,
+        lang: story.lang,
+        reasonHint: reasonHint.trim(),
+        localQualityHint,
+      });
+      if (!res.ok) {
+        onNotify(res.error || 'AI ফিডব্যাক নোট তৈরি করা যায়নি।', 'error');
+        return;
+      }
+      if (res.feedbackNote) {
+        setNote(res.feedbackNote);
+        onNotify('AI রিজেকশন ফিডব্যাক নোট তৈরি হয়েছে—চাইলে এডিট করে পাঠান।', 'success');
+      }
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="AI রিজেকশন ফিডব্যাক নোট"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+    >
+      <div className="w-full max-w-lg rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3.5 shadow-xl">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-[var(--gg-danger)] flex items-center gap-1">
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> AI রিজেকশন ফিডব্যাক নোট
+            </p>
+            <h3 className="font-literary text-lg font-bold truncate">{story.title}</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-xs text-[var(--gg-muted)] hover:text-[var(--gg-ink)] shrink-0"
+          >
+            বন্ধ
+          </button>
+        </div>
+
+        <p className="text-xs text-[var(--gg-muted)] leading-relaxed">
+          সংক্ষেপে কারণ লিখুন (ঐচ্ছিক) এবং <strong>AI নোট লিখুন</strong> বাটনে চাপুন—লেখকের জন্য ভদ্র ও গঠনমূলক ফিডব্যাক তৈরি হয়ে যাবে।
+        </p>
+
+        <div className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={reasonHint}
+            onChange={(e) => setReasonHint(e.target.value)}
+            placeholder="সংক্ষিপ্ত কারণ (যেমন: বানান ভুল / অসম্পূর্ণ / কপি-পেস্ট)…"
+            className="flex-1 min-w-0 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-xs"
+          />
+          <button
+            type="button"
+            disabled={aiBusy || submitting}
+            onClick={() => void handleGenerateAi()}
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--gg-brand-soft)] text-[var(--gg-brand)] text-xs font-semibold shrink-0 disabled:opacity-60"
+          >
+            <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+            {aiBusy ? 'লিখছে…' : 'AI নোট লিখুন'}
+          </button>
+        </div>
+
+        <div className="space-y-1">
+          <label htmlFor="gg-reject-note-box" className="text-xs font-semibold text-[var(--gg-ink-soft)]">
+            লেখকের জন্য নোট (পাঠানোর আগে এডিট করতে পারবেন)
+          </label>
+          <textarea
+            id="gg-reject-note-box"
+            rows={4}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="ম্যানুয়ালি নোট লিখুন অথবা উপরের AI নোট লিখুন বাটনে চাপুন…"
+            className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm leading-relaxed"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button
+            type="button"
+            disabled={!note.trim()}
+            onClick={async () => {
+              const ok = await copyTextSafe(note.trim());
+              setCopied(ok);
+              onNotify(ok ? 'ফিডব্যাক নোট কপি হয়েছে।' : 'কপি করা যায়নি।', ok ? 'success' : 'warning');
+            }}
+            className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-[var(--gg-line)] text-xs font-semibold disabled:opacity-40"
+          >
+            {copied ? <Check className="w-3.5 h-3.5" aria-hidden="true" /> : <Copy className="w-3.5 h-3.5" aria-hidden="true" />}
+            {copied ? 'কপি হয়েছে' : 'কপি'}
+          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-3.5 py-2 rounded-xl border border-[var(--gg-line)] text-xs font-semibold"
+            >
+              বাতিল
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={async () => {
+                setSubmitting(true);
+                try {
+                  await onConfirmReject(note.trim());
+                  onClose();
+                } finally {
+                  setSubmitting(false);
+                }
+              }}
+              className="px-4 py-2 rounded-xl bg-[var(--gg-danger)] text-white text-xs font-semibold disabled:opacity-60"
+            >
+              {submitting ? 'প্রক্রিয়াকরণ…' : 'Reject ও নোট পাঠান'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+

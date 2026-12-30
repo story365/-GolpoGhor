@@ -19,6 +19,7 @@ export type AiTask =
   | 'admin_featured_picker'
   | 'admin_story_seo'
   | 'admin_quality_score'
+  | 'admin_rejection_feedback'
   | 'admin_risk_analysis'
   | 'admin_ad_copy';
 
@@ -117,6 +118,7 @@ export interface AiResponsePayload {
   riskSummary?: string;
   recommendedChecks?: string[];
   adIdeas?: AiAdCopySuggestion[];
+  feedbackNote?: string;
 }
 
 export function buildAiCatalog(stories: Story[], maxItems = 35): AiCatalogItem[] {
@@ -172,6 +174,7 @@ export async function callAiViaWorker(
     candidates?: Array<Record<string, unknown>>;
     riskSignals?: Array<Record<string, unknown>>;
     localQualityHint?: Record<string, unknown>;
+    reasonHint?: string;
     focus?: 'dashboard' | 'audit';
   }
 ): Promise<AiResponsePayload> {

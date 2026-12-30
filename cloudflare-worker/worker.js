@@ -1433,6 +1433,7 @@ const AI_TASK_TIER = {
   admin_support_reply: 'staff',
   admin_report_triage: 'staff',
   admin_quality_score: 'staff',
+  admin_rejection_feedback: 'staff',
   admin_daily_summary: 'admin',
   admin_broadcast_writer: 'admin',
   admin_featured_picker: 'admin',
@@ -2388,6 +2389,24 @@ async function handleAi(request, env, corsHeaders) {
           .slice(0, 3)
       : [];
     return jsonResponse({ ok: true, task, adIdeas }, 200, corsHeaders);
+  }
+
+  if (task === 'admin_rejection_feedback') {
+    if (storyBody.length < 5 && storyTitle.length < 2) {
+      return jsonResponse({ ok: false, error: 'ফিডব্যাক তৈরির জন্য গল্পের তথ্য পাওয়া যায়নি।' }, 400, corsHeaders);
+    }
+    const reasonHint = String(body?.reasonHint || '').trim().slice(0, 260);
+    const hint = body?.localQualityHint && typeof body.localQualityHint === 'object' ? body.localQualityHint : {};
+    const aiRes = await callGeminiInteraction(env, {
+      systemInstruction:
+        'You are a kind, encouraging senior editor for GolpoGhor (গল্পঘর). Draft a polite, constructive rejection and improvement note (2 to 4 concise sentences) for the author strictly in Bengali (unless the story is entirely in English, then match that language). Explain gently why the submission cannot be published yet and give clear, practical steps to improve and resubmit. Do NOT be harsh, rude, or accusatory. Return ONLY the ready-to-send note with no quotes or preamble.',
+      input: `Title: ${storyTitle}\nCategory: ${category}\nLanguage: ${lang}\nAdmin reason hint: ${reasonHint || '(auto-assess kindly from story)'}\nStats: ${JSON.stringify({
+        wordCount: Number(hint.wordCount) || 0,
+        duplicateLineRatio: Number(hint.duplicateLineRatio) || 0,
+      })}\nExcerpt:\n${storyBody.slice(0, 6000)}`,
+    });
+    if (!aiRes.ok) return jsonResponse({ ok: false, error: aiRes.error }, aiRes.status, corsHeaders);
+    return jsonResponse({ ok: true, task, feedbackNote: aiRes.text.slice(0, 1000) }, 200, corsHeaders);
   }
 
   return jsonResponse({ ok: false, error: 'অসমর্থিত AI টাস্ক।' }, 400, corsHeaders);
