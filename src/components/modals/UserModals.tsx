@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { updateProfile } from 'firebase/auth';
-import { BadgeCheck, Bell, Crown, Lock, LogOut, ShieldCheck } from 'lucide-react';
+import { BadgeCheck, Crown, Lock, LogOut, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
   fetchPublicProfile,
@@ -26,8 +26,6 @@ export const ProfileModal: React.FC = () => {
     refreshProfile,
     refreshStories,
     navigate,
-    openSupportModal,
-    unreadNotifCount,
     logout,
     notify,
   } = useApp();
@@ -147,16 +145,6 @@ export const ProfileModal: React.FC = () => {
           >
             <Crown className="w-4 h-4" /> প্রিমিয়াম
           </button>
-          <button
-            type="button"
-            onClick={() => { closeProfileModal(); navigate('notifications'); }}
-            className="relative inline-flex items-center gap-1 px-3.5 py-2 rounded-xl border border-[var(--gg-line)] text-sm font-semibold"
-          >
-            <Bell className="w-4 h-4" /> নোটিফিকেশন
-            {unreadNotifCount > 0 && (
-              <span className="w-2.5 h-2.5 rounded-full bg-[var(--gg-danger)] shrink-0" aria-label={`${unreadNotifCount} unread notifications`} />
-            )}
-          </button>
           {isStaffRole(profile.role) && (
             <button
               type="button"
@@ -166,13 +154,6 @@ export const ProfileModal: React.FC = () => {
               <ShieldCheck className="w-4 h-4" /> Admin Panel
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => { closeProfileModal(); openSupportModal(); }}
-            className="px-3.5 py-2 rounded-xl border border-[var(--gg-line)] text-sm font-semibold"
-          >
-            সাপোর্ট
-          </button>
           <button
             type="button"
             onClick={() => logout()}

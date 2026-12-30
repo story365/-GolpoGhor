@@ -67,11 +67,14 @@ export const Header: React.FC = () => {
     navigate('home');
   };
 
-  const logoSrc = (settings.logoUrl || '').trim() || DEFAULT_LOGO_PATH;
-  const [logoFailed, setLogoFailed] = useState(false);
+  const customLogoSrc = (settings.logoUrl || '').trim();
+  const [logoStage, setLogoStage] = useState<'custom' | 'default' | 'svg'>(
+    customLogoSrc ? 'custom' : 'default'
+  );
   useEffect(() => {
-    setLogoFailed(false);
-  }, [logoSrc]);
+    setLogoStage(customLogoSrc ? 'custom' : 'default');
+  }, [customLogoSrc]);
+  const logoSrc = logoStage === 'custom' && customLogoSrc ? customLogoSrc : DEFAULT_LOGO_PATH;
 
   const showAdminNav = isStaffRole(profile?.role);
   const ThemeIcon = theme === 'dark' ? Moon : theme === 'sepia' ? BookOpenText : SunMedium;
@@ -79,21 +82,23 @@ export const Header: React.FC = () => {
   return (
     <>
     <header className="sticky top-0 z-40 h-14 md:h-16 border-b border-[var(--gg-line)] bg-[var(--gg-surface)]/95 backdrop-blur-md">
-      <div className="max-w-7xl mx-auto h-full px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 sm:gap-4 md:gap-6">
+      <div className="max-w-7xl mx-auto h-full px-2.5 sm:px-4 md:px-6 flex items-center justify-between gap-1.5 sm:gap-4 md:gap-6">
         {/* Zone 1: Brand mark & single-line wordmark */}
         <a
           href="/"
           onClick={handleBrandTap}
-          className="flex items-center gap-2.5 shrink-0 whitespace-nowrap group"
+          className="flex items-center gap-2 sm:gap-2.5 shrink-0 whitespace-nowrap group"
           aria-label="GolpoGhor Home"
         >
           <span className="w-8 h-8 md:w-9 md:h-9 rounded-xl overflow-hidden bg-[#10131a] flex items-center justify-center shrink-0 ring-1 ring-[#d5ab60]/50">
-            {!logoFailed ? (
+            {logoStage !== 'svg' ? (
               <img
                 src={logoSrc}
                 alt="গল্পঘর"
                 className="w-full h-full object-contain"
-                onError={() => setLogoFailed(true)}
+                onError={() =>
+                  setLogoStage((prev) => (prev === 'custom' ? 'default' : 'svg'))
+                }
               />
             ) : (
               <svg
@@ -117,7 +122,7 @@ export const Header: React.FC = () => {
               </svg>
             )}
           </span>
-          <span className="font-literary text-xl font-bold tracking-tight text-[var(--gg-brand)] whitespace-nowrap shrink-0">
+          <span className="hidden min-[360px]:inline font-literary text-lg sm:text-xl font-bold tracking-tight text-[var(--gg-brand)] whitespace-nowrap shrink-0">
             {tr('brandName')}
           </span>
         </a>
@@ -179,7 +184,7 @@ export const Header: React.FC = () => {
             <button
               type="button"
               onClick={handleInstallClick}
-              className="hidden sm:flex h-8 sm:h-9 lg:w-auto w-8 sm:w-9 lg:px-2.5 rounded-lg items-center justify-center gap-1.5 border border-[var(--gg-line)] text-[var(--gg-ink)] hover:border-[var(--gg-brand)] hover:text-[var(--gg-brand)] transition-colors shrink-0 whitespace-nowrap"
+              className="flex h-8 w-8 sm:h-9 sm:w-9 lg:w-auto lg:px-2.5 rounded-lg items-center justify-center gap-1.5 border border-[var(--gg-brand)]/35 text-[var(--gg-brand)] hover:bg-[var(--gg-brand-soft)] transition-colors shrink-0 whitespace-nowrap"
               aria-label={tr('navInstall')}
               title={tr('navInstall')}
             >
@@ -220,7 +225,7 @@ export const Header: React.FC = () => {
           <button
             type="button"
             onClick={() => (user ? openProfileModal() : openAuthModal('login'))}
-            className="inline-flex items-center gap-1 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap shrink-0 max-w-[120px] sm:max-w-[130px]"
+            className="inline-flex items-center gap-1 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap shrink-0 max-w-[82px] sm:max-w-[130px]"
           >
             <span className="truncate">
               {user ? (profile?.name || user.displayName || 'Account').split(' ')[0] : tr('navLogin')}
