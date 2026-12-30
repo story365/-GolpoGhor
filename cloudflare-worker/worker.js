@@ -1669,7 +1669,7 @@ async function handleAi(request, env, corsHeaders) {
     return jsonResponse({ ok: false, error: 'এই AI ফিচারটি শুধু প্রিমিয়াম সদস্যদের জন্য।' }, 403, corsHeaders);
   }
 
-  if (!checkAiRateLimit(caller.uid, isStaff)) {
+  if (task !== 'translate_story' && !checkAiRateLimit(caller.uid, isStaff)) {
     return jsonResponse(
       { ok: false, error: 'অল্প সময়ে অনেকবার AI ব্যবহার করেছেন। কয়েক মিনিট পর আবার চেষ্টা করুন।' },
       429,
@@ -1957,13 +1957,14 @@ async function handleAi(request, env, corsHeaders) {
     if (!ALLOWED_TRANSLATE_LANGS.has(targetLang)) {
       return jsonResponse({ ok: false, error: 'অসমর্থিত অনুবাদ ভাষা।' }, 400, corsHeaders);
     }
-    if (storyBody.length < 10) {
+    const rawTranslateBody = String(body?.text || '').trim();
+    if (rawTranslateBody.length < 10) {
       return jsonResponse({ ok: false, error: 'অনুবাদের জন্য পর্যাপ্ত লেখা পাওয়া যায়নি।' }, 400, corsHeaders);
     }
-    const sourceSummary = String(body?.summary || '').trim().slice(0, 600);
+    const sourceSummary = String(body?.summary || '').trim().slice(0, 1200);
     const aiRes = await callGeminiInteraction(env, {
       systemInstruction: `You are a gifted literary translator for GolpoGhor (গল্পঘর). Translate the story title, optional summary, and body faithfully into ${targetLang}. Preserve the emotional tone, literary voice, dialogue nuance, and exact paragraph breaks. Do not summarize or omit sentences. Respond strictly as JSON.`,
-      input: `Target language: ${targetLang}\nTitle: ${storyTitle}\nSummary: ${sourceSummary}\nBody:\n${storyBody}`,
+      input: `Target language: ${targetLang}\nTitle: ${storyTitle}\nSummary: ${sourceSummary}\nBody:\n${rawTranslateBody}`,
       thinkingLevel: 'low',
       responseFormat: {
         type: 'text',

@@ -67,6 +67,7 @@ import {
   TRANSLATE_TARGET_LANGS,
   type TranslateTargetLang,
 } from '../../utils/i18n';
+import { splitTextForTranslation } from '../../utils/translationUtils';
 
 export const ReaderView: React.FC = () => {
   const {
@@ -153,6 +154,7 @@ export const ReaderView: React.FC = () => {
     getDefaultTranslateTarget(undefined, uiLang)
   );
   const [translateBusy, setTranslateBusy] = useState(false);
+  const [translateProgress, setTranslateProgress] = useState<{ done: number; total: number } | null>(null);
   const [activeTranslationKey, setActiveTranslationKey] = useState<string | null>(null);
   const [translationCache, setTranslationCache] = useState<
     Record<string, { lang: string; title: string; summary: string; text: string }>
@@ -399,32 +401,57 @@ export const ReaderView: React.FC = () => {
       return;
     }
     setTranslateBusy(true);
+    setTranslateProgress(null);
     try {
-      const res = await callAiViaWorker(settings.paymentWorkerUrl, {
-        task: 'translate_story',
-        title: story.title,
-        summary: story.summary || '',
-        text: story.body,
-        targetLang,
-      });
-      if (!res.ok || !res.translatedText) {
-        notify(res.error || 'Could not translate story.', 'error');
+      const chunks = splitTextForTranslation(story.body, 6000);
+      if (chunks.length === 0) {
+        notify('অনুবাদের জন্য পর্যাপ্ত লেখা পাওয়া যায়নি।', 'warning');
         return;
       }
+      if (chunks.length > 1) {
+        setTranslateProgress({ done: 0, total: chunks.length });
+      }
+      let translatedTitle = story.title;
+      let translatedSummary = story.summary || '';
+      const translatedParts: string[] = [];
+
+      for (let i = 0; i < chunks.length; i += 1) {
+        const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+          task: 'translate_story',
+          title: story.title,
+          summary: i === 0 ? story.summary || '' : '',
+          text: chunks[i],
+          targetLang,
+        });
+        if (!res.ok || !res.translatedText) {
+          notify(res.error || 'Could not translate story.', 'error');
+          return;
+        }
+        if (i === 0) {
+          translatedTitle = res.translatedTitle || story.title;
+          translatedSummary = res.translatedSummary ?? (story.summary || '');
+        }
+        translatedParts.push(res.translatedText.trim());
+        if (chunks.length > 1) {
+          setTranslateProgress({ done: i + 1, total: chunks.length });
+        }
+      }
+
       setTranslationCache((prev) => ({
         ...prev,
         [cacheKey]: {
-          lang: res.targetLang || targetLang,
-          title: res.translatedTitle || story.title,
-          summary: res.translatedSummary ?? (story.summary || ''),
-          text: res.translatedText!,
+          lang: targetLang,
+          title: translatedTitle,
+          summary: translatedSummary,
+          text: translatedParts.join('\n\n'),
         },
       }));
       setActiveTranslationKey(cacheKey);
       audioReader.stop();
-      notify(tr('readerShowingTranslated', { lang: res.targetLang || targetLang }), 'success');
+      notify(tr('readerShowingTranslated', { lang: targetLang }), 'success');
     } finally {
       setTranslateBusy(false);
+      setTranslateProgress(null);
     }
   };
 
@@ -858,7 +885,11 @@ export const ReaderView: React.FC = () => {
                 onClick={() => void handleTranslateStory()}
                 className="px-2.5 py-1 rounded-lg bg-[var(--gg-brand)] text-white font-semibold disabled:opacity-50 whitespace-nowrap"
               >
-                {translateBusy ? tr('readerTranslateBusy') : tr('readerTranslateBtn')}
+                {translateBusy
+                  ? translateProgress && translateProgress.total > 1
+                    ? `${tr('readerTranslateBusy')} (${translateProgress.done}/${translateProgress.total})`
+                    : tr('readerTranslateBusy')
+                  : tr('readerTranslateBtn')}
               </button>
             </div>
           </div>
