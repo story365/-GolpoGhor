@@ -2494,6 +2494,200 @@ async function handleAi(request, env, corsHeaders) {
   return jsonResponse({ ok: false, error: 'অসমর্থিত AI টাস্ক।' }, 400, corsHeaders);
 }
 
+// ---- IMGBB IMAGE UPLOAD (Firebase Spark free-plan storage replacement) ----
+const ALLOWED_IMAGE_MIME = new Set(['image/png', 'image/jpeg', 'image/webp']);
+const MAX_UPLOAD_BYTES = 2 * 1024 * 1024;
+const uploadRateBuckets = new Map();
+
+function checkUploadRateLimit(uid, isStaff) {
+  const now = Date.now();
+  const windowMs = 10 * 60 * 1000;
+  const maxReqs = isStaff ? 60 : 20;
+  const recent = (uploadRateBuckets.get(uid) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxReqs) {
+    uploadRateBuckets.set(uid, recent);
+    return false;
+  }
+  recent.push(now);
+  uploadRateBuckets.set(uid, recent);
+  if (uploadRateBuckets.size > 2000) {
+    for (const [k, v] of uploadRateBuckets.entries()) {
+      if (!v.some((ts) => now - ts < windowMs)) uploadRateBuckets.delete(k);
+    }
+  }
+  return true;
+}
+
+function hasValidImageSignature(bytes, mime) {
+  if (!bytes || bytes.length < 12) return false;
+  if (mime === 'image/png') {
+    return (
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    );
+  }
+  if (mime === 'image/jpeg') {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mime === 'image/webp') {
+    return (
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  return false;
+}
+
+function uint8ToBase64(bytes) {
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function isValidImgbbUrl(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl || ''));
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === 'i.ibb.co' || host.endsWith('.ibb.co') || host === 'ibb.co';
+  } catch {
+    return false;
+  }
+}
+
+async function handleUploadImage(request, env, corsHeaders) {
+  const apiKey = String(env.IMGBB_API_KEY || '').trim();
+  if (!apiKey) {
+    return jsonResponse(
+      { ok: false, error: 'ইমেজ আপলোড এখনো চালু হয়নি। Cloudflare Worker-এ IMGBB_API_KEY Secret যুক্ত করুন।' },
+      503,
+      corsHeaders
+    );
+  }
+
+  const caller = await verifyFirebaseIdToken(request, env);
+  if (!caller || !caller.uid || !SAFE_ID_RE.test(caller.uid)) {
+    return jsonResponse({ ok: false, error: 'ছবি আপলোড করতে অনুগ্রহ করে লগইন করুন।' }, 401, corsHeaders);
+  }
+
+  let callerProfile = null;
+  const sa = parseServiceAccount(env);
+  if (sa) {
+    const accessToken = await getServiceAccessToken(sa);
+    callerProfile = await fsGetDoc(env, sa, accessToken, `users/${caller.uid}`);
+    if (!callerProfile || callerProfile.banned === true) {
+      return jsonResponse({ ok: false, error: 'আপনার অ্যাকাউন্টে ছবি আপলোডের অনুমতি নেই।' }, 403, corsHeaders);
+    }
+  }
+
+  const role = String(callerProfile?.role || 'reader');
+  const isStaff = role === 'admin' || role === 'super_admin' || role === 'moderator' || role === 'support';
+
+  let formData;
+  try {
+    formData = await request.formData();
+  } catch {
+    return jsonResponse({ ok: false, error: 'অবৈধ ছবি ফরম্যাট।' }, 400, corsHeaders);
+  }
+
+  const folder = String(formData.get('folder') || 'covers').trim().toLowerCase();
+  if (folder === 'app' && !isStaff) {
+    return jsonResponse({ ok: false, error: 'অ্যাপ লোগো বা ব্যানার শুধু অ্যাডমিন/মডারেটর আপলোড করতে পারবেন।' }, 403, corsHeaders);
+  }
+
+  if (!checkUploadRateLimit(caller.uid, isStaff)) {
+    return jsonResponse(
+      { ok: false, error: 'অল্প সময়ে অনেক ছবি আপলোড করেছেন। কয়েক মিনিট পর আবার চেষ্টা করুন।' },
+      429,
+      corsHeaders
+    );
+  }
+
+  const file = formData.get('file');
+  if (!file || typeof file === 'string' || typeof file.arrayBuffer !== 'function') {
+    return jsonResponse({ ok: false, error: 'কোনো ছবি ফাইল পাওয়া যায়নি।' }, 400, corsHeaders);
+  }
+
+  const mime = String(file.type || '').toLowerCase().trim();
+  if (!ALLOWED_IMAGE_MIME.has(mime)) {
+    return jsonResponse({ ok: false, error: 'শুধুমাত্র PNG, JPG বা WEBP ছবি সমর্থিত।' }, 400, corsHeaders);
+  }
+
+  const buffer = await file.arrayBuffer();
+  if (!buffer || buffer.byteLength === 0 || buffer.byteLength > MAX_UPLOAD_BYTES) {
+    return jsonResponse({ ok: false, error: 'ছবির আকার সর্বোচ্চ 2MB হতে পারবে।' }, 400, corsHeaders);
+  }
+
+  const bytes = new Uint8Array(buffer);
+  if (!hasValidImageSignature(bytes, mime)) {
+    return jsonResponse({ ok: false, error: 'সঠিক PNG, JPG বা WEBP ইমেজ ফাইল নির্বাচন করুন।' }, 400, corsHeaders);
+  }
+
+  const rawName = String(formData.get('name') || file.name || 'golpoghor-image')
+    .replace(/\.[^/.]+$/, '')
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 48);
+  const safeName = `${folder === 'app' ? 'app' : 'cover'}_${rawName || 'img'}_${Date.now()}`;
+
+  const bodyParams = new URLSearchParams();
+  bodyParams.set('key', apiKey);
+  bodyParams.set('image', uint8ToBase64(bytes));
+  bodyParams.set('name', safeName);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  try {
+    const res = await fetch('https://api.imgbb.com/1/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: bodyParams.toString(),
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      if (res.status === 400 || res.status === 403) {
+        return jsonResponse(
+          { ok: false, error: 'IMGBB_API_KEY যাচাই করা যায়নি বা ছবিটি গ্রহণ করা হয়নি।' },
+          res.status === 403 ? 502 : 400,
+          corsHeaders
+        );
+      }
+      if (res.status === 429) {
+        return jsonResponse({ ok: false, error: 'ImgBB আপলোড সীমা সাময়িকভাবে পূর্ণ। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, 429, corsHeaders);
+      }
+      return jsonResponse({ ok: false, error: 'ছবি আপলোড করা যায়নি। আবার চেষ্টা করুন।' }, 502, corsHeaders);
+    }
+
+    const uploadedUrl = String(data?.data?.display_url || data?.data?.url || '').trim();
+    if (!isValidImgbbUrl(uploadedUrl)) {
+      return jsonResponse({ ok: false, error: 'ImgBB থেকে বৈধ ইমেজ লিংক পাওয়া যায়নি।' }, 502, corsHeaders);
+    }
+    return jsonResponse({ ok: true, url: uploadedUrl }, 200, corsHeaders);
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return jsonResponse({ ok: false, error: 'ছবি আপলোড হতে বেশি সময় নিচ্ছে। আবার চেষ্টা করুন।' }, 504, corsHeaders);
+    }
+    return jsonResponse({ ok: false, error: 'ImgBB সার্ভারের সাথে সংযোগ করা যায়নি।' }, 502, corsHeaders);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -2513,6 +2707,7 @@ export default {
           autoApproveReady: Boolean(env.SECUREPAY_API_KEY && hasSa),
           pushReady: hasSa,
           aiReady: Boolean(env.GEMINI_API_KEY),
+          imageUploadReady: Boolean(env.IMGBB_API_KEY),
         },
         200,
         corsHeaders
@@ -2553,6 +2748,9 @@ export default {
       }
       if (url.pathname === '/ai' && request.method === 'POST') {
         return await handleAi(request, env, corsHeaders);
+      }
+      if (url.pathname === '/upload-image' && request.method === 'POST') {
+        return await handleUploadImage(request, env, corsHeaders);
       }
       return jsonResponse({ ok: false, error: 'Not found' }, 404, corsHeaders);
     } catch {

@@ -298,7 +298,7 @@ export const WriterStudioView: React.FC = () => {
     if (!file || !user) return;
     setUploadingCover(true);
     try {
-      const url = await uploadImageAsset(`covers/${user.uid}`, file);
+      const url = await uploadImageAsset(`covers/${user.uid}`, file, settings.paymentWorkerUrl);
       setCoverUrl(url);
       notify('কভার ছবি আপলোড হয়েছে।', 'success');
     } catch (e) {

@@ -18,9 +18,8 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { db, storage } from './config';
-import { sendPushViaWorker } from './pushApi';
+import { auth, db } from './config';
+import { resolvePushWorkerBase, sendPushViaWorker } from './pushApi';
 import type {
   AdPlacement,
   AppNotification,
@@ -974,8 +973,12 @@ export async function grantUserSubscriptionAdmin(
   );
 }
 
-// ---- STORAGE UPLOADS ----
-export async function uploadImageAsset(pathPrefix: string, file: File): Promise<string> {
+// ---- IMAGE UPLOADS (via Cloudflare Worker -> ImgBB; Firebase Spark friendly) ----
+export async function uploadImageAsset(
+  pathPrefix: string,
+  file: File,
+  workerUrl?: string | null
+): Promise<string> {
   if (file.size > 2 * 1024 * 1024) {
     throw new Error('ছবির আকার সর্বোচ্চ 2MB হতে পারবে। (Max image size 2MB.)');
   }
@@ -983,10 +986,47 @@ export async function uploadImageAsset(pathPrefix: string, file: File): Promise<
   if (!allowed.includes(file.type)) {
     throw new Error('শুধুমাত্র PNG, JPG বা WEBP ছবি সমর্থিত।');
   }
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('ছবি আপলোড করতে অনুগ্রহ করে লগইন করুন।');
+  }
+  const base = resolvePushWorkerBase(workerUrl);
+  if (!base) {
+    throw new Error('Cloudflare Worker URL পাওয়া যায়নি।');
+  }
+
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const storageRef = ref(storage, `${pathPrefix}/${Date.now()}-${safeName}`);
-  await uploadBytes(storageRef, file, { contentType: file.type });
-  return getDownloadURL(storageRef);
+  const folder = pathPrefix.startsWith('app') ? 'app' : 'covers';
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('folder', folder);
+  formData.append('name', safeName);
+
+  const idToken = await currentUser.getIdToken();
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 30000);
+  try {
+    const res = await fetch(`${base}/upload-image`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: formData,
+      signal: controller.signal,
+    });
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; url?: string; error?: string };
+    if (!res.ok || !data.ok || !data.url || !data.url.startsWith('https://')) {
+      throw new Error(data.error || `ছবি আপলোড করা যায়নি (${res.status})।`);
+    }
+    return data.url;
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('ছবি আপলোড হতে বেশি সময় নিচ্ছে। আবার চেষ্টা করুন।');
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 // ---- ADMIN OPERATIONS ----

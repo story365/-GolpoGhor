@@ -1694,7 +1694,7 @@ export const AdminPanelView: React.FC = () => {
                       }
                       setBusyKey('ad_img_upload');
                       try {
-                        const url = await uploadImageAsset('app', file);
+                        const url = await uploadImageAsset('app', file, settings.paymentWorkerUrl);
                         setAdImageUrl(url);
                         notify('ব্যানার ছবি আপলোড হয়েছে। এবার "নতুন বিজ্ঞাপন যোগ করুন" বাটনে চাপ দিন।', 'success');
                       } catch (err) {
@@ -2283,7 +2283,7 @@ export const AdminPanelView: React.FC = () => {
                 const file = e.target.files?.[0];
                 if (!file) return;
                 try {
-                  const url = await uploadImageAsset('app', file);
+                  const url = await uploadImageAsset('app', file, settings.paymentWorkerUrl);
                   await saveAppSettings({ logoUrl: url }, profile.uid);
                   await refreshSettings();
                   notify('লোগো আপডেট হয়েছে।', 'success');
