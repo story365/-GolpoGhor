@@ -1418,6 +1418,7 @@ async function publishDueScheduledStoriesCron(env) {
 
 const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const GEMINI_DEFAULT_MODEL = 'gemini-helium';
+const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 
 // Future AI features can be changed from 'free' to 'premium' here for server-side enforcement.
 const AI_TASK_TIER = {
@@ -1509,90 +1510,132 @@ function parseAiJson(raw, fallback) {
   }
 }
 
+function formatGemini429Message(errMsg, modelUsed) {
+  const m = String(errMsg || '').toLowerCase();
+  if (/limit:\s*0\b/.test(m) || m.includes('billing') || m.includes('free_tier_requests') && m.includes('0')) {
+    return `এই Google API কী-তে ${modelUsed} মডেলের ফ্রি কোটা চালু নেই (limit: 0) বা বিলিং প্রয়োজন। Google AI Studio-তে API কী-এর কোটা চেক করুন।`;
+  }
+  if (m.includes('per day') || m.includes('perday') || m.includes('daily') || m.includes('rpd')) {
+    return `আজকের Google Gemini (${modelUsed}) দৈনিক ফ্রি কোটা শেষ হয়েছে (বাংলাদেশ সময় দুপুর ২টার দিকে রিসেট হয়)। নতুন API কী বা বিলিং যুক্ত করুন।`;
+  }
+  if (m.includes('token') || m.includes('tpm')) {
+    return 'একবারে অনেক বড় লেখা পাঠানো হয়েছে (Google প্রতি মিনিটের টোকেন সীমা পূর্ণ)। ১ মিনিট পর আবার চেষ্টা করুন।';
+  }
+  return 'Google AI সার্ভারে সাময়িকভাবে প্রতি মিনিটের লিমিট পূর্ণ হয়েছে। ১ মিনিট পর আবার চেষ্টা করুন।';
+}
+
 async function callGeminiInteraction(env, { input, systemInstruction, responseFormat, thinkingLevel = 'minimal' }) {
   const apiKey = String(env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return { ok: false, status: 503, error: 'AI সেবা এখনো কনফিগার করা হয়নি (Cloudflare-এ GEMINI_API_KEY সেট করুন)।' };
   }
 
-  let includeThinkingConfig = Boolean(thinkingLevel);
-  let lastStatus = 500;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    const payload = {
-      model: GEMINI_DEFAULT_MODEL,
-      input,
-      system_instruction: systemInstruction,
-      store: false,
-      ...(includeThinkingConfig ? { generation_config: { thinking_level: thinkingLevel } } : {}),
-      ...(responseFormat ? { response_format: responseFormat } : {}),
-    };
+  const primaryModel = String(env.GEMINI_MODEL || GEMINI_DEFAULT_MODEL).trim() || GEMINI_DEFAULT_MODEL;
+  const modelChain =
+    primaryModel === GEMINI_FALLBACK_MODEL ? [primaryModel] : [primaryModel, GEMINI_FALLBACK_MODEL];
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 22000);
-    try {
-      const res = await fetch(GEMINI_INTERACTIONS_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-          'User-Agent': 'aistudio-build',
-        },
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      });
-      lastStatus = res.status;
-      if (res.ok) {
-        const data = await res.json().catch(() => null);
-        const text = extractInteractionText(data);
-        if (!text) {
-          return { ok: false, status: 502, error: 'AI থেকে খালি উত্তর এসেছে। আবার চেষ্টা করুন।' };
+  let lastStatus = 500;
+  let last429Msg = '';
+  let last429Model = primaryModel;
+
+  for (let mIdx = 0; mIdx < modelChain.length; mIdx += 1) {
+    const model = modelChain[mIdx];
+    const hasNextModel = mIdx < modelChain.length - 1;
+    let includeThinkingConfig = Boolean(thinkingLevel);
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const payload = {
+        model,
+        input,
+        system_instruction: systemInstruction,
+        store: false,
+        ...(includeThinkingConfig ? { generation_config: { thinking_level: thinkingLevel } } : {}),
+        ...(responseFormat ? { response_format: responseFormat } : {}),
+      };
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 22000);
+      try {
+        const res = await fetch(GEMINI_INTERACTIONS_URL, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+            'User-Agent': 'aistudio-build',
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+        lastStatus = res.status;
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          const text = extractInteractionText(data);
+          if (!text) {
+            return { ok: false, status: 502, error: 'AI থেকে খালি উত্তর এসেছে। আবার চেষ্টা করুন।' };
+          }
+          return { ok: true, text, model };
         }
-        return { ok: true, text };
-      }
-      const errBody = await res.json().catch(() => null);
-      const errMsg = String(errBody?.error?.message || '').toLowerCase();
-      if (res.status === 429) {
-        if (attempt === 0) {
+        const errBody = await res.json().catch(() => null);
+        const errMsg = String(errBody?.error?.message || '');
+        const errLower = errMsg.toLowerCase();
+
+        if (res.status === 429) {
+          last429Msg = errMsg;
+          last429Model = model;
+          if (hasNextModel) {
+            await new Promise((r) => setTimeout(r, 400));
+            break; // Immediately try fallback model with its own quota pool
+          }
+          if (attempt === 0 && !errLower.includes('per day') && !/limit:\s*0\b/.test(errLower)) {
+            await new Promise((r) => setTimeout(r, 800));
+            continue;
+          }
+          return { ok: false, status: 429, error: formatGemini429Message(errMsg, model) };
+        }
+        if ((res.status === 503 || res.status === 404) && hasNextModel) {
+          await new Promise((r) => setTimeout(r, 350));
+          break; // Try fallback model
+        }
+        if (res.status === 503 && attempt === 0) {
           await new Promise((r) => setTimeout(r, 600));
           continue;
         }
-        return { ok: false, status: 429, error: 'AI ব্যবহারের ফ্রি লিমিট আপাতত পূর্ণ। কিছুক্ষণ পর আবার চেষ্টা করুন।' };
-      }
-      if (res.status === 503 && attempt === 0) {
-        await new Promise((r) => setTimeout(r, 600));
-        continue;
-      }
-      if (
-        res.status === 400 &&
-        attempt === 0 &&
-        includeThinkingConfig &&
-        (errMsg.includes('thinking') || errMsg.includes('generation_config'))
-      ) {
-        includeThinkingConfig = false;
-        continue;
-      }
-      if (res.status === 404) {
-        return { ok: false, status: 404, error: 'AI মডেলটি এই API-তে পাওয়া যায়নি (404)।' };
-      }
-      if (res.status === 400 || res.status === 403) {
-        if (res.status === 403 || errMsg.includes('api key') || errMsg.includes('api_key')) {
-          return { ok: false, status: res.status, error: 'GEMINI_API_KEY যাচাই করতে পারেনি। Cloudflare Secret চেক করুন।' };
+        if (
+          res.status === 400 &&
+          attempt === 0 &&
+          includeThinkingConfig &&
+          (errLower.includes('thinking') || errLower.includes('generation_config'))
+        ) {
+          includeThinkingConfig = false;
+          continue;
         }
-        return { ok: false, status: res.status, error: 'AI অনুরোধ গ্রহণ করা যায়নি। আবার চেষ্টা করুন।' };
+        if (res.status === 404) {
+          return { ok: false, status: 404, error: `AI মডেলটি (${model}) এই API-তে পাওয়া যায়নি (404)।` };
+        }
+        if (res.status === 400 || res.status === 403) {
+          if (res.status === 403 || errLower.includes('api key') || errLower.includes('api_key')) {
+            return { ok: false, status: res.status, error: 'GEMINI_API_KEY যাচাই করতে পারেনি। Cloudflare Secret চেক করুন।' };
+          }
+          return { ok: false, status: res.status, error: 'AI অনুরোধ গ্রহণ করা যায়নি। আবার চেষ্টা করুন।' };
+        }
+        return { ok: false, status: 502, error: `AI সেবা সাময়িকভাবে ব্যস্ত (${res.status})। আবার চেষ্টা করুন।` };
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          return { ok: false, status: 504, error: 'AI উত্তর আসতে বেশি সময় নিচ্ছে। একটু পরে আবার চেষ্টা করুন।' };
+        }
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 350));
+          continue;
+        }
+        return { ok: false, status: 502, error: 'AI সেবার সাথে সংযোগ করা যায়নি।' };
+      } finally {
+        clearTimeout(timer);
       }
-      return { ok: false, status: 502, error: `AI সেবা সাময়িকভাবে ব্যস্ত (${res.status})। আবার চেষ্টা করুন।` };
-    } catch (err) {
-      if (err && err.name === 'AbortError') {
-        return { ok: false, status: 504, error: 'AI উত্তর আসতে বেশি সময় নিচ্ছে। একটু পরে আবার চেষ্টা করুন।' };
-      }
-      if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 350));
-        continue;
-      }
-      return { ok: false, status: 502, error: 'AI সেবার সাথে সংযোগ করা যায়নি।' };
-    } finally {
-      clearTimeout(timer);
     }
+  }
+
+  if (lastStatus === 429) {
+    return { ok: false, status: 429, error: formatGemini429Message(last429Msg, last429Model) };
   }
   return { ok: false, status: lastStatus, error: 'AI সেবা সাময়িকভাবে ব্যস্ত।' };
 }
