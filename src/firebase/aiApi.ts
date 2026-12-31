@@ -11,6 +11,7 @@ export type AiTask =
   | 'recommend'
   | 'chat'
   | 'translate_story'
+  | 'generate_cover_poster'
   | 'moderate_story'
   | 'admin_support_reply'
   | 'admin_report_triage'
@@ -97,6 +98,8 @@ export interface AiResponsePayload {
   translatedTitle?: string;
   translatedSummary?: string;
   translatedText?: string;
+  posterUrl?: string;
+  mimeType?: string;
   riskLevel?: 'safe' | 'caution' | 'high';
   verdictLabel?: string;
   flags?: string[];
@@ -156,6 +159,7 @@ export async function callAiViaWorker(
     category?: string;
     lang?: string;
     targetLang?: string;
+    posterStyle?: string;
     isPreviousEpisode?: boolean;
     mood?: string;
     prompt?: string;
@@ -190,7 +194,12 @@ export async function callAiViaWorker(
 
   try {
     const idToken = await currentUser.getIdToken();
-    const timeoutMs = body.task === 'translate_story' || body.task === 'proofread' ? 60000 : 45000;
+    const timeoutMs =
+      body.task === 'generate_cover_poster'
+        ? 65000
+        : body.task === 'translate_story' || body.task === 'proofread'
+          ? 60000
+          : 45000;
     const res = await fetchWithTimeout(`${base}/ai`, {
       method: 'POST',
       headers: {

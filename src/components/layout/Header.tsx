@@ -6,6 +6,7 @@ import { hasPremiumBadge, hasVerificationBadge, isStaffRole } from '../../utils/
 import { usePWAInstall } from '../../utils/pwa';
 import { Modal } from '../ui/Modal';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher';
+import { UserAvatar } from '../ui/UserAvatar';
 import type { AppView } from '../../types';
 import type { TranslationKey } from '../../utils/i18n';
 
@@ -225,8 +226,16 @@ export const Header: React.FC = () => {
           <button
             type="button"
             onClick={() => (user ? openProfileModal() : openAuthModal('login'))}
-            className="inline-flex items-center gap-1 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap shrink-0 max-w-[82px] sm:max-w-[130px]"
+            className="inline-flex items-center gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap shrink-0 max-w-[96px] sm:max-w-[148px]"
           >
+            {user && (profile?.avatarUrl || user.photoURL) && (
+              <UserAvatar
+                src={profile?.avatarUrl || user.photoURL}
+                name={profile?.name || user.displayName}
+                size="xs"
+                className="ring-white/40"
+              />
+            )}
             <span className="truncate">
               {user ? (profile?.name || user.displayName || 'Account').split(' ')[0] : tr('navLogin')}
             </span>

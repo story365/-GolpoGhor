@@ -10,6 +10,7 @@ import {
 } from '../../utils/storyUtils';
 import type { SeriesGroup } from '../../utils/storyUtils';
 import { getTextDirForLangName, localizeCategory } from '../../utils/i18n';
+import { UserAvatar } from '../ui/UserAvatar';
 
 export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story, compact }) => {
   const { bookmarks, user, profile, publicProfiles, navigate, handleLikeStory, handleBookmarkStory, handleShareStory, uiLang, tr } = useApp();
@@ -75,6 +76,11 @@ export const StoryCard: React.FC<{ story: Story; compact?: boolean }> = ({ story
         )}
 
         <div className="flex items-center gap-1.5 text-xs text-[var(--gg-muted)] mt-1.5">
+          <UserAvatar
+            src={publicProfiles[story.authorId]?.avatarUrl}
+            name={story.author}
+            size="xs"
+          />
           <button
             type="button"
             onClick={() => navigate('author', { author: { id: story.authorId, name: story.author } })}
@@ -180,6 +186,11 @@ export const SeriesCard: React.FC<{ group: SeriesGroup }> = ({ group }) => {
           </h3>
         </button>
         <div className="flex items-center gap-1.5 text-xs text-[var(--gg-muted)] mt-1.5">
+          <UserAvatar
+            src={publicProfiles[group.authorId]?.avatarUrl}
+            name={group.author}
+            size="xs"
+          />
           <button
             type="button"
             onClick={() => navigate('author', { author: { id: group.authorId, name: group.author } })}

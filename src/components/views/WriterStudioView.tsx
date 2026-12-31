@@ -14,6 +14,9 @@ import {
   Quote,
   Lock,
   RefreshCw,
+  Sparkles,
+  Trash2,
+  Loader2,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
@@ -50,6 +53,7 @@ import {
 } from '../../utils/storyUtils';
 import { friendlyFirebaseError } from '../../firebase/config';
 import { callAiViaWorker, type AiPlotIdea } from '../../firebase/aiApi';
+import { POSTER_STYLE_OPTIONS, type PosterStyleKey } from '../../utils/posterUtils';
 
 type StudioTab = 'dashboard' | 'editor' | 'stories' | 'verification' | 'earnings';
 
@@ -82,6 +86,8 @@ export const WriterStudioView: React.FC = () => {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
+  const [posterStyle, setPosterStyle] = useState<PosterStyleKey>('literary');
+  const [generatingPoster, setGeneratingPoster] = useState(false);
   const [seriesPrices, setSeriesPrices] = useState<Record<string, string>>({});
   const [busySeriesKey, setBusySeriesKey] = useState<string | null>(null);
 
@@ -305,6 +311,37 @@ export const WriterStudioView: React.FC = () => {
       notify(friendlyFirebaseError(e), 'error');
     } finally {
       setUploadingCover(false);
+    }
+  };
+
+  const handleGenerateAiPoster = async () => {
+    if (!user) return openAuthModal('login');
+    const cleanTitle = title.trim();
+    const cleanSummary = summary.trim();
+    const cleanBody = body.trim();
+    if (cleanTitle.length < 2 && cleanSummary.length < 15 && cleanBody.length < 20) {
+      notify('AI পোস্টার তৈরির জন্য গল্পের শিরোনাম অথবা কিছুটা বিবরণ লিখুন।', 'warning');
+      return;
+    }
+    setGeneratingPoster(true);
+    try {
+      const res = await callAiViaWorker(settings.paymentWorkerUrl, {
+        task: 'generate_cover_poster',
+        title: cleanTitle,
+        summary: cleanSummary,
+        text: cleanBody.slice(0, 1200),
+        category,
+        lang,
+        posterStyle,
+      });
+      if (!res.ok || !res.posterUrl || !isSafeHttpUrl(res.posterUrl)) {
+        notify(res.error || 'AI পোস্টার তৈরি করা যায়নি। একটু পরে আবার চেষ্টা করুন।', 'error');
+        return;
+      }
+      setCoverUrl(res.posterUrl);
+      notify('AI দিয়ে গল্পের পোস্টার তৈরি ও যুক্ত হয়েছে!', 'success');
+    } finally {
+      setGeneratingPoster(false);
     }
   };
 
@@ -705,6 +742,16 @@ export const WriterStudioView: React.FC = () => {
 
           {previewOpen ? (
             <article className="max-w-2xl mx-auto py-4 space-y-4">
+              {coverUrl && isSafeHttpUrl(coverUrl) && (
+                <div className="max-w-xs mx-auto aspect-[2/3] overflow-hidden rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface-alt)]">
+                  <img
+                    src={coverUrl}
+                    alt={title || 'Story cover'}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+              )}
               <p className="text-xs text-[var(--gg-gold)] font-semibold">{category} · {lang}</p>
               <h1 className="font-literary text-3xl font-bold">{title || 'শিরোনামহীন লেখা'}</h1>
               {summary && <p className="text-sm italic text-[var(--gg-muted)]">{summary}</p>}
@@ -828,34 +875,112 @@ export const WriterStudioView: React.FC = () => {
                 </div>
               )}
 
-              <div className="grid md:grid-cols-2 gap-4">
-                <label className="block">
-                  <span className="text-xs font-semibold block mb-1.5">কীওয়ার্ড / ট্যাগ (কমা দিয়ে)</span>
-                  <input
-                    type="text"
-                    value={tags}
-                    onChange={(e) => setTags(e.target.value)}
-                    placeholder="রহস্য, গ্রামবাংলা, ভালোবাসা"
-                    className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
-                  />
-                </label>
+              <label className="block">
+                <span className="text-xs font-semibold block mb-1.5">কীওয়ার্ড / ট্যাগ (কমা দিয়ে)</span>
+                <input
+                  type="text"
+                  value={tags}
+                  onChange={(e) => setTags(e.target.value)}
+                  placeholder="রহস্য, গ্রামবাংলা, ভালোবাসা"
+                  className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2.5 text-sm"
+                />
+              </label>
 
-                <div className="flex items-end gap-3">
-                  <label className="flex-1 block">
-                    <span className="text-xs font-semibold block mb-1.5">কভার ছবি (ঐচ্ছিক, সর্বোচ্চ 2MB)</span>
-                    <input
-                      type="file"
-                      accept="image/png,image/jpeg,image/webp"
-                      disabled={uploadingCover}
-                      onChange={(e) => handleCoverUpload(e.target.files?.[0])}
-                      className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-xs"
-                    />
-                  </label>
-                  {coverUrl && (
-                    <span className="text-xs text-[var(--gg-brand)] font-semibold pb-2 inline-flex items-center gap-1">
-                      <ImagePlus className="w-4 h-4" /> যুক্ত
-                    </span>
-                  )}
+              <div className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-start gap-4">
+                  <div className="w-24 aspect-[2/3] shrink-0 rounded-xl overflow-hidden border border-[var(--gg-line)] bg-[var(--gg-surface-alt)] flex flex-col items-center justify-center text-[var(--gg-muted)] text-[11px] text-center p-2">
+                    {coverUrl && isSafeHttpUrl(coverUrl) ? (
+                      <img
+                        src={coverUrl}
+                        alt={title || 'গল্পের কভার'}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <>
+                        <ImagePlus className="w-5 h-5 mb-1 opacity-60" aria-hidden="true" />
+                        <span>কভার নেই</span>
+                      </>
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-[var(--gg-ink)]">গল্পের কভার ও AI পোস্টার</p>
+                        <p className="text-[11px] text-[var(--gg-muted)]">
+                          নিজের ছবি আপলোড করুন (সর্বোচ্চ 2MB) অথবা গল্পের শিরোনাম/সারাংশ থেকে এক ক্লিকেই AI পোস্টার বানান।
+                        </p>
+                      </div>
+                      {coverUrl && (
+                        <button
+                          type="button"
+                          onClick={() => setCoverUrl('')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-[var(--gg-danger)] bg-[var(--gg-danger-soft)] hover:opacity-90"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> ছবি সরান
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid sm:grid-cols-2 gap-2.5 items-end">
+                      <label className="block">
+                        <span className="text-[11px] font-semibold text-[var(--gg-muted)] block mb-1">
+                          {uploadingCover ? 'আপলোড হচ্ছে…' : 'ফাইল আপলোড (PNG / JPG / WEBP)'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={uploadingCover || generatingPoster}
+                          onChange={(e) => {
+                            void handleCoverUpload(e.target.files?.[0]);
+                            e.currentTarget.value = '';
+                          }}
+                          className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface)] px-3 py-2 text-xs disabled:opacity-50"
+                        />
+                      </label>
+
+                      <div className="flex flex-col gap-1">
+                        <span className="text-[11px] font-semibold text-[var(--gg-muted)]">পোস্টারের স্টাইল (AI)</span>
+                        <select
+                          aria-label="AI পোস্টারের স্টাইল"
+                          value={posterStyle}
+                          onChange={(e) => setPosterStyle(e.target.value as PosterStyleKey)}
+                          disabled={generatingPoster}
+                          className="w-full rounded-xl border border-[var(--gg-line)] bg-[var(--gg-surface)] px-3 py-2 text-xs disabled:opacity-50"
+                        >
+                          {POSTER_STYLE_OPTIONS.map((opt) => (
+                            <option key={opt.key} value={opt.key}>
+                              {opt.label} — {opt.hint}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={generatingPoster || uploadingCover}
+                        onClick={() => void handleGenerateAiPoster()}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-xs font-semibold hover:bg-[var(--gg-brand-hover)] disabled:opacity-50 transition-colors"
+                      >
+                        {generatingPoster ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                        {generatingPoster
+                          ? 'পোস্টার তৈরি হচ্ছে…'
+                          : coverUrl
+                            ? 'AI দিয়ে নতুন পোস্টার বানান'
+                            : 'AI পোস্টার তৈরি করুন'}
+                      </button>
+                      <span className="text-[11px] text-[var(--gg-muted)]">
+                        পোস্টারটি টেক্সট-মুক্ত শিল্পকর্ম হিসেবে স্বয়ংক্রিয়ভাবে কভারে সেভ হবে।
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
 

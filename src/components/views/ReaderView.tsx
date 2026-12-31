@@ -59,6 +59,7 @@ import { isFemaleVoiceName, isNaturalVoiceName } from '../../utils/ttsVoice';
 import { friendlyFirebaseError } from '../../firebase/config';
 import { callAiViaWorker } from '../../firebase/aiApi';
 import { AdSlot } from '../ads/AdSlot';
+import { UserAvatar } from '../ui/UserAvatar';
 import {
   getBcp47ForLangName,
   getDefaultTranslateTarget,
@@ -795,8 +796,13 @@ export const ReaderView: React.FC = () => {
             <button
               type="button"
               onClick={() => navigate('author', { author: { id: story.authorId, name: story.author } })}
-              className="font-semibold hover:underline inline-flex items-center gap-1"
+              className="font-semibold hover:underline inline-flex items-center gap-1.5"
             >
+              <UserAvatar
+                src={publicProfiles[story.authorId]?.avatarUrl}
+                name={story.author}
+                size="sm"
+              />
               {story.author}
               {getAuthorBadgeState(story.authorId, story.authorVerified, publicProfiles, user?.uid, profile).isVerified && (
                 <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" aria-label="Verified badge" />
@@ -1278,7 +1284,14 @@ export const ReaderView: React.FC = () => {
             {reviews.map((r) => (
               <div key={r.id} className="p-3.5 rounded-xl border border-current/10">
                 <div className="flex items-center justify-between text-xs mb-1">
-                  <span className="font-bold">{r.name}</span>
+                  <span className="font-bold inline-flex items-center gap-1.5">
+                    <UserAvatar
+                      src={publicProfiles[r.uid]?.avatarUrl}
+                      name={r.name}
+                      size="xs"
+                    />
+                    {r.name}
+                  </span>
                   <span className="text-[var(--gg-gold)] font-mono-num">{'★'.repeat(r.rating)}</span>
                 </div>
                 {r.text && <p className="text-sm opacity-90">{r.text}</p>}
@@ -1297,8 +1310,15 @@ export const ReaderView: React.FC = () => {
               return (
                 <div key={c.id} className="p-4 rounded-xl bg-black/4 space-y-2">
                   <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-bold">
-                      {c.name} {c.edited && <span className="text-xs font-normal opacity-60">({tr('readerEditBtn')})</span>}
+                    <p className="text-sm font-bold inline-flex items-center gap-1.5">
+                      <UserAvatar
+                        src={publicProfiles[c.uid]?.avatarUrl}
+                        name={c.name}
+                        size="xs"
+                      />
+                      <span>
+                        {c.name} {c.edited && <span className="text-xs font-normal opacity-60">({tr('readerEditBtn')})</span>}
+                      </span>
                     </p>
                     <div className="flex items-center gap-2 text-xs">
                       <button
@@ -1324,9 +1344,17 @@ export const ReaderView: React.FC = () => {
                   {replies.length > 0 && (
                     <div className="mt-2 ps-4 space-y-2 border-t border-current/10 pt-2">
                       {replies.map((rep) => (
-                        <div key={rep.id} className="text-xs">
-                          <span className="font-bold me-1.5">{rep.name}:</span>
-                          <span>{rep.text}</span>
+                        <div key={rep.id} className="text-xs flex items-start gap-1.5">
+                          <UserAvatar
+                            src={publicProfiles[rep.uid]?.avatarUrl}
+                            name={rep.name}
+                            size="xs"
+                            className="mt-0.5"
+                          />
+                          <div>
+                            <span className="font-bold me-1.5">{rep.name}:</span>
+                            <span>{rep.text}</span>
+                          </div>
                         </div>
                       ))}
                     </div>

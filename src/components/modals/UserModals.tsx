@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { updateProfile } from 'firebase/auth';
-import { BadgeCheck, Crown, Lock, LogOut, ShieldCheck } from 'lucide-react';
+import { BadgeCheck, Camera, Crown, Loader2, Lock, LogOut, ShieldCheck, Trash2 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
   fetchPublicProfile,
@@ -9,13 +9,16 @@ import {
   submitReport,
   fetchMySupportMessages,
   createPaymentIntent,
+  updateUserAvatarEverywhere,
   updateUserNameEverywhere,
+  uploadImageAsset,
 } from '../../firebase/service';
 import { createGatewayPayment, verifyGatewayPayment } from '../../firebase/paymentApi';
 import type { SupportMessage } from '../../types';
 import { hasPremiumBadge, hasVerificationBadge, isSafeHttpUrl, isStaffRole } from '../../utils/storyUtils';
 import { friendlyFirebaseError } from '../../firebase/config';
 import { Modal } from '../ui/Modal';
+import { UserAvatar } from '../ui/UserAvatar';
 
 export const ProfileModal: React.FC = () => {
   const {
@@ -23,6 +26,7 @@ export const ProfileModal: React.FC = () => {
     closeProfileModal,
     user,
     profile,
+    settings,
     refreshProfile,
     refreshStories,
     navigate,
@@ -33,20 +37,61 @@ export const ProfileModal: React.FC = () => {
   const [name, setName] = useState(profile?.name || '');
   const [bio, setBio] = useState('');
   const [website, setWebsite] = useState('');
+  const [avatarUrl, setAvatarUrl] = useState(profile?.avatarUrl || user?.photoURL || '');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [saving, setSaving] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!profileModalOpen || !user) return;
     setName(profile?.name || '');
+    setAvatarUrl(profile?.avatarUrl || user.photoURL || '');
     fetchPublicProfile(user.uid).then((pub) => {
       if (pub) {
         setBio(pub.bio || '');
         setWebsite(pub.website || '');
+        if (pub.avatarUrl) setAvatarUrl(pub.avatarUrl);
       }
     }).catch(() => {});
-  }, [profileModalOpen, profile?.name, user]);
+  }, [profileModalOpen, profile?.name, profile?.avatarUrl, user]);
 
   if (!profileModalOpen || !user || !profile) return null;
+
+  const handleAvatarUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingAvatar(true);
+    try {
+      const uploadedUrl = await uploadImageAsset(
+        `avatars/${user.uid}`,
+        file,
+        settings.paymentWorkerUrl
+      );
+      await updateProfile(user, { photoURL: uploadedUrl }).catch(() => {});
+      await updateUserAvatarEverywhere(user.uid, name.trim() || profile.name, uploadedUrl);
+      setAvatarUrl(uploadedUrl);
+      await refreshProfile();
+      notify('প্রোফাইল ছবি সফলভাবে আপডেট হয়েছে।', 'success');
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setUploadingAvatar(true);
+    try {
+      await updateProfile(user, { photoURL: '' }).catch(() => {});
+      await updateUserAvatarEverywhere(user.uid, name.trim() || profile.name, '');
+      setAvatarUrl('');
+      await refreshProfile();
+      notify('প্রোফাইল ছবি সরানো হয়েছে।', 'info');
+    } catch (e) {
+      notify(friendlyFirebaseError(e), 'error');
+    } finally {
+      setUploadingAvatar(false);
+    }
+  };
 
   const handleSave = async () => {
     if (!name.trim()) return notify('সঠিক নাম লিখুন।', 'warning');
@@ -59,6 +104,7 @@ export const ProfileModal: React.FC = () => {
         displayName: name.trim(),
         bio: bio.trim(),
         website: website.trim(),
+        ...(avatarUrl ? { avatarUrl } : {}),
       });
       await refreshProfile();
       await refreshStories();
@@ -77,6 +123,52 @@ export const ProfileModal: React.FC = () => {
   return (
     <Modal title={profile.name} eyebrow={`${profile.role} Account`} onClose={closeProfileModal}>
       <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-4 p-3.5 rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-paper)]">
+          <UserAvatar src={avatarUrl} name={name || profile.name} size="xl" />
+          <div className="flex-1 min-w-[160px] space-y-2">
+            <div>
+              <p className="text-xs font-semibold text-[var(--gg-ink)]">প্রোফাইল ছবি</p>
+              <p className="text-[11px] text-[var(--gg-muted)]">PNG, JPG বা WEBP (সর্বোচ্চ 2MB)</p>
+            </div>
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              className="hidden"
+              disabled={uploadingAvatar}
+              onChange={(e) => {
+                void handleAvatarUpload(e.target.files?.[0]);
+                e.currentTarget.value = '';
+              }}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={uploadingAvatar}
+                onClick={() => avatarInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[var(--gg-brand)] text-white text-xs font-semibold hover:bg-[var(--gg-brand-hover)] disabled:opacity-50"
+              >
+                {uploadingAvatar ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                )}
+                {uploadingAvatar ? 'আপলোড হচ্ছে…' : avatarUrl ? 'ছবি বদলান' : 'ছবি আপলোড'}
+              </button>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  disabled={uploadingAvatar}
+                  onClick={() => void handleRemoveAvatar()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--gg-danger-soft)] text-[var(--gg-danger)] text-xs font-semibold disabled:opacity-50"
+                >
+                  <Trash2 className="w-3.5 h-3.5" aria-hidden="true" /> সরান
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
         <div className="text-xs text-[var(--gg-muted)] space-y-1.5">
           <p className="flex flex-wrap items-center gap-1.5">
             <span>{profile.email}</span>

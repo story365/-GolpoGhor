@@ -49,6 +49,7 @@ import {
   getTimestampSeconds,
   getTransactionSortMs,
   isEarnedWriterTransaction,
+  isSafeHttpUrl,
   isScheduledStoryDue,
   isStoryPubliclyVisible,
   isValidBannerAd,
@@ -57,6 +58,7 @@ import {
   parseScheduledTimestampMs,
   sortNotificationsNewestFirst,
 } from '../utils/storyUtils';
+import { resolveUploadFolder } from '../utils/posterUtils';
 
 // ---- SETTINGS ----
 export async function fetchAppSettings(): Promise<AppSettings> {
@@ -131,21 +133,56 @@ export async function syncPublicProfileBadges(
 }
 
 export async function savePublicProfile(profile: PublicProfile): Promise<void> {
-  await setDoc(
-    doc(db, 'publicProfiles', profile.uid),
+  const payload: Record<string, unknown> = {
+    uid: profile.uid,
+    displayName: profile.displayName.slice(0, 80),
+    bio: (profile.bio || '').slice(0, 1000),
+    website: profile.website || '',
+    facebook: profile.facebook || '',
+    instagram: profile.instagram || '',
+    youtube: profile.youtube || '',
+    updatedAt: serverTimestamp(),
+  };
+  if (profile.avatarUrl !== undefined) {
+    payload.avatarUrl = profile.avatarUrl;
+  }
+  await setDoc(doc(db, 'publicProfiles', profile.uid), payload, { merge: true });
+}
+
+export async function updateUserAvatarEverywhere(
+  uid: string,
+  fallbackName: string,
+  avatarUrl: string
+): Promise<void> {
+  const cleanUrl = avatarUrl.trim();
+  if (cleanUrl && !isSafeHttpUrl(cleanUrl)) {
+    throw new Error('অবৈধ প্রোফাইল ছবির লিংক।');
+  }
+  const pubRef = doc(db, 'publicProfiles', uid);
+  const existingPub = await getDoc(pubRef);
+  const displayName = (
+    (existingPub.exists() ? String(existingPub.data()?.displayName || '') : '') ||
+    fallbackName ||
+    'Reader'
+  ).slice(0, 80);
+
+  const batch = writeBatch(db);
+  batch.set(
+    doc(db, 'users', uid),
+    { avatarUrl: cleanUrl, updatedAt: serverTimestamp() },
+    { merge: true }
+  );
+  batch.set(
+    pubRef,
     {
-      uid: profile.uid,
-      displayName: profile.displayName.slice(0, 80),
-      bio: (profile.bio || '').slice(0, 1000),
-      avatarUrl: profile.avatarUrl || '',
-      website: profile.website || '',
-      facebook: profile.facebook || '',
-      instagram: profile.instagram || '',
-      youtube: profile.youtube || '',
+      uid,
+      displayName,
+      avatarUrl: cleanUrl,
       updatedAt: serverTimestamp(),
     },
     { merge: true }
   );
+  await batch.commit();
 }
 
 export async function updateUserNameEverywhere(uid: string, newName: string): Promise<void> {
@@ -996,7 +1033,7 @@ export async function uploadImageAsset(
   }
 
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
-  const folder = pathPrefix.startsWith('app') ? 'app' : 'covers';
+  const folder = resolveUploadFolder(pathPrefix);
   const formData = new FormData();
   formData.append('file', file);
   formData.append('folder', folder);

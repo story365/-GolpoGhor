@@ -32,6 +32,7 @@ import {
   isActivePremium,
 } from '../../utils/storyUtils';
 import { AdSlot } from '../ads/AdSlot';
+import { UserAvatar } from '../ui/UserAvatar';
 
 type CommTab = 'feed' | 'clubs' | 'messages';
 
@@ -286,19 +287,26 @@ export const CommunityView: React.FC = () => {
             {visiblePosts.map((p) => (
               <article key={p.id} className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-5 space-y-3">
                 <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-bold flex items-center gap-1">
-                      {p.authorName}
-                      {getAuthorBadgeState(p.authorId, p.authorVerified, publicProfiles, user?.uid, profile).isVerified && (
-                        <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" aria-label="Verified badge" />
-                      )}
-                      {getAuthorBadgeState(p.authorId, p.authorVerified, publicProfiles, user?.uid, profile).isPremium && (
-                        <Crown className="w-4 h-4 text-[var(--gg-gold)]" aria-label="Premium member" />
-                      )}
-                    </p>
-                    <p className="text-xs text-[var(--gg-muted)]">
-                      {p.type} · {formatStoryDate(p.createdAt)}
-                    </p>
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <UserAvatar
+                      src={publicProfiles[p.authorId]?.avatarUrl}
+                      name={p.authorName}
+                      size="md"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold flex items-center gap-1 flex-wrap">
+                        {p.authorName}
+                        {getAuthorBadgeState(p.authorId, p.authorVerified, publicProfiles, user?.uid, profile).isVerified && (
+                          <BadgeCheck className="w-4 h-4 text-[var(--gg-info)]" aria-label="Verified badge" />
+                        )}
+                        {getAuthorBadgeState(p.authorId, p.authorVerified, publicProfiles, user?.uid, profile).isPremium && (
+                          <Crown className="w-4 h-4 text-[var(--gg-gold)]" aria-label="Premium member" />
+                        )}
+                      </p>
+                      <p className="text-xs text-[var(--gg-muted)]">
+                        {p.type} · {formatStoryDate(p.createdAt)}
+                      </p>
+                    </div>
                   </div>
                   <div className="flex items-center gap-1">
                     {user?.uid !== p.authorId && (
@@ -338,9 +346,17 @@ export const CommunityView: React.FC = () => {
                 {openRepliesFor === p.id && (
                   <div className="pt-2 space-y-2">
                     {(repliesMap[p.id] || []).map((r) => (
-                      <div key={r.id} className="p-2.5 rounded-lg bg-[var(--gg-paper)] text-xs">
-                        <strong className="me-1.5">{r.authorName}:</strong>
-                        {r.body}
+                      <div key={r.id} className="p-2.5 rounded-lg bg-[var(--gg-paper)] text-xs flex items-start gap-2">
+                        <UserAvatar
+                          src={publicProfiles[r.authorId]?.avatarUrl}
+                          name={r.authorName}
+                          size="xs"
+                          className="mt-0.5"
+                        />
+                        <div className="min-w-0">
+                          <strong className="me-1.5">{r.authorName}:</strong>
+                          {r.body}
+                        </div>
                       </div>
                     ))}
                     <div className="flex gap-2">

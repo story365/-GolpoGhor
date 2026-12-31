@@ -5,6 +5,7 @@ import { fetchFollowerCount, fetchPublicProfile } from '../../firebase/service';
 import type { PublicProfile } from '../../types';
 import { getAuthorBadgeState, isSafeHttpUrl } from '../../utils/storyUtils';
 import { StoryCard } from '../stories/StoryCard';
+import { UserAvatar } from '../ui/UserAvatar';
 
 export const AuthorProfileView: React.FC = () => {
   const {
@@ -74,17 +75,24 @@ export const AuthorProfileView: React.FC = () => {
 
       <section className="rounded-3xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-6 md:p-10">
         <div className="flex flex-col md:flex-row md:items-start justify-between gap-6">
-          <div className="space-y-3 max-w-2xl">
-            <p className="text-xs font-semibold text-[var(--gg-gold)]">লেখক প্রোফাইল</p>
-            <h1 className="font-literary text-3xl md:text-4xl font-bold flex flex-wrap items-center gap-2">
-              {displayName}
-              {verified && <BadgeCheck className="w-6 h-6 text-[var(--gg-info)]" aria-label="Verified badge" />}
-              {isPremiumMember && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--gg-gold-soft)] text-[var(--gg-gold)] text-xs font-bold">
-                  <Crown className="w-3.5 h-3.5" aria-hidden="true" /> প্রিমিয়াম
-                </span>
-              )}
-            </h1>
+          <div className="flex flex-col sm:flex-row sm:items-start gap-5 max-w-2xl">
+            <UserAvatar
+              src={pubProfile?.avatarUrl || publicProfiles[activeAuthor.id]?.avatarUrl}
+              name={displayName}
+              size="xl"
+              className="ring-2 ring-[var(--gg-brand)]/25"
+            />
+            <div className="space-y-3 min-w-0">
+              <p className="text-xs font-semibold text-[var(--gg-gold)]">লেখক প্রোফাইল</p>
+              <h1 className="font-literary text-3xl md:text-4xl font-bold flex flex-wrap items-center gap-2">
+                {displayName}
+                {verified && <BadgeCheck className="w-6 h-6 text-[var(--gg-info)]" aria-label="Verified badge" />}
+                {isPremiumMember && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[var(--gg-gold-soft)] text-[var(--gg-gold)] text-xs font-bold">
+                    <Crown className="w-3.5 h-3.5" aria-hidden="true" /> প্রিমিয়াম
+                  </span>
+                )}
+              </h1>
             {pubProfile?.bio && (
               <p className="text-sm md:text-base text-[var(--gg-ink-soft)] leading-relaxed">{pubProfile.bio}</p>
             )}
@@ -109,6 +117,7 @@ export const AuthorProfileView: React.FC = () => {
                 ))}
               </div>
             )}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">

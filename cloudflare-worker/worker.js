@@ -1419,6 +1419,7 @@ async function publishDueScheduledStoriesCron(env) {
 const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const GEMINI_DEFAULT_MODEL = 'gemini-helium';
 const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
+const GEMINI_IMAGE_DEFAULT_MODEL = 'gemini-3.1-flash-lite-image';
 
 // Future AI features can be changed from 'free' to 'premium' here for server-side enforcement.
 const AI_TASK_TIER = {
@@ -1430,6 +1431,7 @@ const AI_TASK_TIER = {
   recommend: 'free',
   chat: 'free',
   translate_story: 'free',
+  generate_cover_poster: 'free',
   moderate_story: 'staff',
   admin_support_reply: 'staff',
   admin_report_triage: 'staff',
@@ -1442,6 +1444,143 @@ const AI_TASK_TIER = {
   admin_risk_analysis: 'admin',
   admin_ad_copy: 'admin',
 };
+
+const POSTER_STYLE_PROMPTS = {
+  literary: 'classic literary book cover illustration, warm painterly brushwork, deep emerald green and antique gold moody lighting, evocative storytelling atmosphere',
+  thriller: 'cinematic noir thriller book cover artwork, dramatic shadows, misty night street or mysterious silhouette, moody teal and amber highlights, high suspense atmosphere',
+  romance: 'soft romantic watercolor book cover painting, golden hour glow, dreamy petals and soft atmospheric depth, gentle warm tones, heartfelt emotional mood',
+  fantasy: 'enchanting magical fantasy book cover illustration, luminous ethereal light, mystical landscapes, richly detailed digital painting, atmospheric wonder',
+  historical: 'vintage heritage literary book cover painting, textured archival aesthetic, Bengal riverine or classic architectural ambiance, muted sepia emerald and gold palette',
+  minimal: 'refined minimalist modern book cover art, bold symbolic focal motif, generous negative space, clean editorial composition, subtle rich color palette',
+};
+
+function buildStoryPosterPrompt({ title, category, summary, bodyExcerpt, styleKey }) {
+  const styleDesc = POSTER_STYLE_PROMPTS[styleKey] || POSTER_STYLE_PROMPTS.literary;
+  const cleanTitle = String(title || '').trim().slice(0, 140);
+  const cleanCat = String(category || 'literary fiction').trim().slice(0, 60);
+  const cleanSummary = String(summary || '').trim().slice(0, 420);
+  const cleanExcerpt = String(bodyExcerpt || '').trim().slice(0, 700);
+  const contextParts = [];
+  if (cleanTitle) contextParts.push(`Story title concept: "${cleanTitle}"`);
+  if (cleanCat) contextParts.push(`Genre/category: ${cleanCat}`);
+  if (cleanSummary) contextParts.push(`Synopsis: ${cleanSummary}`);
+  else if (cleanExcerpt) contextParts.push(`Opening excerpt: ${cleanExcerpt}`);
+
+  return [
+    'Create a vertical 2:3 book cover poster illustration inspired by this story.',
+    contextParts.join('\n'),
+    `Visual style: ${styleDesc}.`,
+    'Composition: cinematic focal subject, balanced portrait framing suitable for a commercial story library card and reader hero.',
+    'Strict rule: purely visual artwork with NO text, NO letters, NO Bengali or English words, NO title typography, NO watermarks, NO signatures, NO borders, and NO device or book mockups.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+function extractInteractionImage(data) {
+  if (data?.output_image?.data && typeof data.output_image.data === 'string') {
+    return {
+      data: data.output_image.data,
+      mimeType: String(data.output_image.mime_type || 'image/png').toLowerCase().trim(),
+    };
+  }
+  if (Array.isArray(data?.steps)) {
+    for (const step of data.steps) {
+      if (step?.type === 'model_output' && Array.isArray(step.content)) {
+        for (const block of step.content) {
+          if (block?.type === 'image' && typeof block.data === 'string' && block.data.trim()) {
+            return {
+              data: block.data,
+              mimeType: String(block.mime_type || 'image/png').toLowerCase().trim(),
+            };
+          }
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function decodeBase64Prefix(b64, maxBytes = 16) {
+  try {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    const sliceLen = Math.ceil(maxBytes / 3) * 4;
+    const prefix = clean.slice(0, sliceLen);
+    if (!prefix) return null;
+    const bin = atob(prefix);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i += 1) {
+      out[i] = bin.charCodeAt(i);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+async function callGeminiImageInteraction(env, { prompt, aspectRatio = '2:3' }) {
+  const apiKey = String(env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) {
+    return { ok: false, status: 503, error: 'AI সেবা এখনো কনফিগার করা হয়নি (Cloudflare-এ GEMINI_API_KEY সেট করুন)।' };
+  }
+
+  const model = String(env.GEMINI_IMAGE_MODEL || GEMINI_IMAGE_DEFAULT_MODEL).trim() || GEMINI_IMAGE_DEFAULT_MODEL;
+  const payload = {
+    model,
+    input: prompt,
+    response_format: {
+      type: 'image',
+      aspect_ratio: aspectRatio,
+    },
+    store: false,
+  };
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 35000);
+  try {
+    const res = await fetch(GEMINI_INTERACTIONS_URL, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+        'User-Agent': 'aistudio-build',
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => null);
+      const img = extractInteractionImage(data);
+      if (!img || !img.data) {
+        return { ok: false, status: 502, error: 'AI থেকে পোস্টার ছবি তৈরি হয়নি। অন্য স্টাইল বা বিবরণ দিয়ে আবার চেষ্টা করুন।' };
+      }
+      return { ok: true, data: img.data, mimeType: img.mimeType, model };
+    }
+    const errBody = await res.json().catch(() => null);
+    const errMsg = String(errBody?.error?.message || '');
+    const errLower = errMsg.toLowerCase();
+    if (res.status === 429) {
+      return { ok: false, status: 429, error: formatGemini429Message(errMsg, model) };
+    }
+    if (res.status === 404) {
+      return { ok: false, status: 404, error: `AI ইমেজ মডেলটি (${model}) এই API-তে পাওয়া যায়নি।` };
+    }
+    if (res.status === 403 || errLower.includes('api key') || errLower.includes('api_key')) {
+      return { ok: false, status: res.status, error: 'GEMINI_API_KEY যাচাই করতে পারেনি। Cloudflare Secret চেক করুন।' };
+    }
+    if (res.status === 400) {
+      return { ok: false, status: 400, error: 'এই গল্পের বিবরণ দিয়ে পোস্টার তৈরি করা যায়নি। সংক্ষেপে আবার চেষ্টা করুন।' };
+    }
+    return { ok: false, status: 502, error: `AI পোস্টার সেবা সাময়িকভাবে ব্যস্ত (${res.status})। একটু পরে আবার চেষ্টা করুন।` };
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return { ok: false, status: 504, error: 'AI পোস্টার তৈরি হতে বেশি সময় নিচ্ছে। একটু পরে আবার চেষ্টা করুন।' };
+    }
+    return { ok: false, status: 502, error: 'AI ইমেজ সেবার সাথে সংযোগ করা যায়নি।' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 const ALLOWED_TRANSLATE_LANGS = new Set([
   'English',
@@ -2491,6 +2630,71 @@ async function handleAi(request, env, corsHeaders) {
     return jsonResponse({ ok: true, task, feedbackNote: aiRes.text.slice(0, 1000) }, 200, corsHeaders);
   }
 
+  if (task === 'generate_cover_poster') {
+    const imgbbKey = String(env.IMGBB_API_KEY || '').trim();
+    if (!imgbbKey) {
+      return jsonResponse(
+        { ok: false, error: 'AI পোস্টার সেভ করতে Cloudflare Worker-এ IMGBB_API_KEY Secret যুক্ত করুন।' },
+        503,
+        corsHeaders
+      );
+    }
+    if (!checkUploadRateLimit(caller.uid, isStaff)) {
+      return jsonResponse(
+        { ok: false, error: 'অল্প সময়ে অনেক ছবি তৈরি/আপলোড করেছেন। কয়েক মিনিট পর আবার চেষ্টা করুন।' },
+        429,
+        corsHeaders
+      );
+    }
+    const sourceSummary = String(body?.summary || '').trim().slice(0, 500);
+    if (storyTitle.length < 2 && sourceSummary.length < 15 && storyBody.length < 20) {
+      return jsonResponse(
+        { ok: false, error: 'AI পোস্টার তৈরির জন্য গল্পের শিরোনাম অথবা কিছুটা বিবরণ লিখুন।' },
+        400,
+        corsHeaders
+      );
+    }
+    const rawStyle = String(body?.posterStyle || 'literary').trim().toLowerCase();
+    const styleKey = Object.prototype.hasOwnProperty.call(POSTER_STYLE_PROMPTS, rawStyle) ? rawStyle : 'literary';
+    const prompt = buildStoryPosterPrompt({
+      title: storyTitle,
+      category,
+      summary: sourceSummary,
+      bodyExcerpt: storyBody,
+      styleKey,
+    });
+
+    const imgRes = await callGeminiImageInteraction(env, { prompt, aspectRatio: '2:3' });
+    if (!imgRes.ok) {
+      return jsonResponse({ ok: false, error: imgRes.error }, imgRes.status, corsHeaders);
+    }
+
+    const cleanB64 = String(imgRes.data || '').replace(/\s+/g, '');
+    const approxBytes = Math.floor((cleanB64.length * 3) / 4);
+    if (approxBytes === 0 || approxBytes > 4 * 1024 * 1024) {
+      return jsonResponse({ ok: false, error: 'তৈরি হওয়া ছবির আকার অনুমোদিত সীমার বাইরে।' }, 502, corsHeaders);
+    }
+
+    const mime = ALLOWED_IMAGE_MIME.has(imgRes.mimeType) ? imgRes.mimeType : '';
+    const prefixBytes = decodeBase64Prefix(cleanB64, 16);
+    if (!mime || !prefixBytes || !hasValidImageSignature(prefixBytes, mime)) {
+      return jsonResponse({ ok: false, error: 'AI থেকে সঠিক ফরম্যাটের ছবি পাওয়া যায়নি।' }, 502, corsHeaders);
+    }
+
+    const slugPart = (storyTitle || 'story').replace(/[^a-zA-Z0-9_-]/g, '_').replace(/_+/g, '_').slice(0, 32) || 'story';
+    const safeName = `poster_${slugPart}_${Date.now()}`;
+    const uploaded = await uploadBase64ToImgbb(imgbbKey, cleanB64, safeName);
+    if (!uploaded.ok) {
+      return jsonResponse({ ok: false, error: uploaded.error }, uploaded.status, corsHeaders);
+    }
+
+    return jsonResponse(
+      { ok: true, task, posterUrl: uploaded.url, mimeType: mime },
+      200,
+      corsHeaders
+    );
+  }
+
   return jsonResponse({ ok: false, error: 'অসমর্থিত AI টাস্ক।' }, 400, corsHeaders);
 }
 
@@ -2570,6 +2774,55 @@ function isValidImgbbUrl(rawUrl) {
   }
 }
 
+async function uploadBase64ToImgbb(apiKey, base64Data, safeName) {
+  const bodyParams = new URLSearchParams();
+  bodyParams.set('key', apiKey);
+  bodyParams.set('image', base64Data);
+  bodyParams.set('name', safeName);
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  try {
+    const res = await fetch('https://api.imgbb.com/1/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: bodyParams.toString(),
+      signal: controller.signal,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data?.success) {
+      if (res.status === 400 || res.status === 403) {
+        return {
+          ok: false,
+          status: res.status === 403 ? 502 : 400,
+          error: 'IMGBB_API_KEY যাচাই করা যায়নি বা ছবিটি গ্রহণ করা হয়নি।',
+        };
+      }
+      if (res.status === 429) {
+        return {
+          ok: false,
+          status: 429,
+          error: 'ImgBB আপলোড সীমা সাময়িকভাবে পূর্ণ। কিছুক্ষণ পর আবার চেষ্টা করুন।',
+        };
+      }
+      return { ok: false, status: 502, error: 'ছবি আপলোড করা যায়নি। আবার চেষ্টা করুন।' };
+    }
+
+    const uploadedUrl = String(data?.data?.display_url || data?.data?.url || '').trim();
+    if (!isValidImgbbUrl(uploadedUrl)) {
+      return { ok: false, status: 502, error: 'ImgBB থেকে বৈধ ইমেজ লিংক পাওয়া যায়নি।' };
+    }
+    return { ok: true, url: uploadedUrl };
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return { ok: false, status: 504, error: 'ছবি আপলোড হতে বেশি সময় নিচ্ছে। আবার চেষ্টা করুন।' };
+    }
+    return { ok: false, status: 502, error: 'ImgBB সার্ভারের সাথে সংযোগ করা যায়নি।' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function handleUploadImage(request, env, corsHeaders) {
   const apiKey = String(env.IMGBB_API_KEY || '').trim();
   if (!apiKey) {
@@ -2605,7 +2858,8 @@ async function handleUploadImage(request, env, corsHeaders) {
     return jsonResponse({ ok: false, error: 'অবৈধ ছবি ফরম্যাট।' }, 400, corsHeaders);
   }
 
-  const folder = String(formData.get('folder') || 'covers').trim().toLowerCase();
+  const rawFolder = String(formData.get('folder') || 'covers').trim().toLowerCase();
+  const folder = rawFolder === 'app' ? 'app' : rawFolder === 'avatars' ? 'avatars' : 'covers';
   if (folder === 'app' && !isStaff) {
     return jsonResponse({ ok: false, error: 'অ্যাপ লোগো বা ব্যানার শুধু অ্যাডমিন/মডারেটর আপলোড করতে পারবেন।' }, 403, corsHeaders);
   }
@@ -2642,50 +2896,14 @@ async function handleUploadImage(request, env, corsHeaders) {
     .replace(/\.[^/.]+$/, '')
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 48);
-  const safeName = `${folder === 'app' ? 'app' : 'cover'}_${rawName || 'img'}_${Date.now()}`;
+  const prefix = folder === 'app' ? 'app' : folder === 'avatars' ? 'avatar' : 'cover';
+  const safeName = `${prefix}_${rawName || 'img'}_${Date.now()}`;
 
-  const bodyParams = new URLSearchParams();
-  bodyParams.set('key', apiKey);
-  bodyParams.set('image', uint8ToBase64(bytes));
-  bodyParams.set('name', safeName);
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 25000);
-  try {
-    const res = await fetch('https://api.imgbb.com/1/upload', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: bodyParams.toString(),
-      signal: controller.signal,
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok || !data?.success) {
-      if (res.status === 400 || res.status === 403) {
-        return jsonResponse(
-          { ok: false, error: 'IMGBB_API_KEY যাচাই করা যায়নি বা ছবিটি গ্রহণ করা হয়নি।' },
-          res.status === 403 ? 502 : 400,
-          corsHeaders
-        );
-      }
-      if (res.status === 429) {
-        return jsonResponse({ ok: false, error: 'ImgBB আপলোড সীমা সাময়িকভাবে পূর্ণ। কিছুক্ষণ পর আবার চেষ্টা করুন।' }, 429, corsHeaders);
-      }
-      return jsonResponse({ ok: false, error: 'ছবি আপলোড করা যায়নি। আবার চেষ্টা করুন।' }, 502, corsHeaders);
-    }
-
-    const uploadedUrl = String(data?.data?.display_url || data?.data?.url || '').trim();
-    if (!isValidImgbbUrl(uploadedUrl)) {
-      return jsonResponse({ ok: false, error: 'ImgBB থেকে বৈধ ইমেজ লিংক পাওয়া যায়নি।' }, 502, corsHeaders);
-    }
-    return jsonResponse({ ok: true, url: uploadedUrl }, 200, corsHeaders);
-  } catch (err) {
-    if (err && err.name === 'AbortError') {
-      return jsonResponse({ ok: false, error: 'ছবি আপলোড হতে বেশি সময় নিচ্ছে। আবার চেষ্টা করুন।' }, 504, corsHeaders);
-    }
-    return jsonResponse({ ok: false, error: 'ImgBB সার্ভারের সাথে সংযোগ করা যায়নি।' }, 502, corsHeaders);
-  } finally {
-    clearTimeout(timer);
+  const uploaded = await uploadBase64ToImgbb(apiKey, uint8ToBase64(bytes), safeName);
+  if (!uploaded.ok) {
+    return jsonResponse({ ok: false, error: uploaded.error }, uploaded.status, corsHeaders);
   }
+  return jsonResponse({ ok: true, url: uploaded.url }, 200, corsHeaders);
 }
 
 export default {
@@ -2708,6 +2926,7 @@ export default {
           pushReady: hasSa,
           aiReady: Boolean(env.GEMINI_API_KEY),
           imageUploadReady: Boolean(env.IMGBB_API_KEY),
+          aiPosterReady: Boolean(env.GEMINI_API_KEY && env.IMGBB_API_KEY),
         },
         200,
         corsHeaders
