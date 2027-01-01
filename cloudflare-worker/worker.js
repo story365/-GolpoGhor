@@ -1447,35 +1447,77 @@ const AI_TASK_TIER = {
 };
 
 const POSTER_STYLE_PROMPTS = {
-  literary: 'classic literary book cover illustration, warm painterly brushwork, deep emerald green and antique gold moody lighting, evocative storytelling atmosphere',
-  thriller: 'cinematic noir thriller book cover artwork, dramatic shadows, misty night street or mysterious silhouette, moody teal and amber highlights, high suspense atmosphere',
-  romance: 'soft romantic watercolor book cover painting, golden hour glow, dreamy petals and soft atmospheric depth, gentle warm tones, heartfelt emotional mood',
-  fantasy: 'enchanting magical fantasy book cover illustration, luminous ethereal light, mystical landscapes, richly detailed digital painting, atmospheric wonder',
-  historical: 'vintage heritage literary book cover painting, textured archival aesthetic, Bengal riverine or classic architectural ambiance, muted sepia emerald and gold palette',
-  minimal: 'refined minimalist modern book cover art, bold symbolic focal motif, generous negative space, clean editorial composition, subtle rich color palette',
+  literary: 'atmospheric fine-art oil painting, warm expressive brushwork, deep emerald green and antique golden dusk lighting, evocative poetic mood',
+  thriller: 'cinematic moody film still painting, dramatic chiaroscuro shadows, misty moonlit alley and lone silhouette, deep teal and warm amber rim light, suspenseful atmosphere',
+  romance: 'soft dreamy watercolor painting, golden hour sunlight glow, drifting petals and serene atmosphere, gentle warm pastel tones, tender emotional mood',
+  fantasy: 'luminous ethereal digital painting, enchanting glowing light beams, mystical dreamlike landscape, richly detailed painterly scenery, magical wonder',
+  historical: 'vintage archival oil painting, rich textured canvas aesthetic, misty riverine twilight and timeless courtyard architecture, muted sepia emerald and warm gold tones',
+  minimal: 'refined minimalist fine-art painting, single bold symbolic central motif, generous calm open background, harmonious rich color palette',
 };
+
+const CATEGORY_VISUAL_FALLBACKS = {
+  romance: 'two distant silhouettes walking beneath glowing golden trees along a calm reflective lake at sunset with drifting flower petals',
+  thriller: 'a solitary trench-coated silhouette standing beneath a flickering amber streetlamp in a rain-slicked misty alley at midnight',
+  horror: 'an old abandoned lantern-lit mansion perched on a foggy hilltop under a crescent moon and swirling storm clouds',
+  mystery: 'a vintage brass lantern glowing beside a dark misty cobblestone courtyard archway under moonlight',
+  fantasy: 'a luminous floating stone archway surrounded by fireflies, glowing mist, and ancient moonlit trees',
+  historical: 'a serene wooden boat gliding across a misty emerald river at golden dawn past weathered brick arches',
+  poetry: 'a calm twilight window overlooking rain-kissed leaves, warm glowing candlelight, and a peaceful indigo sky',
+  sci: 'a solitary traveler gazing at twin luminous moons across a serene crystalline horizon at dusk',
+};
+
+function sanitizeFluxPrompt(raw) {
+  let cleaned = String(raw || '')
+    // Strip any non-ASCII Unicode (e.g. Bengali/Devanagari/Arabic) so FLUX never paints gibberish script
+    .replace(/[^\x20-\x7E]/g, ' ')
+    // Remove negative/meta phrases that paradoxically cause FLUX to draw text or Hindi script
+    .replace(/\b(?:no|without|avoid|forbid|never|zero)\s+(?:any\s+)?(?:text|texts|letters|lettering|words|wording|titles?|captions?|watermarks?|signatures?|borders?|frames?|typography|fonts?|logos?|writing|scripts?|mockups?|books?)\b/gi, ' ')
+    .replace(/\b(?:book\s+covers?|cover\s+art(?:work)?|cover\s+illustration|posters?|novels?|magazines?|paperbacks?|editorial|typography|calligraphy|handwriting|captions?|headlines?|banners?|signboards?|signs?|newspapers?|scrolls?|watermarks?|signatures?|bengali|bangla|hindi|devanagari|sanskrit|urdu|arabic|english|south\s+asian|indian|letters?|lettering|words?|titles?|titled|inscribed|scripts?|fonts?|logos?|text|mockups?)\b/gi, ' ')
+    .replace(/["'`]+/g, '')
+    .replace(/\s+,/g, ',')
+    .replace(/(?:,\s*){2,}/g, ', ')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[,\s.;:-]+|[,\s.;:-]+$/g, '')
+    .trim();
+  if (cleaned.length > 1000) cleaned = cleaned.slice(0, 1000).trim();
+  return cleaned;
+}
+
+function resolveCategoryVisualScene(category) {
+  const raw = String(category || '').toLowerCase();
+  if (raw.includes('প্রেম') || raw.includes('রোমান') || raw.includes('romance') || raw.includes('love')) {
+    return CATEGORY_VISUAL_FALLBACKS.romance;
+  }
+  if (raw.includes('থ্রিল') || raw.includes('thriller') || raw.includes('crime') || raw.includes('গোয়েন্দা')) {
+    return CATEGORY_VISUAL_FALLBACKS.thriller;
+  }
+  if (raw.includes('ভূ') || raw.includes('ভৌত') || raw.includes('হরো') || raw.includes('horror') || raw.includes('ghost')) {
+    return CATEGORY_VISUAL_FALLBACKS.horror;
+  }
+  if (raw.includes('রহস্য') || raw.includes('mystery') || raw.includes('suspense')) {
+    return CATEGORY_VISUAL_FALLBACKS.mystery;
+  }
+  if (raw.includes('ফ্যান্টাসি') || raw.includes('কল্প') || raw.includes('fantasy') || raw.includes('magic')) {
+    return CATEGORY_VISUAL_FALLBACKS.fantasy;
+  }
+  if (raw.includes('ইতিহাস') || raw.includes('ঐতিহাসিক') || raw.includes('গ্রামীণ') || raw.includes('historical')) {
+    return CATEGORY_VISUAL_FALLBACKS.historical;
+  }
+  if (raw.includes('কবিতা') || raw.includes('poem') || raw.includes('poetry')) {
+    return CATEGORY_VISUAL_FALLBACKS.poetry;
+  }
+  if (raw.includes('বিজ্ঞান') || raw.includes('sci')) {
+    return CATEGORY_VISUAL_FALLBACKS.sci;
+  }
+  return 'a quiet rain-washed courtyard with warm glowing golden lantern light, lush emerald foliage, and a deep twilight sky reflecting in still water';
+}
 
 function buildStoryPosterPrompt({ title, category, summary, bodyExcerpt, styleKey }) {
   const styleDesc = POSTER_STYLE_PROMPTS[styleKey] || POSTER_STYLE_PROMPTS.literary;
-  const cleanTitle = String(title || '').trim().slice(0, 140);
-  const cleanCat = String(category || 'literary fiction').trim().slice(0, 60);
-  const cleanSummary = String(summary || '').trim().slice(0, 420);
-  const cleanExcerpt = String(bodyExcerpt || '').trim().slice(0, 700);
-  const contextParts = [];
-  if (cleanTitle) contextParts.push(`Story title concept: "${cleanTitle}"`);
-  if (cleanCat) contextParts.push(`Genre/category: ${cleanCat}`);
-  if (cleanSummary) contextParts.push(`Synopsis: ${cleanSummary}`);
-  else if (cleanExcerpt) contextParts.push(`Opening excerpt: ${cleanExcerpt}`);
+  const asciiOnlyContext = sanitizeFluxPrompt([title, summary, bodyExcerpt].filter(Boolean).join('. ').slice(0, 260));
+  const scene = asciiOnlyContext.length >= 24 ? asciiOnlyContext : resolveCategoryVisualScene(category);
 
-  return [
-    'Create a vertical 2:3 book cover poster illustration inspired by this story.',
-    contextParts.join('\n'),
-    `Visual style: ${styleDesc}.`,
-    'Composition: cinematic focal subject, balanced portrait framing suitable for a commercial story library card and reader hero.',
-    'Strict rule: purely visual artwork with NO text, NO letters, NO Bengali or English words, NO title typography, NO watermarks, NO signatures, NO borders, and NO device or book mockups.',
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  return `${scene}. ${styleDesc}. Edge-to-edge full-bleed canvas painting, pure wordless visual scenery, calm open sky, cinematic lighting, rich painterly depth.`;
 }
 
 function extractInteractionImage(data) {
@@ -1582,13 +1624,13 @@ async function buildPosterVisualPromptWithAi(env, { title, category, summary, bo
 
   const aiRes = await callGeminiInteraction(env, {
     systemInstruction:
-      'You are a book cover art director. Convert the provided story context (often Bengali) into ONE vivid, atmospheric English image-generation prompt (60 to 110 words) for a commercial book cover artwork. Capture authentic mood, setting (use subtle South Asian/Bengal cultural imagery when appropriate), lighting, focal subject, and color palette matching the requested style. STRICT RULES: describe ONLY visual elements; forbid any text, letters, words, Bengali or English titles, signatures, watermarks, frames, or book mockups. Return ONLY the English prompt sentence(s), no quotes or labels.',
+      'You are a fine-art landscape and scene painter. Read the story context (often Bengali) and describe ONE concrete, poetic, purely visual painting scene in English (45 to 85 words). Focus ONLY on physical objects, nature, weather, lighting, atmosphere, colors, and distant silhouettes matching the story mood and requested style. STRICTLY NEVER mention: book covers, posters, novels, titles, authors, text, letters, words, fonts, banners, signs, newspapers, paper, envelopes with writing, scripts, watermarks, borders, Bengali, Hindi, Devanagari, Indian, South Asian, or phrases like "no text". Write only the affirmative visual scene description as a single fluent paragraph with no quotes.',
     input: [
       cleanTitle ? `Title: ${cleanTitle}` : '',
       cleanCat ? `Category: ${cleanCat}` : '',
       cleanSummary ? `Synopsis: ${cleanSummary}` : '',
       cleanExcerpt ? `Opening excerpt: ${cleanExcerpt}` : '',
-      `Art style direction: ${styleDesc}`,
+      `Visual mood and palette: ${styleDesc}`,
     ]
       .filter(Boolean)
       .join('\n'),
@@ -1596,8 +1638,10 @@ async function buildPosterVisualPromptWithAi(env, { title, category, summary, bo
   }).catch(() => ({ ok: false, text: '' }));
 
   if (aiRes && aiRes.ok && typeof aiRes.text === 'string' && aiRes.text.trim().length >= 25) {
-    const cleaned = aiRes.text.trim().replace(/^["'`]+|["'`]+$/g, '').slice(0, 1100);
-    return `${cleaned}, book cover illustration, cinematic lighting, rich composition, no text, no letters, no words, no watermark, no border`;
+    const cleaned = sanitizeFluxPrompt(aiRes.text);
+    if (cleaned.length >= 25) {
+      return `${cleaned}. ${styleDesc}. Edge-to-edge full-bleed fine-art canvas painting, calm unobstructed sky, purely wordless natural scene, cinematic lighting.`;
+    }
   }
   return fallbackPrompt;
 }
