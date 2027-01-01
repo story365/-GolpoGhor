@@ -15,3 +15,8 @@ enabled = true
 # Auto-publish scheduled stories every 5 minutes (uses scheduled() handler in worker.js)
 [triggers]
 crons = ["*/5 * * * *"]
+
+# Free Cloudflare Workers AI binding for AI story cover poster generation (FLUX.1 schnell)
+[ai]
+binding = "AI"
+

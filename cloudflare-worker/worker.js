@@ -1420,6 +1420,7 @@ const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1bet
 const GEMINI_DEFAULT_MODEL = 'gemini-helium';
 const GEMINI_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 const GEMINI_IMAGE_DEFAULT_MODEL = 'gemini-3.1-flash-lite-image';
+const CLOUDFLARE_IMAGE_DEFAULT_MODEL = '@cf/black-forest-labs/flux-1-schnell';
 
 // Future AI features can be changed from 'free' to 'premium' here for server-side enforcement.
 const AI_TASK_TIER = {
@@ -1518,6 +1519,153 @@ function decodeBase64Prefix(b64, maxBytes = 16) {
   }
 }
 
+function stripDataUriPrefix(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/i, '')
+    .replace(/\s+/g, '');
+}
+
+function normalizeImageMime(rawMime) {
+  const clean = String(rawMime || '').toLowerCase().trim();
+  if (clean === 'image/jpg') return 'image/jpeg';
+  return clean;
+}
+
+function detectImageMimeFromBytes(bytes) {
+  if (!bytes || bytes.length < 12) return '';
+  if (
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'image/png';
+  }
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (
+    bytes[0] === 0x52 &&
+    bytes[1] === 0x49 &&
+    bytes[2] === 0x46 &&
+    bytes[3] === 0x46 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return 'image/webp';
+  }
+  return '';
+}
+
+function hasCloudflareAiBinding(env) {
+  return Boolean(env && env.AI && typeof env.AI.run === 'function');
+}
+
+async function buildPosterVisualPromptWithAi(env, { title, category, summary, bodyExcerpt, styleKey }) {
+  const fallbackPrompt = buildStoryPosterPrompt({ title, category, summary, bodyExcerpt, styleKey });
+  if (!String(env.GEMINI_API_KEY || '').trim()) {
+    return fallbackPrompt;
+  }
+
+  const styleDesc = POSTER_STYLE_PROMPTS[styleKey] || POSTER_STYLE_PROMPTS.literary;
+  const cleanTitle = String(title || '').trim().slice(0, 140);
+  const cleanCat = String(category || 'literary fiction').trim().slice(0, 60);
+  const cleanSummary = String(summary || '').trim().slice(0, 420);
+  const cleanExcerpt = String(bodyExcerpt || '').trim().slice(0, 800);
+
+  const aiRes = await callGeminiInteraction(env, {
+    systemInstruction:
+      'You are a book cover art director. Convert the provided story context (often Bengali) into ONE vivid, atmospheric English image-generation prompt (60 to 110 words) for a commercial book cover artwork. Capture authentic mood, setting (use subtle South Asian/Bengal cultural imagery when appropriate), lighting, focal subject, and color palette matching the requested style. STRICT RULES: describe ONLY visual elements; forbid any text, letters, words, Bengali or English titles, signatures, watermarks, frames, or book mockups. Return ONLY the English prompt sentence(s), no quotes or labels.',
+    input: [
+      cleanTitle ? `Title: ${cleanTitle}` : '',
+      cleanCat ? `Category: ${cleanCat}` : '',
+      cleanSummary ? `Synopsis: ${cleanSummary}` : '',
+      cleanExcerpt ? `Opening excerpt: ${cleanExcerpt}` : '',
+      `Art style direction: ${styleDesc}`,
+    ]
+      .filter(Boolean)
+      .join('\n'),
+    thinkingLevel: 'minimal',
+  }).catch(() => ({ ok: false, text: '' }));
+
+  if (aiRes && aiRes.ok && typeof aiRes.text === 'string' && aiRes.text.trim().length >= 25) {
+    const cleaned = aiRes.text.trim().replace(/^["'`]+|["'`]+$/g, '').slice(0, 1100);
+    return `${cleaned}, book cover illustration, cinematic lighting, rich composition, no text, no letters, no words, no watermark, no border`;
+  }
+  return fallbackPrompt;
+}
+
+async function callCloudflareWorkersAiPoster(env, { prompt }) {
+  if (!hasCloudflareAiBinding(env)) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'ফ্রি Cloudflare Workers AI (AI binding) এখনো যুক্ত হয়নি। নতুন worker.js Deploy করুন।',
+    };
+  }
+
+  const model =
+    String(env.CF_IMAGE_MODEL || CLOUDFLARE_IMAGE_DEFAULT_MODEL).trim() ||
+    CLOUDFLARE_IMAGE_DEFAULT_MODEL;
+  const isFluxSchnell = model.includes('flux-1-schnell');
+  const inputPayload = isFluxSchnell
+    ? {
+        prompt: String(prompt || '').slice(0, 1800),
+        steps: 6,
+      }
+    : {
+        prompt: String(prompt || '').slice(0, 1800),
+        num_steps: 4,
+      };
+
+  try {
+    const result = await env.AI.run(model, inputPayload);
+    let cleanB64 = '';
+    if (result && typeof result === 'object' && typeof result.image === 'string' && result.image.trim()) {
+      cleanB64 = stripDataUriPrefix(result.image);
+    } else if (typeof result === 'string' && result.trim()) {
+      cleanB64 = stripDataUriPrefix(result);
+    } else if (result instanceof Uint8Array) {
+      cleanB64 = uint8ToBase64(result);
+    } else if (result instanceof ArrayBuffer) {
+      cleanB64 = uint8ToBase64(new Uint8Array(result));
+    } else if (result && typeof result.getReader === 'function') {
+      const buf = await new Response(result).arrayBuffer();
+      cleanB64 = uint8ToBase64(new Uint8Array(buf));
+    }
+
+    if (!cleanB64) {
+      return {
+        ok: false,
+        status: 502,
+        error: 'Cloudflare AI থেকে পোস্টার ছবি পাওয়া যায়নি। আবার চেষ্টা করুন।',
+      };
+    }
+    return { ok: true, data: cleanB64, mimeType: 'image/jpeg', model, provider: 'cloudflare_free' };
+  } catch (err) {
+    const msg = String(err?.message || '').toLowerCase();
+    if (msg.includes('neuron') || msg.includes('limit') || msg.includes('quota') || msg.includes('429')) {
+      return {
+        ok: false,
+        status: 429,
+        error: 'আজকের ফ্রি Cloudflare AI পোস্টার কোটা পূর্ণ হয়েছে (সকাল ৬টার দিকে রিসেট হয়)। পরে আবার চেষ্টা করুন।',
+      };
+    }
+    return {
+      ok: false,
+      status: 502,
+      error: 'Cloudflare AI দিয়ে পোস্টার তৈরি করা যায়নি। একটু পরে আবার চেষ্টা করুন।',
+    };
+  }
+}
+
 async function callGeminiImageInteraction(env, { prompt, aspectRatio = '2:3' }) {
   const apiKey = String(env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
@@ -1554,7 +1702,13 @@ async function callGeminiImageInteraction(env, { prompt, aspectRatio = '2:3' }) 
       if (!img || !img.data) {
         return { ok: false, status: 502, error: 'AI থেকে পোস্টার ছবি তৈরি হয়নি। অন্য স্টাইল বা বিবরণ দিয়ে আবার চেষ্টা করুন।' };
       }
-      return { ok: true, data: img.data, mimeType: img.mimeType, model };
+      return {
+        ok: true,
+        data: stripDataUriPrefix(img.data),
+        mimeType: normalizeImageMime(img.mimeType),
+        model,
+        provider: 'gemini',
+      };
     }
     const errBody = await res.json().catch(() => null);
     const errMsg = String(errBody?.error?.message || '');
@@ -1801,9 +1955,9 @@ function sanitizeCatalog(rawCatalog) {
 }
 
 async function handleAi(request, env, corsHeaders) {
-  if (!env.GEMINI_API_KEY) {
+  if (!env.GEMINI_API_KEY && !hasCloudflareAiBinding(env)) {
     return jsonResponse(
-      { ok: false, error: 'AI সেবা এখনো চালু হয়নি। Cloudflare Worker-এ GEMINI_API_KEY Secret যুক্ত করুন।' },
+      { ok: false, error: 'AI সেবা এখনো চালু হয়নি। Cloudflare Worker-এ GEMINI_API_KEY Secret বা AI binding যুক্ত করুন।' },
       503,
       corsHeaders
     );
@@ -1825,6 +1979,13 @@ async function handleAi(request, env, corsHeaders) {
   const requiredTier = AI_TASK_TIER[task];
   if (!requiredTier) {
     return jsonResponse({ ok: false, error: 'অবৈধ AI ফিচার অনুরোধ।' }, 400, corsHeaders);
+  }
+  if (task !== 'generate_cover_poster' && !env.GEMINI_API_KEY) {
+    return jsonResponse(
+      { ok: false, error: 'AI সেবা এখনো চালু হয়নি। Cloudflare Worker-এ GEMINI_API_KEY Secret যুক্ত করুন।' },
+      503,
+      corsHeaders
+    );
   }
 
   let callerProfile = null;
@@ -2656,27 +2817,67 @@ async function handleAi(request, env, corsHeaders) {
     }
     const rawStyle = String(body?.posterStyle || 'literary').trim().toLowerCase();
     const styleKey = Object.prototype.hasOwnProperty.call(POSTER_STYLE_PROMPTS, rawStyle) ? rawStyle : 'literary';
-    const prompt = buildStoryPosterPrompt({
-      title: storyTitle,
-      category,
-      summary: sourceSummary,
-      bodyExcerpt: storyBody,
-      styleKey,
-    });
+    const preferredProvider = String(env.POSTER_PROVIDER || 'auto').trim().toLowerCase();
+    const cfReady = hasCloudflareAiBinding(env);
 
-    const imgRes = await callGeminiImageInteraction(env, { prompt, aspectRatio: '2:3' });
+    // Use free Gemini text model (when available) to craft an English visual prompt for better art quality.
+    const prompt = cfReady && preferredProvider !== 'gemini'
+      ? await buildPosterVisualPromptWithAi(env, {
+          title: storyTitle,
+          category,
+          summary: sourceSummary,
+          bodyExcerpt: storyBody,
+          styleKey,
+        })
+      : buildStoryPosterPrompt({
+          title: storyTitle,
+          category,
+          summary: sourceSummary,
+          bodyExcerpt: storyBody,
+          styleKey,
+        });
+
+    let imgRes;
+    if (cfReady && preferredProvider !== 'gemini') {
+      imgRes = await callCloudflareWorkersAiPoster(env, { prompt });
+      if (!imgRes.ok && preferredProvider === 'auto' && String(env.GEMINI_API_KEY || '').trim()) {
+        const geminiTry = await callGeminiImageInteraction(env, { prompt, aspectRatio: '2:3' });
+        if (geminiTry.ok) imgRes = geminiTry;
+      }
+    } else {
+      imgRes = await callGeminiImageInteraction(env, { prompt, aspectRatio: '2:3' });
+      if (!imgRes.ok && imgRes.status === 429 && !cfReady) {
+        return jsonResponse(
+          {
+            ok: false,
+            error:
+              'ফ্রি Gemini API কী-তে ইমেজ তৈরির লিমিট নেই। ফ্রি AI পোস্টার চালু করতে Cloudflare Worker নতুন করে Deploy করুন (Workers AI binding সহ)।',
+          },
+          429,
+          corsHeaders
+        );
+      }
+    }
+
     if (!imgRes.ok) {
       return jsonResponse({ ok: false, error: imgRes.error }, imgRes.status, corsHeaders);
     }
 
-    const cleanB64 = String(imgRes.data || '').replace(/\s+/g, '');
+    const cleanB64 = stripDataUriPrefix(imgRes.data);
     const approxBytes = Math.floor((cleanB64.length * 3) / 4);
     if (approxBytes === 0 || approxBytes > 4 * 1024 * 1024) {
       return jsonResponse({ ok: false, error: 'তৈরি হওয়া ছবির আকার অনুমোদিত সীমার বাইরে।' }, 502, corsHeaders);
     }
 
-    const mime = ALLOWED_IMAGE_MIME.has(imgRes.mimeType) ? imgRes.mimeType : '';
     const prefixBytes = decodeBase64Prefix(cleanB64, 16);
+    const detectedMime = detectImageMimeFromBytes(prefixBytes);
+    const declaredMime = normalizeImageMime(imgRes.mimeType);
+    const mime =
+      detectedMime && ALLOWED_IMAGE_MIME.has(detectedMime)
+        ? detectedMime
+        : ALLOWED_IMAGE_MIME.has(declaredMime)
+          ? declaredMime
+          : '';
     if (!mime || !prefixBytes || !hasValidImageSignature(prefixBytes, mime)) {
       return jsonResponse({ ok: false, error: 'AI থেকে সঠিক ফরম্যাটের ছবি পাওয়া যায়নি।' }, 502, corsHeaders);
     }
@@ -2689,7 +2890,7 @@ async function handleAi(request, env, corsHeaders) {
     }
 
     return jsonResponse(
-      { ok: true, task, posterUrl: uploaded.url, mimeType: mime },
+      { ok: true, task, posterUrl: uploaded.url, mimeType: mime, provider: imgRes.provider || 'cloudflare_free' },
       200,
       corsHeaders
     );
@@ -2917,6 +3118,8 @@ export default {
 
     if (url.pathname === '/health' && request.method === 'GET') {
       const hasSa = Boolean(parseServiceAccount(env));
+      const cfAiReady = hasCloudflareAiBinding(env);
+      const preferredPoster = String(env.POSTER_PROVIDER || 'auto').trim().toLowerCase();
       return jsonResponse(
         {
           ok: true,
@@ -2925,8 +3128,10 @@ export default {
           autoApproveReady: Boolean(env.SECUREPAY_API_KEY && hasSa),
           pushReady: hasSa,
           aiReady: Boolean(env.GEMINI_API_KEY),
+          cloudflareAiReady: cfAiReady,
           imageUploadReady: Boolean(env.IMGBB_API_KEY),
-          aiPosterReady: Boolean(env.GEMINI_API_KEY && env.IMGBB_API_KEY),
+          aiPosterReady: Boolean(env.IMGBB_API_KEY && (cfAiReady || env.GEMINI_API_KEY)),
+          posterProvider: cfAiReady && preferredPoster !== 'gemini' ? 'cloudflare_free' : 'gemini',
         },
         200,
         corsHeaders
