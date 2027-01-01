@@ -223,29 +223,57 @@ export const Header: React.FC = () => {
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => (user ? openProfileModal() : openAuthModal('login'))}
-            className="inline-flex items-center gap-1.5 px-2 sm:px-3.5 py-1.5 sm:py-1.5 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap shrink-0 max-w-[96px] sm:max-w-[148px]"
-          >
-            {user && (profile?.avatarUrl || user.photoURL) && (
-              <UserAvatar
-                src={profile?.avatarUrl || user.photoURL}
-                name={profile?.name || user.displayName}
-                size="xs"
-                className="ring-white/40"
-              />
-            )}
-            <span className="truncate">
-              {user ? (profile?.name || user.displayName || 'Account').split(' ')[0] : tr('navLogin')}
-            </span>
-            {user && hasPremiumBadge(profile) && (
-              <Crown className="w-3.5 h-3.5 text-[#f4d18c] shrink-0" aria-label="Premium member" />
-            )}
-            {user && hasVerificationBadge(profile) && (
-              <BadgeCheck className="w-3.5 h-3.5 text-sky-200 shrink-0" aria-label="Verified badge" />
-            )}
-          </button>
+          {user ? (
+            (() => {
+              const fullName = (profile?.name || user.displayName || 'Account').trim();
+              const isPrem = hasPremiumBadge(profile);
+              const isVer = hasVerificationBadge(profile);
+              const avatarSrc = profile?.avatarUrl || user.photoURL;
+              return (
+                <button
+                  type="button"
+                  onClick={() => openProfileModal()}
+                  aria-label={`${fullName} — প্রোফাইল`}
+                  title={`${fullName}${isVer ? ' (Verified)' : ''}${isPrem ? ' (Premium)' : ''}`}
+                  className={`relative w-8 h-8 sm:w-9 sm:h-9 rounded-full shrink-0 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--gg-brand)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--gg-surface)] ${
+                    isPrem
+                      ? 'ring-2 ring-[#d5ab60] ring-offset-1 ring-offset-[var(--gg-surface)]'
+                      : 'ring-[1.5px] ring-[var(--gg-brand)]/35 hover:ring-[var(--gg-brand)]/70'
+                  }`}
+                >
+                  <UserAvatar
+                    src={avatarSrc}
+                    name={fullName}
+                    size="full"
+                    tone="brand"
+                  />
+                  {isVer ? (
+                    <span
+                      className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[var(--gg-surface)] flex items-center justify-center shadow-xs"
+                      aria-hidden="true"
+                    >
+                      <BadgeCheck className="w-3 h-3 text-[var(--gg-info)]" />
+                    </span>
+                  ) : isPrem ? (
+                    <span
+                      className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#d5ab60] ring-[1.5px] ring-[var(--gg-surface)] flex items-center justify-center shadow-xs"
+                      aria-hidden="true"
+                    >
+                      <Crown className="w-2.5 h-2.5 text-[#10131a]" />
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })()
+          ) : (
+            <button
+              type="button"
+              onClick={() => openAuthModal('login')}
+              className="inline-flex items-center justify-center px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold bg-[var(--gg-brand)] text-white hover:bg-[var(--gg-brand-hover)] transition-colors whitespace-nowrap shrink-0"
+            >
+              {tr('navLogin')}
+            </button>
+          )}
         </div>
       </div>
     </header>

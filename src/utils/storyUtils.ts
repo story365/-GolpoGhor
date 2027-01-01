@@ -845,3 +845,21 @@ export function shouldShowPushPrompt(opts: {
   return true;
 }
 
+export function getFirstLoginNotifSeenKey(uid: string): string {
+  return `gg_notif_prompt_seen_${uid}`;
+}
+
+export function shouldShowFirstLoginNotifPopup(opts: {
+  signedIn: boolean;
+  hasNotificationApi: boolean;
+  permission: string;
+  alreadyEnabled: boolean;
+  seenBefore: boolean;
+  suppressed?: boolean;
+}): boolean {
+  if (!opts.signedIn || opts.suppressed) return false;
+  if (!opts.hasNotificationApi) return false;
+  if (opts.permission !== 'default' || opts.alreadyEnabled) return false;
+  if (opts.seenBefore) return false;
+  return true;
+}

@@ -69,6 +69,23 @@ export const NotificationsView: React.FC = () => {
         setPushEnabled(false);
         setPushError('');
         notify(res.message, 'info');
+      } else if (!pushInfo?.vapidConfigured) {
+        if (typeof window === 'undefined' || !('Notification' in window)) {
+          notify('এই ব্রাউজারে নোটিফিকেশন সমর্থিত নয়।', 'warning');
+          return;
+        }
+        const permission =
+          Notification.permission === 'granted'
+            ? 'granted'
+            : await Notification.requestPermission();
+        setPushError('');
+        if (permission === 'granted') {
+          notify('ব্রাউজার নোটিফিকেশন অনুমতি চালু হয়েছে।', 'success');
+        } else if (permission === 'denied') {
+          notify('ব্রাউজার থেকে নোটিফিকেশন ব্লক করা হয়েছে।', 'warning');
+        }
+        const refreshed = await getPushAvailability(settings.fcmVapidKey);
+        setPushInfo(refreshed);
       } else {
         setPushError('');
         const res = await enableBackgroundPush(user.uid, settings.fcmVapidKey);
@@ -246,11 +263,13 @@ export const NotificationsView: React.FC = () => {
                   ? 'এই ব্রাউজারে ব্যাকগ্রাউন্ড পুশ নোটিফিকেশন সমর্থিত নয়।'
                   : pushInfo.permission === 'denied'
                     ? 'ব্রাউজার সেটিংস থেকে নোটিফিকেশন ব্লক করা আছে। অ্যাড্রেস বারের Lock আইকনে ক্লিক করে Notifications → Allow করে রিফ্রেশ করুন।'
-                    : !pushInfo.vapidConfigured
-                      ? 'অ্যাডমিন সেটিংসে Firebase Web Push VAPID Key যুক্ত হলেই পুশ চালু করা যাবে।'
-                      : pushEnabled && pushInfo.permission === 'granted'
-                        ? 'চালু আছে — অ্যাপ বন্ধ থাকলেও নতুন পর্ব ও আপডেটের নোটিফিকেশন পাবেন।'
-                        : 'চালু করলে অ্যাপ বন্ধ থাকলেও নতুন পর্ব, মন্তব্য ও পেমেন্টের আপডেট সরাসরি পাবেন।'}
+                  : !pushInfo.vapidConfigured
+                    ? pushInfo.permission === 'granted'
+                      ? 'ব্রাউজার অনুমতি চালু আছে। অ্যাপ বন্ধ থাকলেও পুশ পেতে অ্যাডমিন সেটিংসে Firebase VAPID Key যুক্ত করুন।'
+                      : 'ব্রাউজার নোটিফিকেশন অনুমতি দিন—অ্যাডমিন VAPID Key যুক্ত করলে ব্যাকগ্রাউন্ড পুশও চালু হয়ে যাবে।'
+                    : pushEnabled && pushInfo.permission === 'granted'
+                      ? 'চালু আছে — অ্যাপ বন্ধ থাকলেও নতুন পর্ব ও আপডেটের নোটিফিকেশন পাবেন।'
+                      : 'চালু করলে অ্যাপ বন্ধ থাকলেও নতুন পর্ব, মন্তব্য ও পেমেন্টের আপডেট সরাসরি পাবেন।'}
             </p>
             {pushError && (
               <p className="text-xs text-[var(--gg-danger)] mt-1.5 leading-relaxed break-words">
@@ -273,7 +292,12 @@ export const NotificationsView: React.FC = () => {
           )}
           <button
             type="button"
-            disabled={pushBusy || !pushInfo?.supported || pushInfo.permission === 'denied' || !pushInfo.vapidConfigured}
+            disabled={
+              pushBusy ||
+              !pushInfo?.supported ||
+              pushInfo.permission === 'denied' ||
+              (!pushInfo.vapidConfigured && pushInfo.permission === 'granted')
+            }
             onClick={handleTogglePush}
             className={`px-4 py-2 rounded-xl text-xs font-semibold whitespace-nowrap disabled:opacity-50 ${
               pushEnabled && pushInfo?.permission === 'granted'
@@ -285,7 +309,11 @@ export const NotificationsView: React.FC = () => {
               ? 'অপেক্ষা করুন…'
               : pushEnabled && pushInfo?.permission === 'granted'
                 ? 'বন্ধ করুন'
-                : 'পুশ চালু করুন'}
+                : !pushInfo?.vapidConfigured && pushInfo?.permission === 'granted'
+                  ? 'অনুমতি চালু'
+                  : !pushInfo?.vapidConfigured
+                    ? 'অনুমতি দিন'
+                    : 'পুশ চালু করুন'}
           </button>
         </div>
       </section>

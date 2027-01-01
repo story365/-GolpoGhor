@@ -40,7 +40,9 @@ import {
   paginate,
   PUSH_PROMPT_SNOOZE_MS,
   seriesSlug,
+  getFirstLoginNotifSeenKey,
   shouldShowDailyAd,
+  shouldShowFirstLoginNotifPopup,
   shouldShowPushPrompt,
   sortNotificationsNewestFirst,
   toDateTimeLocalValue,
@@ -493,6 +495,26 @@ test('shouldShowPushPrompt gates properly on auth, browser support, permission, 
     shouldShowPushPrompt({ ...base, dismissedAtMs: now - PUSH_PROMPT_SNOOZE_MS - 1 }),
     true
   );
+});
+
+test('shouldShowFirstLoginNotifPopup shows once per user when permission is default', () => {
+  assert.equal(getFirstLoginNotifSeenKey('uid_42'), 'gg_notif_prompt_seen_uid_42');
+  const base = {
+    signedIn: true,
+    hasNotificationApi: true,
+    permission: 'default',
+    alreadyEnabled: false,
+    seenBefore: false,
+    suppressed: false,
+  };
+  assert.equal(shouldShowFirstLoginNotifPopup(base), true);
+  assert.equal(shouldShowFirstLoginNotifPopup({ ...base, signedIn: false }), false);
+  assert.equal(shouldShowFirstLoginNotifPopup({ ...base, hasNotificationApi: false }), false);
+  assert.equal(shouldShowFirstLoginNotifPopup({ ...base, permission: 'granted' }), false);
+  assert.equal(shouldShowFirstLoginNotifPopup({ ...base, permission: 'denied' }), false);
+  assert.equal(shouldShowFirstLoginNotifPopup({ ...base, alreadyEnabled: true }), false);
+  assert.equal(shouldShowFirstLoginNotifPopup({ ...base, seenBefore: true }), false);
+  assert.equal(shouldShowFirstLoginNotifPopup({ ...base, suppressed: true }), false);
 });
 
 test('Bengali seriesSlug preserves vowel marks and merges split legacy/stripped series keys', () => {
