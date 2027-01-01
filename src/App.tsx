@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AppProvider, useApp } from './contexts/AppContext';
 import { Header } from './components/layout/Header';
+import { HeaderDiscountTicker } from './components/promo/HeaderDiscountTicker';
 import { MobileNav } from './components/layout/MobileNav';
 import { Footer } from './components/layout/Footer';
 import { HomeView } from './components/views/HomeView';
@@ -222,6 +223,7 @@ const AppShell: React.FC = () => {
     <div className="min-h-screen flex flex-col bg-[var(--gg-paper)] text-[var(--gg-ink)]">
       <SeoManager />
       <Header />
+      <HeaderDiscountTicker />
       <main className="flex-1 w-full max-w-7xl mx-auto px-4 md:px-6 pt-6 md:pt-8">
         {swUpdateReady && (
           <div className="mb-6 rounded-2xl border border-[var(--gg-brand)]/40 bg-[var(--gg-brand-soft)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
