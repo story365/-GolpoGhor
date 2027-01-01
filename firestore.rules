@@ -551,6 +551,106 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ---- DISCOUNTS (Admin subscription promos & Writer paid-series offers) ----
+    match /discounts/{discountId} {
+      allow get: if isValidId(discountId) && (
+        isAdmin() ||
+        resource.data.get('active', false) == true ||
+        (activeUser() && resource.data.ownerId == request.auth.uid)
+      );
+      allow list: if isAdmin()
+        || resource.data.active == true
+        || (activeUser() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isValidId(discountId) && (
+        (isAdmin()
+          && request.resource.data.scope in ['subscription', 'series']
+          && request.resource.data.discountPercent is number
+          && request.resource.data.discountPercent >= 1
+          && request.resource.data.discountPercent <= 90
+          && validText(request.resource.data.title, 1, 120)
+          && request.resource.data.active is bool)
+        || (isPublisher()
+          && request.resource.data.scope == 'series'
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.discountPercent is number
+          && request.resource.data.discountPercent >= 1
+          && request.resource.data.discountPercent <= 90
+          && validText(request.resource.data.title, 1, 120)
+          && request.resource.data.active is bool)
+      );
+
+      allow update: if isValidId(discountId) && (
+        (isAdmin()
+          && request.resource.data.discountPercent is number
+          && request.resource.data.discountPercent >= 1
+          && request.resource.data.discountPercent <= 90
+          && validText(request.resource.data.title, 1, 120))
+        || (isPublisher()
+          && resource.data.scope == 'series'
+          && request.resource.data.scope == 'series'
+          && resource.data.ownerId == request.auth.uid
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.discountPercent is number
+          && request.resource.data.discountPercent >= 1
+          && request.resource.data.discountPercent <= 90
+          && validText(request.resource.data.title, 1, 120))
+      );
+
+      allow delete: if isValidId(discountId) && (
+        isAdmin() || (activeUser() && resource.data.scope == 'series' && resource.data.ownerId == request.auth.uid)
+      );
+    }
+
+    // ---- COUPONS (Exact-ID get for checkout; list restricted to owner/admin) ----
+    match /coupons/{couponId} {
+      allow get: if isValidId(couponId);
+      allow list: if isAdmin() || (activeUser() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isValidId(couponId) && (
+        (isAdmin()
+          && request.resource.data.scope in ['subscription', 'series']
+          && request.resource.data.code is string
+          && request.resource.data.code.matches('^[A-Z0-9_\\-]{3,32}$')
+          && request.resource.data.discountPercent is number
+          && request.resource.data.discountPercent >= 1
+          && request.resource.data.discountPercent <= 90
+          && request.resource.data.usedCount == 0
+          && request.resource.data.active is bool)
+        || (isPublisher()
+          && request.resource.data.scope == 'series'
+          && request.resource.data.ownerId == request.auth.uid
+          && request.resource.data.code is string
+          && request.resource.data.code.matches('^[A-Z0-9_\\-]{3,32}$')
+          && request.resource.data.discountPercent is number
+          && request.resource.data.discountPercent >= 1
+          && request.resource.data.discountPercent <= 90
+          && request.resource.data.usedCount == 0
+          && request.resource.data.active is bool)
+      );
+
+      allow update: if isValidId(couponId) && (
+        (isAdmin()
+          && request.resource.data.discountPercent is number
+          && request.resource.data.discountPercent >= 1
+          && request.resource.data.discountPercent <= 90)
+        || (isPublisher()
+          && resource.data.scope == 'series'
+          && request.resource.data.scope == 'series'
+          && resource.data.ownerId == request.auth.uid
+          && request.resource.data.ownerId == resource.data.ownerId
+          && request.resource.data.code == resource.data.code
+          && request.resource.data.usedCount == resource.data.usedCount
+          && request.resource.data.discountPercent is number
+          && request.resource.data.discountPercent >= 1
+          && request.resource.data.discountPercent <= 90)
+      );
+
+      allow delete: if isValidId(couponId) && (
+        isAdmin() || (activeUser() && resource.data.scope == 'series' && resource.data.ownerId == request.auth.uid)
+      );
+    }
+
     // ---- PUBLIC APP SETTINGS (NEVER STORE SECRETS HERE) ----
     match /settings/{settingId} {
       allow read: if true;

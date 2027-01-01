@@ -1,24 +1,102 @@
-import React, { useState } from 'react';
-import { ArrowUpRight, BadgeCheck, Check, Crown, CreditCard, Lock, ShieldCheck } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  ArrowUpRight,
+  BadgeCheck,
+  Check,
+  CreditCard,
+  Crown,
+  Lock,
+  ShieldCheck,
+  Tag,
+  TicketPercent,
+  X,
+} from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
-import { createPaymentIntent, claimFreeTrialDirect } from '../../firebase/service';
-import { createGatewayPayment, startFreeTrialViaWorker, verifyGatewayPayment } from '../../firebase/paymentApi';
+import {
+  claimFreeTrialDirect,
+  createPaymentIntent,
+  lookupSubscriptionCoupon,
+} from '../../firebase/service';
+import {
+  createGatewayPayment,
+  startFreeTrialViaWorker,
+  verifyGatewayPayment,
+} from '../../firebase/paymentApi';
 import { friendlyFirebaseError } from '../../firebase/config';
-import { hasPremiumBadge, hasVerificationBadge, isActivePremium, isSafeHttpUrl } from '../../utils/storyUtils';
+import {
+  hasPremiumBadge,
+  hasVerificationBadge,
+  isActivePremium,
+  isSafeHttpUrl,
+} from '../../utils/storyUtils';
+import {
+  calculatePriceBreakdown,
+  getBestSubscriptionDiscount,
+  isValidCouponCode,
+  normalizeCouponCode,
+  validateCouponForSubscription,
+} from '../../utils/promoUtils';
+import type { CouponCode } from '../../types';
 
 const DEFAULT_SECUREPAY_MONTHLY_URL = 'https://securepaybd.xyz/product/HU9SDZELZAGYQKCY';
 
 export const MembershipView: React.FC = () => {
-  const { user, profile, settings, requireAuth, notify, refreshProfile } = useApp();
+  const { user, profile, settings, discounts, requireAuth, notify, refreshProfile } = useApp();
   const [provider, setProvider] = useState<'bkash' | 'nagad' | 'card' | 'bank'>('bkash');
   const [trxId, setTrxId] = useState('');
   const [trxPlan, setTrxPlan] = useState<'monthly' | 'yearly'>('monthly');
   const [submitting, setSubmitting] = useState(false);
   const [startingTrial, setStartingTrial] = useState(false);
+
+  // Coupon state
+  const [couponInput, setCouponInput] = useState('');
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponCode | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
+
   const premiumActive = isActivePremium(profile);
 
   const monthly = settings.premiumMonthlyPrice || 149;
   const yearly = settings.premiumYearlyPrice || 1490;
+
+  const monthlyDiscount = useMemo(
+    () => getBestSubscriptionDiscount(discounts, 'monthly'),
+    [discounts]
+  );
+  const yearlyDiscount = useMemo(
+    () => getBestSubscriptionDiscount(discounts, 'yearly'),
+    [discounts]
+  );
+
+  const monthlyCoupon =
+    appliedCoupon && validateCouponForSubscription(appliedCoupon, 'monthly').valid
+      ? appliedCoupon
+      : null;
+  const yearlyCoupon =
+    appliedCoupon && validateCouponForSubscription(appliedCoupon, 'yearly').valid
+      ? appliedCoupon
+      : null;
+
+  const monthlyPricing = useMemo(
+    () =>
+      calculatePriceBreakdown({
+        basePrice: monthly,
+        discount: monthlyDiscount,
+        coupon: monthlyCoupon,
+      }),
+    [monthly, monthlyDiscount, monthlyCoupon]
+  );
+  const yearlyPricing = useMemo(
+    () =>
+      calculatePriceBreakdown({
+        basePrice: yearly,
+        discount: yearlyDiscount,
+        coupon: yearlyCoupon,
+      }),
+    [yearly, yearlyDiscount, yearlyCoupon]
+  );
+
+  const trxPricing = trxPlan === 'monthly' ? monthlyPricing : yearlyPricing;
 
   const workerUrlRaw = (settings.paymentWorkerUrl || '').trim();
   const workerUrl = isSafeHttpUrl(workerUrlRaw) ? workerUrlRaw : '';
@@ -27,9 +105,50 @@ export const MembershipView: React.FC = () => {
   const monthlyCheckoutUrl = isSafeHttpUrl(monthlyUrlRaw) ? monthlyUrlRaw : null;
   const yearlyCheckoutUrl = isSafeHttpUrl(yearlyUrlRaw) ? yearlyUrlRaw : null;
 
+  const handleApplyCoupon = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const code = normalizeCouponCode(couponInput);
+    setCouponError(null);
+    if (!isValidCouponCode(code)) {
+      setAppliedCoupon(null);
+      setCouponError('সঠিক কুপন কোড লিখুন (কমপক্ষে ৩ অক্ষর)।');
+      return;
+    }
+    setApplyingCoupon(true);
+    try {
+      const found = await lookupSubscriptionCoupon(code);
+      if (!found) {
+        setAppliedCoupon(null);
+        setCouponError('কুপন কোডটি পাওয়া যায়নি।');
+        return;
+      }
+      const monthlyCheck = validateCouponForSubscription(found, 'monthly');
+      const yearlyCheck = validateCouponForSubscription(found, 'yearly');
+      if (!monthlyCheck.valid && !yearlyCheck.valid) {
+        setAppliedCoupon(null);
+        setCouponError(monthlyCheck.reason || yearlyCheck.reason || 'কুপনটি ব্যবহারযোগ্য নয়।');
+        return;
+      }
+      setAppliedCoupon(found);
+      setCouponInput(code);
+      notify(`"${code}" কুপন প্রয়োগ হয়েছে (-${found.discountPercent}% ছাড়)!`, 'success');
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(friendlyFirebaseError(err));
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
+  const handleRemoveCoupon = () => {
+    setAppliedCoupon(null);
+    setCouponInput('');
+    setCouponError(null);
+  };
+
   const handlePayNow = async (plan: 'monthly' | 'yearly') => {
     if (!requireAuth() || !user || !profile) return;
-    const amount = plan === 'monthly' ? monthly : yearly;
+    const pricing = plan === 'monthly' ? monthlyPricing : yearlyPricing;
     const checkoutUrl = plan === 'monthly' ? monthlyCheckoutUrl : yearlyCheckoutUrl;
 
     setSubmitting(true);
@@ -39,7 +158,13 @@ export const MembershipView: React.FC = () => {
         userName: profile.name,
         type: 'subscription',
         provider,
-        amount,
+        amount: pricing.finalAmount,
+        originalAmount: pricing.originalAmount,
+        ...(pricing.discountPercent > 0 ? { discountPercent: pricing.discountPercent } : {}),
+        ...(pricing.discountId ? { discountId: pricing.discountId } : {}),
+        ...(pricing.couponCode ? { couponCode: pricing.couponCode } : {}),
+        ...(pricing.couponPercent > 0 ? { couponPercent: pricing.couponPercent } : {}),
+        ...(pricing.couponId ? { couponId: pricing.couponId } : {}),
         currency: 'BDT',
         targetId: plan,
       });
@@ -52,13 +177,17 @@ export const MembershipView: React.FC = () => {
           targetId: plan,
           txId,
           cusName: profile.name,
+          ...(pricing.couponCode ? { couponCode: pricing.couponCode } : {}),
           returnBaseUrl: `${window.location.origin}${window.location.pathname}`,
         });
         if (gwRes.ok && gwRes.payment_url) {
           window.location.assign(gwRes.payment_url);
           return;
         }
-        // Fallback to static hosted link when Worker is offline
+        if (gwRes.status === 400 && gwRes.error) {
+          notify(gwRes.error, 'warning');
+          return;
+        }
         if (checkoutUrl) {
           notify('অটো-পেমেন্ট সার্ভার এখন অফলাইন, বিকল্প পেমেন্ট পেইজে নিয়ে যাওয়া হচ্ছে…', 'info');
           window.location.assign(checkoutUrl);
@@ -103,14 +232,12 @@ export const MembershipView: React.FC = () => {
           notify('অভিনন্দন! আপনার ৩ দিনের ফ্রি ট্রায়াল চালু হয়েছে।', 'success');
           return;
         }
-        // If Worker explicitly rejected (409 already used / active), show that message immediately
         if (res.status === 409) {
           notify(res.error || 'ফ্রি ট্রায়াল ইতিমধ্যে ব্যবহৃত হয়েছে।', 'warning');
           return;
         }
       }
 
-      // Direct Firestore fallback (enforced strictly once by firestore.rules)
       await claimFreeTrialDirect(user.uid, profile?.name || user.displayName || 'Reader');
       await refreshProfile();
       notify('অভিনন্দন! আপনার ৩ দিনের ফ্রি ট্রায়াল চালু হয়েছে।', 'success');
@@ -145,7 +272,13 @@ export const MembershipView: React.FC = () => {
         userName: profile.name,
         type: 'subscription',
         provider,
-        amount: trxPlan === 'monthly' ? monthly : yearly,
+        amount: trxPricing.finalAmount,
+        originalAmount: trxPricing.originalAmount,
+        ...(trxPricing.discountPercent > 0 ? { discountPercent: trxPricing.discountPercent } : {}),
+        ...(trxPricing.discountId ? { discountId: trxPricing.discountId } : {}),
+        ...(trxPricing.couponCode ? { couponCode: trxPricing.couponCode } : {}),
+        ...(trxPricing.couponPercent > 0 ? { couponPercent: trxPricing.couponPercent } : {}),
+        ...(trxPricing.couponId ? { couponId: trxPricing.couponId } : {}),
         currency: 'BDT',
         targetId: trxPlan,
         referenceId: cleanRef,
@@ -168,6 +301,34 @@ export const MembershipView: React.FC = () => {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const renderBreakdown = (pricing: typeof monthlyPricing) => {
+    if (pricing.totalSaved <= 0) return null;
+    return (
+      <div className="mt-3 rounded-xl border border-[var(--gg-brand)]/25 bg-[var(--gg-brand-soft)] p-3 text-xs space-y-1">
+        <div className="flex justify-between text-[var(--gg-ink-soft)] tabular-nums">
+          <span>মূল মূল্য</span>
+          <span>৳{pricing.originalAmount}</span>
+        </div>
+        {pricing.discountPercent > 0 && (
+          <div className="flex justify-between text-[var(--gg-gold)] font-semibold tabular-nums">
+            <span className="truncate pr-2">{pricing.discountTitle || 'অফার ছাড়'} (-{pricing.discountPercent}%)</span>
+            <span>-৳{pricing.discountAmount}</span>
+          </div>
+        )}
+        {pricing.couponCode && pricing.couponPercent > 0 && (
+          <div className="flex justify-between text-[var(--gg-brand)] font-semibold tabular-nums">
+            <span>কুপন {pricing.couponCode} (-{pricing.couponPercent}%)</span>
+            <span>-৳{pricing.couponAmount}</span>
+          </div>
+        )}
+        <div className="pt-1 border-t border-[var(--gg-line)] flex justify-between font-bold text-[var(--gg-ink)] tabular-nums">
+          <span>সর্বমোট প্রদেয়</span>
+          <span>৳{pricing.finalAmount}</span>
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -231,6 +392,65 @@ export const MembershipView: React.FC = () => {
           </button>
         ))}
       </div>
+
+      {/* Coupon Code Bar */}
+      <section className="rounded-2xl border border-[var(--gg-line)] bg-[var(--gg-surface)] p-4 sm:p-5">
+        <form onSubmit={handleApplyCoupon} className="flex flex-col sm:flex-row sm:items-center gap-3">
+          <div className="flex items-center gap-2 sm:mr-auto min-w-0">
+            <TicketPercent className="w-5 h-5 text-[var(--gg-brand)] shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="text-sm font-bold text-[var(--gg-ink)]">কুপন কোড আছে?</p>
+              <p className="text-xs text-[var(--gg-muted)]">কুপন প্রয়োগ করলে সাবস্ক্রিপশনে অতিরিক্ত ছাড় পাবেন।</p>
+            </div>
+          </div>
+          {appliedCoupon ? (
+            <div className="flex items-center justify-between sm:justify-start gap-2 rounded-xl border border-[var(--gg-brand)]/40 bg-[var(--gg-brand-soft)] px-3.5 py-2">
+              <span className="text-xs font-bold text-[var(--gg-brand)] font-mono-num">
+                {appliedCoupon.code} (-{appliedCoupon.discountPercent}%)
+              </span>
+              <span className="text-[11px] text-[var(--gg-ink-soft)]">
+                {appliedCoupon.planTarget === 'yearly'
+                  ? 'শুধু বার্ষিক'
+                  : appliedCoupon.planTarget === 'monthly'
+                    ? 'শুধু মাসিক'
+                    : 'সব প্ল্যানে'}
+              </span>
+              <button
+                type="button"
+                onClick={handleRemoveCoupon}
+                aria-label="কুপন সরান"
+                className="p-0.5 rounded-full hover:bg-black/10 text-[var(--gg-ink-soft)]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={couponInput}
+                onChange={(e) => {
+                  setCouponInput(normalizeCouponCode(e.target.value));
+                  if (couponError) setCouponError(null);
+                }}
+                placeholder="যেমন: EID20"
+                className="flex-1 min-w-0 sm:flex-none sm:w-44 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3.5 py-2 text-xs font-mono-num uppercase"
+                maxLength={32}
+              />
+              <button
+                type="submit"
+                disabled={applyingCoupon || !couponInput.trim()}
+                className="px-4 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-xs font-semibold hover:bg-[var(--gg-brand-hover)] disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                {applyingCoupon ? 'যাচাই হচ্ছে…' : 'প্রয়োগ করুন'}
+              </button>
+            </div>
+          )}
+        </form>
+        {couponError && (
+          <p className="mt-2 text-xs font-semibold text-[var(--gg-danger)]">{couponError}</p>
+        )}
+      </section>
 
       {/* 3-Day Free Trial Banner (1 time per user) */}
       <div className="rounded-2xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -300,12 +520,29 @@ export const MembershipView: React.FC = () => {
 
         <div className="rounded-2xl border-2 border-[var(--gg-brand)] bg-[var(--gg-surface)] p-6 flex flex-col justify-between gap-6">
           <div>
-            <p className="text-xs font-semibold text-[var(--gg-brand)] inline-flex items-center gap-1">
-              <Crown className="w-3.5 h-3.5" /> Premium Monthly
-            </p>
-            <p className="text-3xl font-bold mt-2 tabular-nums">
-              ৳{monthly} <span className="text-sm font-normal text-[var(--gg-muted)]">/ মাস</span>
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[var(--gg-brand)] inline-flex items-center gap-1">
+                <Crown className="w-3.5 h-3.5" /> Premium Monthly
+              </p>
+              {monthlyPricing.discountPercent > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gg-gold)] text-[#10261e] px-2 py-0.5 text-[10px] font-bold">
+                  <Tag className="w-2.5 h-2.5" aria-hidden="true" />
+                  -{monthlyPricing.discountPercent}% ছাড়
+                </span>
+              )}
+            </div>
+            <div className="mt-2 flex items-baseline gap-2 flex-wrap">
+              <p className="text-3xl font-bold tabular-nums">
+                ৳{monthlyPricing.finalAmount}
+              </p>
+              {monthlyPricing.totalSaved > 0 && (
+                <span className="text-base text-[var(--gg-muted)] line-through tabular-nums">
+                  ৳{monthlyPricing.originalAmount}
+                </span>
+              )}
+              <span className="text-sm font-normal text-[var(--gg-muted)]">/ মাস</span>
+            </div>
+            {renderBreakdown(monthlyPricing)}
             <ul className="mt-5 space-y-2.5 text-sm text-[var(--gg-ink-soft)]">
               <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-brand)] shrink-0 mt-0.5" /> সম্পূর্ণ বিজ্ঞাপনমুক্ত (Ads free) সাইট</li>
               <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-brand)] shrink-0 mt-0.5" /> প্রিমিয়াম ব্যাজ (Premium Badge)</li>
@@ -322,17 +559,38 @@ export const MembershipView: React.FC = () => {
             onClick={() => handlePayNow('monthly')}
             className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[var(--gg-brand)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50"
           >
-            {submitting ? 'পেমেন্ট পেইজে যাওয়া হচ্ছে…' : workerUrl || monthlyCheckoutUrl ? 'মাসিক পেমেন্ট করুন' : 'মাসিক অনুরোধ তৈরি করুন'}
+            {submitting
+              ? 'পেমেন্ট পেইজে যাওয়া হচ্ছে…'
+              : workerUrl || monthlyCheckoutUrl
+                ? `৳${monthlyPricing.finalAmount} মাসিক পেমেন্ট করুন`
+                : 'মাসিক অনুরোধ তৈরি করুন'}
             {(workerUrl || monthlyCheckoutUrl) && !submitting && <ArrowUpRight className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
 
         <div className="rounded-2xl border border-[var(--gg-gold)] bg-[var(--gg-surface)] p-6 flex flex-col justify-between gap-6">
           <div>
-            <p className="text-xs font-semibold text-[var(--gg-gold)]">Premium Yearly (সাশ্রয়ী)</p>
-            <p className="text-3xl font-bold mt-2 tabular-nums">
-              ৳{yearly} <span className="text-sm font-normal text-[var(--gg-muted)]">/ বছর</span>
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-semibold text-[var(--gg-gold)]">Premium Yearly (সাশ্রয়ী)</p>
+              {yearlyPricing.discountPercent > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gg-gold)] text-[#10261e] px-2 py-0.5 text-[10px] font-bold">
+                  <Tag className="w-2.5 h-2.5" aria-hidden="true" />
+                  -{yearlyPricing.discountPercent}% ছাড়
+                </span>
+              )}
+            </div>
+            <div className="mt-2 flex items-baseline gap-2 flex-wrap">
+              <p className="text-3xl font-bold tabular-nums">
+                ৳{yearlyPricing.finalAmount}
+              </p>
+              {yearlyPricing.totalSaved > 0 && (
+                <span className="text-base text-[var(--gg-muted)] line-through tabular-nums">
+                  ৳{yearlyPricing.originalAmount}
+                </span>
+              )}
+              <span className="text-sm font-normal text-[var(--gg-muted)]">/ বছর</span>
+            </div>
+            {renderBreakdown(yearlyPricing)}
             <ul className="mt-5 space-y-2.5 text-sm text-[var(--gg-ink-soft)]">
               <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-gold)] shrink-0 mt-0.5" /> মাসিকের সকল সুবিধা (Ads free, প্রিমিয়াম ও ভেরিফিকেশন ব্যাজ)</li>
               <li className="flex items-start gap-2"><Check className="w-4 h-4 text-[var(--gg-gold)] shrink-0 mt-0.5" /> ভবিষ্যতে লেভেল সিস্টেম আসলে লেভেল-আপ সুবিধা</li>
@@ -348,7 +606,11 @@ export const MembershipView: React.FC = () => {
             onClick={() => handlePayNow('yearly')}
             className="w-full inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-[var(--gg-gold)] text-white text-sm font-semibold hover:opacity-90 disabled:opacity-50"
           >
-            {submitting ? 'পেমেন্ট পেইজে যাওয়া হচ্ছে…' : workerUrl || yearlyCheckoutUrl ? 'বার্ষিক পেমেন্ট করুন' : 'বার্ষিক অনুরোধ তৈরি করুন'}
+            {submitting
+              ? 'পেমেন্ট পেইজে যাওয়া হচ্ছে…'
+              : workerUrl || yearlyCheckoutUrl
+                ? `৳${yearlyPricing.finalAmount} বার্ষিক পেমেন্ট করুন`
+                : 'বার্ষিক অনুরোধ তৈরি করুন'}
             {(workerUrl || yearlyCheckoutUrl) && !submitting && <ArrowUpRight className="w-4 h-4" aria-hidden="true" />}
           </button>
         </div>
@@ -369,8 +631,8 @@ export const MembershipView: React.FC = () => {
           onChange={(e) => setTrxPlan(e.target.value as 'monthly' | 'yearly')}
           className="rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-xs"
         >
-          <option value="monthly">মাসিক (৳{monthly})</option>
-          <option value="yearly">বার্ষিক (৳{yearly})</option>
+          <option value="monthly">মাসিক (৳{monthlyPricing.finalAmount})</option>
+          <option value="yearly">বার্ষিক (৳{yearlyPricing.finalAmount})</option>
         </select>
         <input
           type="text"

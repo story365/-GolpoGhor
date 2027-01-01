@@ -58,9 +58,9 @@ export const DiscoverView: React.FC = () => {
   const grouped = useMemo(() => groupSeriesAndStandalone(filtered), [filtered]);
   const pagedStandalone = useMemo(() => paginate(grouped.standalone, page, 9), [grouped.standalone, page]);
 
-  const discoverAd = useMemo(() => {
-    if (isActivePremium(profile)) return null;
-    return ads.find((a) => a.active && a.placement === 'discover_banner') || null;
+  const discoverAds = useMemo(() => {
+    if (isActivePremium(profile)) return [];
+    return ads.filter((a) => a.active && a.placement === 'discover_banner');
   }, [ads, profile]);
 
   const commitSearch = (term: string) => {
@@ -291,7 +291,7 @@ export const DiscoverView: React.FC = () => {
         )}
       </section>
 
-      {discoverAd && <AdSlot ad={discoverAd} variant="banner" />}
+      {discoverAds.length > 0 && <AdSlot ads={discoverAds} variant="banner" />}
 
       {/* Results summary */}
       <div className="flex items-center justify-between text-sm text-[var(--gg-muted)] tabular-nums">

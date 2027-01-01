@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { updateProfile } from 'firebase/auth';
-import { BadgeCheck, Camera, Crown, Loader2, Lock, LogOut, ShieldCheck, Trash2 } from 'lucide-react';
+import { BadgeCheck, Camera, Crown, Loader2, Lock, LogOut, ShieldCheck, Tag, TicketPercent, Trash2, X } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
   fetchPublicProfile,
@@ -9,13 +9,21 @@ import {
   submitReport,
   fetchMySupportMessages,
   createPaymentIntent,
+  lookupSeriesCoupon,
   updateUserAvatarEverywhere,
   updateUserNameEverywhere,
   uploadImageAsset,
 } from '../../firebase/service';
 import { createGatewayPayment, verifyGatewayPayment } from '../../firebase/paymentApi';
-import type { SupportMessage } from '../../types';
+import type { CouponCode, SupportMessage } from '../../types';
 import { hasPremiumBadge, hasVerificationBadge, isSafeHttpUrl, isStaffRole } from '../../utils/storyUtils';
+import {
+  calculatePriceBreakdown,
+  getBestSeriesDiscount,
+  isValidCouponCode,
+  normalizeCouponCode,
+  validateCouponForSeries,
+} from '../../utils/promoUtils';
 import { friendlyFirebaseError } from '../../firebase/config';
 import { Modal } from '../ui/Modal';
 import { UserAvatar } from '../ui/UserAvatar';
@@ -539,6 +547,7 @@ export const PurchaseModal: React.FC = () => {
     user,
     profile,
     settings,
+    discounts,
     requireAuth,
     refreshMyPurchases,
     refreshNotifications,
@@ -548,19 +557,93 @@ export const PurchaseModal: React.FC = () => {
   const [trxId, setTrxId] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  if (!purchaseTarget) return null;
+  const [couponInput, setCouponInput] = useState('');
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
+  const [appliedCoupon, setAppliedCoupon] = useState<CouponCode | null>(null);
+  const [couponError, setCouponError] = useState<string | null>(null);
 
-  const { story, isSeries } = purchaseTarget;
-  const amount = Math.max(10, Math.round(Number(story.price) || 0));
+  const story = purchaseTarget?.story || null;
+  const isSeries = Boolean(purchaseTarget?.isSeries);
+  const targetStoryId = story?.id || '';
+
+  useEffect(() => {
+    setCouponInput('');
+    setAppliedCoupon(null);
+    setCouponError(null);
+    setTrxId('');
+  }, [targetStoryId]);
+
+  const baseAmount = Math.max(0, Math.round(Number(story?.price) || 0));
+
+  const seriesDiscount = useMemo(() => {
+    if (!story) return null;
+    return getBestSeriesDiscount(discounts, {
+      seriesKey: story.seriesKey || null,
+      storyId: story.id,
+    });
+  }, [discounts, story]);
+
+  const pricing = useMemo(
+    () =>
+      calculatePriceBreakdown({
+        basePrice: baseAmount,
+        discount: seriesDiscount,
+        coupon: appliedCoupon,
+      }),
+    [baseAmount, seriesDiscount, appliedCoupon]
+  );
+
+  if (!purchaseTarget || !story) return null;
+
   const titleLabel = isSeries ? story.seriesTitle || story.title : story.title;
   const workerUrlRaw = (settings.paymentWorkerUrl || '').trim();
   const workerUrl = isSafeHttpUrl(workerUrlRaw) ? workerUrlRaw : '';
   const fallbackCheckoutRaw = (settings.paymentMonthlyUrl || '').trim();
   const fallbackCheckoutUrl = isSafeHttpUrl(fallbackCheckoutRaw) ? fallbackCheckoutRaw : null;
 
+  const handleApplyCoupon = async () => {
+    const code = normalizeCouponCode(couponInput);
+    setCouponError(null);
+    if (!isValidCouponCode(code)) {
+      setAppliedCoupon(null);
+      setCouponError('সঠিক কুপন কোড লিখুন (কমপক্ষে ৩ অক্ষর)।');
+      return;
+    }
+    setApplyingCoupon(true);
+    try {
+      const found = await lookupSeriesCoupon(code, {
+        seriesKey: story.seriesKey || null,
+        storyId: story.id,
+      });
+      if (!found) {
+        setAppliedCoupon(null);
+        setCouponError('এই সিরিজের জন্য কুপন কোডটি পাওয়া যায়নি।');
+        return;
+      }
+      const check = validateCouponForSeries(found, {
+        seriesKey: story.seriesKey || null,
+        storyId: story.id,
+        authorId: story.authorId,
+      });
+      if (!check.valid) {
+        setAppliedCoupon(null);
+        setCouponError(check.reason || 'কুপনটি ব্যবহারযোগ্য নয়।');
+        return;
+      }
+      setAppliedCoupon(found);
+      setCouponInput(code);
+      notify(`"${code}" কুপন প্রয়োগ হয়েছে (-${found.discountPercent}% ছাড়)!`, 'success');
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(friendlyFirebaseError(err));
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
   const handlePurchase = async () => {
     if (!requireAuth() || !user || !profile) return;
-    if (!amount || amount <= 0) {
+    if (!pricing.finalAmount || pricing.finalAmount <= 0) {
       return notify('এই লেখাটির মূল্য নির্ধারিত হয়নি।', 'warning');
     }
     const cleanRef = trxId.trim().slice(0, 120);
@@ -571,7 +654,13 @@ export const PurchaseModal: React.FC = () => {
         userName: profile.name,
         type: 'story_purchase',
         provider,
-        amount,
+        amount: pricing.finalAmount,
+        originalAmount: pricing.originalAmount,
+        ...(pricing.discountPercent > 0 ? { discountPercent: pricing.discountPercent } : {}),
+        ...(pricing.discountId ? { discountId: pricing.discountId } : {}),
+        ...(pricing.couponCode ? { couponCode: pricing.couponCode } : {}),
+        ...(pricing.couponPercent > 0 ? { couponPercent: pricing.couponPercent } : {}),
+        ...(pricing.couponId ? { couponId: pricing.couponId } : {}),
         currency: 'BDT',
         targetId: story.id,
         writerId: story.authorId,
@@ -593,16 +682,21 @@ export const PurchaseModal: React.FC = () => {
       if (!cleanRef && workerUrl) {
         const gwRes = await createGatewayPayment(workerUrl, {
           type: 'story_purchase',
-          amount,
+          amount: pricing.finalAmount,
           provider,
           targetId: story.id,
           txId,
           cusName: profile.name,
+          ...(pricing.couponCode ? { couponCode: pricing.couponCode } : {}),
           returnBaseUrl: `${window.location.origin}${window.location.pathname}`,
         });
         if (gwRes.ok && gwRes.payment_url) {
           closePurchaseModal();
           window.location.assign(gwRes.payment_url);
+          return;
+        }
+        if (gwRes.status === 400 && gwRes.error) {
+          notify(gwRes.error, 'warning');
           return;
         }
       }
@@ -636,17 +730,94 @@ export const PurchaseModal: React.FC = () => {
       maxWidth="max-w-md"
     >
       <div className="space-y-4">
-        <div className="rounded-xl border border-[var(--gg-gold)]/40 bg-[var(--gg-gold-soft)] p-3.5 space-y-1">
-          <p className="font-literary font-bold text-base text-[var(--gg-ink)] flex items-center gap-1.5">
-            <Lock className="w-4 h-4 text-[var(--gg-gold)] shrink-0" aria-hidden="true" />
-            {titleLabel}
+        <div className="rounded-xl border border-[var(--gg-gold)]/40 bg-[var(--gg-gold-soft)] p-3.5 space-y-1.5">
+          <div className="flex items-start justify-between gap-2">
+            <p className="font-literary font-bold text-base text-[var(--gg-ink)] flex items-center gap-1.5 min-w-0">
+              <Lock className="w-4 h-4 text-[var(--gg-gold)] shrink-0" aria-hidden="true" />
+              <span className="truncate">{titleLabel}</span>
+            </p>
+            {pricing.discountPercent > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gg-gold)] text-[#10261e] px-2 py-0.5 text-[10px] font-bold shrink-0">
+                <Tag className="w-2.5 h-2.5" aria-hidden="true" />
+                -{pricing.discountPercent}%
+              </span>
+            )}
+          </div>
+          <p className="text-sm font-bold text-[var(--gg-gold)] tabular-nums flex items-baseline gap-2 flex-wrap">
+            <span>মূল্য: ৳{pricing.finalAmount}</span>
+            {pricing.totalSaved > 0 && (
+              <span className="text-xs text-[var(--gg-muted)] line-through font-normal">
+                ৳{pricing.originalAmount}
+              </span>
+            )}
+            {isSeries && <span className="text-xs font-medium text-[var(--gg-ink-soft)]">(সম্পূর্ণ সিরিজ)</span>}
           </p>
-          <p className="text-sm font-bold text-[var(--gg-gold)] tabular-nums">
-            মূল্য: ৳{amount} {isSeries ? '(সম্পূর্ণ সিরিজ)' : ''}
-          </p>
+          {pricing.totalSaved > 0 && (
+            <div className="pt-1.5 border-t border-[var(--gg-gold)]/25 text-xs space-y-0.5 tabular-nums">
+              {pricing.discountPercent > 0 && (
+                <div className="flex justify-between text-[var(--gg-ink-soft)]">
+                  <span>{pricing.discountTitle || 'লেখকের ছাড়'} (-{pricing.discountPercent}%)</span>
+                  <span>-৳{pricing.discountAmount}</span>
+                </div>
+              )}
+              {pricing.couponCode && pricing.couponPercent > 0 && (
+                <div className="flex justify-between text-[var(--gg-brand)] font-semibold">
+                  <span>কুপন {pricing.couponCode} (-{pricing.couponPercent}%)</span>
+                  <span>-৳{pricing.couponAmount}</span>
+                </div>
+              )}
+            </div>
+          )}
           <p className="text-xs text-[var(--gg-ink-soft)] leading-relaxed">
             প্রিমিয়াম সদস্যপদ থাকলেও পেইড সিরিজ ও পেইড গল্প আলাদাভাবে কিনতে হয়। একবার কিনলে স্থায়ীভাবে পড়তে পারবেন।
           </p>
+        </div>
+
+        {/* Series Coupon Input */}
+        <div className="space-y-1.5">
+          {appliedCoupon ? (
+            <div className="flex items-center justify-between rounded-xl border border-[var(--gg-brand)]/40 bg-[var(--gg-brand-soft)] px-3.5 py-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[var(--gg-brand)] font-mono-num">
+                <TicketPercent className="w-4 h-4" aria-hidden="true" />
+                {appliedCoupon.code} (-{appliedCoupon.discountPercent}% ছাড়)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setAppliedCoupon(null);
+                  setCouponInput('');
+                  setCouponError(null);
+                }}
+                aria-label="কুপন সরান"
+                className="p-0.5 rounded-full hover:bg-black/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={couponInput}
+                onChange={(e) => {
+                  setCouponInput(normalizeCouponCode(e.target.value));
+                  if (couponError) setCouponError(null);
+                }}
+                placeholder="কুপন কোড (ঐচ্ছিক, যেমন: FAN20)"
+                className="flex-1 min-w-0 rounded-xl border border-[var(--gg-line)] bg-[var(--gg-paper)] px-3 py-2 text-xs font-mono-num uppercase"
+                maxLength={32}
+              />
+              <button
+                type="button"
+                disabled={applyingCoupon || !couponInput.trim()}
+                onClick={() => void handleApplyCoupon()}
+                className="px-3.5 py-2 rounded-xl bg-[var(--gg-brand)] text-white text-xs font-semibold disabled:opacity-50 whitespace-nowrap shrink-0"
+              >
+                {applyingCoupon ? 'যাচাই…' : 'প্রয়োগ করুন'}
+              </button>
+            </div>
+          )}
+          {couponError && <p className="text-[11px] font-semibold text-[var(--gg-danger)]">{couponError}</p>}
         </div>
 
         <select
@@ -678,7 +849,7 @@ export const PurchaseModal: React.FC = () => {
             ? 'প্রসেস হচ্ছে…'
             : trxId.trim()
               ? 'TrxID জমা দিন ও আনলক করুন'
-              : `৳${amount} দিয়ে কিনুন`}
+              : `৳${pricing.finalAmount} দিয়ে কিনুন`}
         </button>
       </div>
     </Modal>

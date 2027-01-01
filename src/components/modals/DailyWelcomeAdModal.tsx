@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowUpRight } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { AdPlacement } from '../../types';
 import {
   canSkipDailyAd,
@@ -11,17 +11,28 @@ import {
   isValidBannerAd,
   shouldShowDailyAd,
 } from '../../utils/storyUtils';
+import { getNextSlideIndex } from '../../utils/promoUtils';
 
 interface DailyWelcomeAdModalProps {
-  ad: AdPlacement | null;
+  ad?: AdPlacement | null;
+  ads?: AdPlacement[];
   suppressed: boolean;
 }
 
-export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, suppressed }) => {
+export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, ads, suppressed }) => {
+  const validAds = useMemo(() => {
+    const list = ads && ads.length ? ads : ad ? [ad] : [];
+    return list.filter((item) => isValidBannerAd(item));
+  }, [ad, ads]);
+
   const [open, setOpen] = useState(false);
+  const [index, setIndex] = useState(0);
   const [remaining, setRemaining] = useState(DAILY_AD_DURATION_SECONDS);
-  const [imgFailed, setImgFailed] = useState(false);
+  const [failedMap, setFailedMap] = useState<Record<string, boolean>>({});
   const pushedHistoryRef = useRef(false);
+
+  const currentAd = validAds[index] || validAds[0] || null;
+  const hasMultiple = validAds.length > 1;
 
   const closeAd = useCallback(() => {
     setOpen(false);
@@ -35,7 +46,7 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
   }, []);
 
   useEffect(() => {
-    if (suppressed || !ad || !isValidBannerAd(ad)) return;
+    if (suppressed || validAds.length === 0) return;
 
     let lastDate: string | null = null;
     try {
@@ -46,8 +57,8 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
 
     if (!shouldShowDailyAd(lastDate)) return;
 
-    const mode = getDailyAdMode(ad);
-    if (mode === 'none') return;
+    const firstValid = validAds.find((item) => getDailyAdMode(item) !== 'none');
+    if (!firstValid) return;
 
     try {
       localStorage.setItem(DAILY_AD_STORAGE_KEY, getLocalDateKey());
@@ -55,7 +66,6 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
       // ignore storage quota failures
     }
 
-    // Push a lightweight history entry so phone/browser Back returns straight to GolpoGhor
     try {
       const currentState =
         window.history.state && typeof window.history.state === 'object'
@@ -69,10 +79,11 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
       // ignore history errors
     }
 
-    setImgFailed(false);
+    setFailedMap({});
+    setIndex(0);
     setRemaining(DAILY_AD_DURATION_SECONDS);
     setOpen(true);
-  }, [ad, suppressed]);
+  }, [validAds, suppressed]);
 
   useEffect(() => {
     if (!open) return;
@@ -100,12 +111,20 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
     };
   }, [open, closeAd]);
 
-  if (!open || !ad || !isValidBannerAd(ad)) return null;
+  useEffect(() => {
+    if (!open || !hasMultiple) return;
+    const rotate = window.setInterval(() => {
+      setIndex((prev) => getNextSlideIndex(prev, validAds.length, 1));
+    }, 5000);
+    return () => window.clearInterval(rotate);
+  }, [open, hasMultiple, validAds.length]);
+
+  if (!open || !currentAd) return null;
 
   const skippable = canSkipDailyAd(remaining);
   const skipWait = Math.max(0, DAILY_AD_SKIP_AFTER_SECONDS - (DAILY_AD_DURATION_SECONDS - remaining));
   const progressPct = Math.max(0, Math.min(100, (remaining / DAILY_AD_DURATION_SECONDS) * 100));
-  const showImageOnly = Boolean(ad.imageUrl && !imgFailed);
+  const showImageOnly = Boolean(currentAd.imageUrl && !failedMap[currentAd.id]);
 
   return (
     <div
@@ -124,7 +143,7 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
       <div className="flex items-center justify-between gap-2 px-3 sm:px-5 py-2.5 border-b border-[var(--gg-line)] bg-[var(--gg-surface)] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="rounded-full bg-[var(--gg-gold-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gg-gold)] shrink-0">
-            বিজ্ঞাপন
+            বিজ্ঞাপন{hasMultiple ? ` · ${index + 1}/${validAds.length}` : ''}
           </span>
           <span className="text-xs sm:text-sm text-[var(--gg-muted)] font-mono-num whitespace-nowrap">
             {remaining} সে.<span className="hidden sm:inline"> পর অটো গল্পঘরে ফিরবে</span>
@@ -133,7 +152,7 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
 
         <div className="flex items-center gap-2 shrink-0">
           <a
-            href={ad.targetUrl}
+            href={currentAd.targetUrl}
             target="_blank"
             rel="noopener noreferrer"
             aria-label="নতুন ট্যাবে খুলুন"
@@ -159,37 +178,71 @@ export const DailyWelcomeAdModal: React.FC<DailyWelcomeAdModalProps> = ({ ad, su
         </div>
       </div>
 
-      {/* Full-bleed live ad link (no popup box) */}
+      {/* Full-bleed live ad link with carousel controls if multiple */}
       <div className="flex-1 min-h-0 w-full relative bg-white overflow-hidden">
         {showImageOnly ? (
           <a
-            href={ad.targetUrl}
+            key={currentAd.id}
+            href={currentAd.targetUrl}
             target="_blank"
             rel="noopener noreferrer"
             onClick={closeAd}
-            aria-label={`বিজ্ঞাপন: ${ad.title}`}
-            className="w-full h-full flex items-center justify-center p-4 bg-[var(--gg-paper)]"
+            aria-label={`বিজ্ঞাপন: ${currentAd.title}`}
+            className="gg-ad-fade w-full h-full flex items-center justify-center p-4 bg-[var(--gg-paper)]"
           >
             <img
-              src={ad.imageUrl}
-              alt={ad.title}
+              src={currentAd.imageUrl}
+              alt={currentAd.title}
               referrerPolicy="no-referrer"
-              onError={() => setImgFailed(true)}
+              onError={() => setFailedMap((prev) => ({ ...prev, [currentAd.id]: true }))}
               className="max-w-full max-h-full object-contain"
             />
           </a>
         ) : (
           <iframe
-            src={ad.targetUrl}
-            title={ad.title || 'Sponsored Ad'}
+            key={currentAd.id}
+            src={currentAd.targetUrl}
+            title={currentAd.title || 'Sponsored Ad'}
             referrerPolicy="no-referrer"
             sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox"
             className="w-full h-full border-0 bg-white block"
           />
         )}
+
+        {hasMultiple && (
+          <>
+            <button
+              type="button"
+              onClick={() => setIndex((prev) => getNextSlideIndex(prev, validAds.length, -1))}
+              aria-label="আগের বিজ্ঞাপন"
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/80"
+            >
+              <ChevronLeft className="w-5 h-5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIndex((prev) => getNextSlideIndex(prev, validAds.length, 1))}
+              aria-label="পরের বিজ্ঞাপন"
+              className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/55 text-white flex items-center justify-center hover:bg-black/80"
+            >
+              <ChevronRight className="w-5 h-5" aria-hidden="true" />
+            </button>
+            <div className="absolute bottom-3 left-1/2 -translate-x-1/2 flex items-center gap-1.5 rounded-full bg-black/45 px-2.5 py-1.5">
+              {validAds.map((item, i) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setIndex(i)}
+                  aria-label={`বিজ্ঞাপন ${i + 1}`}
+                  className={`h-1.5 rounded-full transition-all ${
+                    i === index ? 'w-5 bg-[#d5ab60]' : 'w-1.5 bg-white/55'
+                  }`}
+                />
+              ))}
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
 };
-
-

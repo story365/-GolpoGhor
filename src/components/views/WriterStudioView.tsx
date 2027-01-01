@@ -17,6 +17,7 @@ import {
   Sparkles,
   Trash2,
   Loader2,
+  TicketPercent,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
@@ -54,13 +55,14 @@ import {
 import { friendlyFirebaseError } from '../../firebase/config';
 import { callAiViaWorker, type AiPlotIdea } from '../../firebase/aiApi';
 import { POSTER_STYLE_OPTIONS, type PosterStyleKey } from '../../utils/posterUtils';
+import { WriterPromosSection } from '../studio/WriterPromosSection';
 
-type StudioTab = 'dashboard' | 'editor' | 'stories' | 'verification' | 'earnings';
+type StudioTab = 'dashboard' | 'editor' | 'stories' | 'promos' | 'verification' | 'earnings';
 
 const AUTOSAVE_KEY = 'gg_writer_draft_autosave_v2';
 
 export const WriterStudioView: React.FC = () => {
-  const { user, profile, settings, editingStoryId, openAuthModal, notify, navigate, refreshStories } = useApp();
+  const { user, profile, settings, editingStoryId, openAuthModal, notify, askConfirm, navigate, refreshStories, refreshDiscounts } = useApp();
   const [tab, setTab] = useState<StudioTab>(editingStoryId ? 'editor' : 'dashboard');
   const [myStories, setMyStories] = useState<Story[]>([]);
   const [loading, setLoading] = useState(false);
@@ -591,6 +593,7 @@ export const WriterStudioView: React.FC = () => {
             { id: 'dashboard', label: 'ড্যাশবোর্ড', icon: BarChart3 },
             { id: 'editor', label: editId ? 'লেখা সম্পাদনা' : 'নতুন লেখা', icon: PenTool },
             { id: 'stories', label: `আমার লেখা (${myStories.length})`, icon: BookOpen },
+            { id: 'promos', label: 'ছাড় ও কুপন', icon: TicketPercent },
             { id: 'verification', label: 'ভেরিফিকেশন', icon: BadgeCheck },
             { id: 'earnings', label: 'আয় ও উত্তোলন', icon: Wallet },
           ] as const
@@ -1468,6 +1471,17 @@ export const WriterStudioView: React.FC = () => {
             </>
           )}
         </section>
+      )}
+
+      {tab === 'promos' && user && (
+        <WriterPromosSection
+          ownerId={user.uid}
+          seriesGroups={mySeriesGroups}
+          myStories={myStories}
+          refreshDiscounts={refreshDiscounts}
+          notify={notify}
+          askConfirm={askConfirm}
+        />
       )}
 
       {tab === 'earnings' && (

@@ -4,6 +4,7 @@ import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, friendlyFirebaseError } from '../firebase/config';
 import {
   fetchActiveAds,
+  fetchActiveDiscounts,
   fetchAppSettings,
   fetchBookmarkIds,
   fetchFollowingIds,
@@ -13,6 +14,7 @@ import {
   fetchUserProfile,
   likeStoryAtomic,
   promoteDueScheduledStoriesAdmin,
+  subscribeActiveDiscounts,
   subscribeMyNotifications,
   subscribePublicProfiles,
   subscribePublishedStories,
@@ -26,6 +28,7 @@ import type {
   AppSettings,
   AppView,
   ConfirmOptions,
+  DiscountOffer,
   PaymentTransaction,
   PublicProfile,
   ReadingProgress,
@@ -94,6 +97,8 @@ interface AppContextValue {
   refreshSettings: () => Promise<void>;
   ads: AdPlacement[];
   refreshAds: () => Promise<void>;
+  discounts: DiscountOffer[];
+  refreshDiscounts: () => Promise<void>;
   bookmarks: Set<string>;
   following: Set<string>;
   history: Record<string, ReadingProgress>;
@@ -198,6 +203,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const dismissNewStoryAlert = useCallback(() => setLatestNewStoryAlert(null), []);
   const [settings, setSettings] = useState<AppSettings>({});
   const [ads, setAds] = useState<AdPlacement[]>([]);
+  const [discounts, setDiscounts] = useState<DiscountOffer[]>([]);
   const [bookmarks, setBookmarks] = useState<Set<string>>(new Set());
   const [following, setFollowing] = useState<Set<string>>(new Set());
   const [history, setHistory] = useState<Record<string, ReadingProgress>>(() => getReadingHistory());
@@ -347,6 +353,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAds(list);
     } catch {
       // Keep existing ads if offline
+    }
+  }, []);
+
+  const refreshDiscounts = useCallback(async () => {
+    try {
+      const list = await fetchActiveDiscounts();
+      setDiscounts(list);
+    } catch {
+      // Keep existing discounts if offline
     }
   }, []);
 
@@ -532,12 +547,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     );
 
+    const unsubDiscounts = subscribeActiveDiscounts(
+      (list) => {
+        if (active) setDiscounts(list);
+      },
+      () => {
+        // Non-fatal fallback if rules not yet published
+      }
+    );
+
     return () => {
       active = false;
       if (unsubNotifs) unsubNotifs();
       unsub();
       unsubStories();
       unsubPublicProfiles();
+      unsubDiscounts();
     };
   }, [notify, refreshAds, refreshMyPurchases, refreshNotifications, refreshProfile, refreshSettings]);
 
@@ -930,6 +955,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     refreshSettings,
     ads,
     refreshAds,
+    discounts,
+    refreshDiscounts,
     bookmarks,
     following,
     history,

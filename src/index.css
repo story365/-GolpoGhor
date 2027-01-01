@@ -288,6 +288,33 @@ html[lang="zh"] {
   scrollbar-width: none;
 }
 
+@keyframes gg-promo-slide {
+  0% { opacity: 0; transform: translateY(6px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes gg-ad-fade {
+  0% { opacity: 0.35; transform: translateX(8px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes gg-promo-shimmer {
+  0% { transform: translateX(-120%); }
+  60%, 100% { transform: translateX(220%); }
+}
+
+.gg-promo-slide {
+  animation: gg-promo-slide 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gg-ad-fade {
+  animation: gg-ad-fade 0.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gg-promo-shimmer {
+  animation: gg-promo-shimmer 4.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

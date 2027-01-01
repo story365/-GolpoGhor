@@ -170,9 +170,9 @@ const AppShell: React.FC = () => {
 
   const maintenanceBlocked = settings.maintenanceMode && !isStaffRole(profile?.role);
 
-  const dailyInterstitialAd = useMemo(() => {
-    if (isActivePremium(profile)) return null;
-    return ads.find((a) => a.active && a.placement === 'daily_interstitial') || null;
+  const dailyInterstitialAds = useMemo(() => {
+    if (isActivePremium(profile)) return [];
+    return ads.filter((a) => a.active && a.placement === 'daily_interstitial');
   }, [ads, profile]);
 
   const renderView = () => {
@@ -361,7 +361,7 @@ const AppShell: React.FC = () => {
         </Modal>
       )}
       <DailyWelcomeAdModal
-        ad={dailyInterstitialAd}
+        ads={dailyInterstitialAds}
         suppressed={
           !splashDone ||
           maintenanceBlocked ||

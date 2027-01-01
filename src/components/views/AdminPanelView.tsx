@@ -16,6 +16,7 @@ import {
   Download,
   Upload,
   Sparkles,
+  TicketPercent,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import {
@@ -67,6 +68,7 @@ import {
   AdminStorySeoModal,
   type AdminQualityModalData,
 } from '../admin/AdminAiPanels';
+import { AdminPromosSection } from '../admin/AdminPromosSection';
 import type {
   AdPlacement,
   AuditLog,
@@ -104,6 +106,7 @@ type AdminTab =
   | 'users'
   | 'payments'
   | 'ads'
+  | 'promos'
   | 'notify'
   | 'reports'
   | 'support'
@@ -111,7 +114,7 @@ type AdminTab =
   | 'settings';
 
 export const AdminPanelView: React.FC = () => {
-  const { profile, settings, refreshSettings, refreshAds, logout, notify, askConfirm, askPrompt } = useApp();
+  const { profile, settings, refreshSettings, refreshAds, refreshDiscounts, logout, notify, askConfirm, askPrompt } = useApp();
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(true);
   const [loadErrors, setLoadErrors] = useState<Record<string, string>>({});
@@ -392,6 +395,7 @@ export const AdminPanelView: React.FC = () => {
     { id: 'users', label: 'ব্যবহারকারী', show: isFullAdmin, icon: Users },
     { id: 'payments', label: 'পেমেন্ট', show: isFullAdmin, icon: CreditCard },
     { id: 'ads', label: 'বিজ্ঞাপন', show: isFullAdmin, icon: Megaphone },
+    { id: 'promos', label: 'ছাড় ও কুপন', show: isFullAdmin, icon: TicketPercent },
     { id: 'notify', label: 'নোটিশ ও আপডেট', show: isFullAdmin, icon: Bell },
     { id: 'reports', label: `রিপোর্ট (${reports.filter((r) => r.status === 'pending').length})`, show: canMod, icon: Flag },
     { id: 'support', label: `সাপোর্ট (${supportMsgs.filter((m) => m.status === 'unread').length})`, show: canSup, icon: MessageCircle },
@@ -1588,6 +1592,15 @@ export const AdminPanelView: React.FC = () => {
             </div>
           </section>
         </div>
+      )}
+
+      {!loading && tab === 'promos' && isFullAdmin && (
+        <AdminPromosSection
+          profile={profile}
+          refreshDiscounts={refreshDiscounts}
+          notify={notify}
+          askConfirm={askConfirm}
+        />
       )}
 
       {!loading && tab === 'ads' && isFullAdmin && (

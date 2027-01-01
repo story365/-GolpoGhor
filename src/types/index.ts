@@ -293,6 +293,12 @@ export interface PaymentTransaction {
   targetId?: string;
   writerId?: string;
   seriesKey?: string;
+  originalAmount?: number;
+  discountPercent?: number;
+  discountId?: string;
+  couponCode?: string;
+  couponPercent?: number;
+  couponId?: string;
   createdAt?: unknown;
 }
 
@@ -327,6 +333,41 @@ export interface AdPlacement {
   clicks: number;
   expiresAt?: string;
   createdAt?: unknown;
+}
+
+export interface DiscountOffer {
+  id: string;
+  scope: 'subscription' | 'series';
+  title: string;
+  badgeText?: string;
+  discountPercent: number;
+  planTarget?: 'all' | 'monthly' | 'yearly';
+  seriesKey?: string | null;
+  storyId?: string | null;
+  seriesTitle?: string | null;
+  ownerId: string;
+  active: boolean;
+  expiresAt?: string | null;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface CouponCode {
+  id: string;
+  code: string;
+  scope: 'subscription' | 'series';
+  discountPercent: number;
+  planTarget?: 'all' | 'monthly' | 'yearly';
+  seriesKey?: string | null;
+  storyId?: string | null;
+  seriesTitle?: string | null;
+  ownerId: string;
+  active: boolean;
+  maxUses?: number | null;
+  usedCount: number;
+  expiresAt?: string | null;
+  createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface AuditLog {

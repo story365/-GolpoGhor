@@ -51,9 +51,9 @@ export const CommunityView: React.FC = () => {
     tr,
   } = useApp();
 
-  const communityAd = useMemo(() => {
-    if (isActivePremium(profile)) return null;
-    return ads.find((a) => a.active && a.placement === 'community_banner') || null;
+  const communityAds = useMemo(() => {
+    if (isActivePremium(profile)) return [];
+    return ads.filter((a) => a.active && a.placement === 'community_banner');
   }, [ads, profile]);
 
   const [tab, setTab] = useState<CommTab>(activeDmPeer ? 'messages' : 'feed');
@@ -281,7 +281,7 @@ export const CommunityView: React.FC = () => {
             </button>
           </section>
 
-          {communityAd && <AdSlot ad={communityAd} variant="banner" />}
+          {communityAds.length > 0 && <AdSlot ads={communityAds} variant="banner" />}
 
           <div className="space-y-4">
             {visiblePosts.map((p) => (

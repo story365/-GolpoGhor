@@ -77,14 +77,14 @@ export const HomeView: React.FC = () => {
 
   const grouped = useMemo(() => groupSeriesAndStandalone(filteredCatalog), [filteredCatalog]);
 
-  const homeAd = useMemo(() => {
-    if (isActivePremium(profile)) return null;
-    return ads.find((a) => a.active && a.placement === 'home_banner') || null;
+  const homeAds = useMemo(() => {
+    if (isActivePremium(profile)) return [];
+    return ads.filter((a) => a.active && a.placement === 'home_banner');
   }, [ads, profile]);
 
-  const sidebarAd = useMemo(() => {
-    if (isActivePremium(profile)) return null;
-    return ads.find((a) => a.active && a.placement === 'sidebar') || null;
+  const sidebarAds = useMemo(() => {
+    if (isActivePremium(profile)) return [];
+    return ads.filter((a) => a.active && a.placement === 'sidebar');
   }, [ads, profile]);
 
   const totalReads = useMemo(() => stories.reduce((sum, s) => sum + (s.reads || 0), 0), [stories]);
@@ -266,7 +266,7 @@ export const HomeView: React.FC = () => {
       )}
 
       {/* Admin-managed Ad Placement (hidden for Premium members) */}
-      {homeAd && <AdSlot ad={homeAd} variant="banner" />}
+      {homeAds.length > 0 && <AdSlot ads={homeAds} variant="banner" />}
 
       {/* Personalized Recommendations */}
       {recommendations.length > 0 && (
@@ -390,7 +390,7 @@ export const HomeView: React.FC = () => {
               ))}
             </div>
 
-            {sidebarAd && <AdSlot ad={sidebarAd} variant="sidebar" />}
+            {sidebarAds.length > 0 && <AdSlot ads={sidebarAds} variant="sidebar" />}
           </div>
         </section>
       )}

@@ -11,6 +11,7 @@ import {
 } from '../../utils/storyUtils';
 import { AdSlot } from '../ads/AdSlot';
 import { localizeCategory } from '../../utils/i18n';
+import { calculatePriceBreakdown, getBestSeriesDiscount } from '../../utils/promoUtils';
 
 export const SeriesView: React.FC = () => {
   const {
@@ -18,6 +19,7 @@ export const SeriesView: React.FC = () => {
     stories,
     history,
     ads,
+    discounts,
     user,
     profile,
     publicProfiles,
@@ -30,9 +32,9 @@ export const SeriesView: React.FC = () => {
     tr,
   } = useApp();
 
-  const seriesAd = useMemo(() => {
-    if (isActivePremium(profile)) return null;
-    return ads.find((a) => a.active && a.placement === 'series_banner') || null;
+  const seriesAds = useMemo(() => {
+    if (isActivePremium(profile)) return [];
+    return ads.filter((a) => a.active && a.placement === 'series_banner');
   }, [ads, profile]);
 
   const episodes = useMemo(() => {
@@ -64,6 +66,14 @@ export const SeriesView: React.FC = () => {
   const canReadSeries =
     !paidEpisode || canReadPaidStory(paidEpisode, user?.uid, profile?.role, myPurchases, episodeIds);
   const seriesCompleted = isSeriesCompleted(episodes);
+  const seriesDiscount = getBestSeriesDiscount(discounts, {
+    seriesKey: activeSeriesKey || first.seriesKey || null,
+    storyId: paidEpisode?.id || first.id,
+  });
+  const seriesPricing = calculatePriceBreakdown({
+    basePrice: seriesPrice,
+    discount: seriesDiscount,
+  });
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-10">
@@ -120,7 +130,15 @@ export const SeriesView: React.FC = () => {
                 <span>·</span>
                 <span className="inline-flex items-center gap-1 font-semibold text-[var(--gg-gold)]">
                   {canReadSeries ? <CheckCircle2 className="w-3.5 h-3.5 text-[var(--gg-brand)]" /> : <Lock className="w-3.5 h-3.5" />}
-                  {canReadSeries ? tr('unlockedLabel') : `${tr('paidLabel')}${seriesPrice ? ` · ৳${seriesPrice}` : ''}`}
+                  {canReadSeries ? tr('unlockedLabel') : `${tr('paidLabel')}${seriesPricing.finalAmount ? ` · ৳${seriesPricing.finalAmount}` : ''}`}
+                  {!canReadSeries && seriesPricing.discountPercent > 0 && (
+                    <span className="inline-flex items-center gap-1 ms-1">
+                      <span className="line-through opacity-70 font-normal">৳{seriesPricing.originalAmount}</span>
+                      <span className="rounded-full bg-[var(--gg-gold)] text-[#10261e] px-1.5 py-0.5 text-[10px] font-bold">
+                        -{seriesPricing.discountPercent}%
+                      </span>
+                    </span>
+                  )}
                 </span>
               </>
             )}
@@ -132,13 +150,18 @@ export const SeriesView: React.FC = () => {
           <div className="rounded-xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <p className="text-xs text-[var(--gg-ink-soft)] leading-relaxed">
               {tr('readerLockedNote')}
+              {seriesPricing.discountPercent > 0 && seriesPricing.discountTitle
+                ? ` · ${seriesPricing.discountTitle} (-${seriesPricing.discountPercent}% ছাড়)`
+                : ''}
             </p>
             <button
               type="button"
               onClick={() => openPurchaseModal({ story: { ...paidEpisode, price: seriesPrice || paidEpisode.price }, isSeries: true })}
               className="px-4 py-2 rounded-xl bg-[var(--gg-gold)] text-[#112e25] text-xs font-bold hover:opacity-90 shrink-0 whitespace-nowrap"
             >
-              {seriesPrice ? `${tr('paidLabel')} · ৳${seriesPrice}` : tr('paidLabel')}
+              {seriesPricing.finalAmount
+                ? `${tr('paidLabel')} · ৳${seriesPricing.finalAmount}${seriesPricing.discountPercent > 0 ? ` (-${seriesPricing.discountPercent}%)` : ''}`
+                : tr('paidLabel')}
             </button>
           </div>
         )}
@@ -190,7 +213,7 @@ export const SeriesView: React.FC = () => {
         })}
       </div>
 
-      {seriesAd && <AdSlot ad={seriesAd} variant="banner" />}
+      {seriesAds.length > 0 && <AdSlot ads={seriesAds} variant="banner" />}
     </div>
   );
 };

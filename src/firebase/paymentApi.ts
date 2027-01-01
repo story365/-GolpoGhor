@@ -14,6 +14,7 @@ export interface GatewayCreatePayload {
   provider: 'bkash' | 'nagad' | 'card' | 'bank';
   targetId?: string;
   txId?: string;
+  couponCode?: string;
   cusName?: string;
   cusPhone?: string;
   returnBaseUrl?: string;
@@ -21,8 +22,13 @@ export interface GatewayCreatePayload {
 
 export interface GatewayCreateResult {
   ok: boolean;
+  status?: number;
   txId?: string;
   amount?: number;
+  originalAmount?: number;
+  discountPercent?: number;
+  couponPercent?: number;
+  couponCode?: string;
   payment_url?: string;
   error?: string;
 }
@@ -99,9 +105,9 @@ export async function createGatewayPayment(
     );
     const data = (await res.json().catch(() => ({}))) as GatewayCreateResult;
     if (!res.ok || !data.ok || !data.payment_url || !isSafeHttpUrl(data.payment_url)) {
-      return { ok: false, error: data.error || 'পেমেন্ট লিংক তৈরি করা যায়নি।' };
+      return { ok: false, status: res.status, error: data.error || 'পেমেন্ট লিংক তৈরি করা যায়নি।' };
     }
-    return data;
+    return { ...data, status: res.status };
   } catch {
     return { ok: false, error: 'পেমেন্ট সার্ভারের সাথে সংযোগ পাওয়া যায়নি।' };
   }

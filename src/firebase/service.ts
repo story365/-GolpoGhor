@@ -20,6 +20,13 @@ import {
 } from 'firebase/firestore';
 import { auth, db } from './config';
 import { resolvePushWorkerBase, sendPushViaWorker } from './pushApi';
+import {
+  buildSeriesCouponId,
+  buildSubscriptionCouponId,
+  isValidCouponCode,
+  normalizeCouponCode,
+  sanitizePromoPercent,
+} from '../utils/promoUtils';
 import type {
   AdPlacement,
   AppNotification,
@@ -28,8 +35,10 @@ import type {
   CommunityPost,
   CommunityReply,
   ContentReport,
+  CouponCode,
   DirectMessage,
   DirectThread,
+  DiscountOffer,
   PaymentTransaction,
   PublicProfile,
   ReadingClub,
@@ -1413,3 +1422,216 @@ export async function updateWithdrawalAdmin(id: string, status: WithdrawalReques
   }
   await logAdminAction(actor, 'withdrawal_' + status, 'withdrawal', id, note || `Set status ${status}`);
 }
+
+// ---- DISCOUNTS & COUPONS ----
+
+export async function fetchActiveDiscounts(): Promise<DiscountOffer[]> {
+  try {
+    const snap = await getDocs(query(collection(db, 'discounts'), where('active', '==', true), limit(50)));
+    return snap.docs
+      .map((d) => ({ id: d.id, ...d.data() } as DiscountOffer))
+      .sort((a, b) => getTimestampSeconds(b.createdAt) - getTimestampSeconds(a.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export function subscribeActiveDiscounts(
+  onUpdate: (list: DiscountOffer[]) => void,
+  onError?: (err: unknown) => void
+): () => void {
+  const q = query(collection(db, 'discounts'), where('active', '==', true), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const list = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() } as DiscountOffer))
+        .sort((a, b) => getTimestampSeconds(b.createdAt) - getTimestampSeconds(a.createdAt));
+      onUpdate(list);
+    },
+    (err) => {
+      if (onError) onError(err);
+    }
+  );
+}
+
+export async function fetchAllDiscountsAdmin(): Promise<DiscountOffer[]> {
+  const snap = await getDocs(query(collection(db, 'discounts'), limit(100)));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() } as DiscountOffer))
+    .sort((a, b) => getTimestampSeconds(b.createdAt) - getTimestampSeconds(a.createdAt));
+}
+
+export async function fetchMySeriesDiscounts(ownerId: string): Promise<DiscountOffer[]> {
+  const snap = await getDocs(query(collection(db, 'discounts'), where('ownerId', '==', ownerId), limit(60)));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() } as DiscountOffer))
+    .filter((d) => d.scope === 'series')
+    .sort((a, b) => getTimestampSeconds(b.createdAt) - getTimestampSeconds(a.createdAt));
+}
+
+export async function saveDiscountOffer(
+  offer: {
+    scope: 'subscription' | 'series';
+    title: string;
+    badgeText?: string;
+    discountPercent: number;
+    planTarget?: 'all' | 'monthly' | 'yearly';
+    seriesKey?: string | null;
+    storyId?: string | null;
+    seriesTitle?: string | null;
+    ownerId: string;
+    active: boolean;
+    expiresAt?: string | null;
+  },
+  existingId?: string
+): Promise<string> {
+  const pct = sanitizePromoPercent(offer.discountPercent);
+  if (pct < 1) throw new Error('ডিসকাউন্ট ১% থেকে ৯০%-এর মধ্যে হতে হবে।');
+  const title = offer.title.trim().slice(0, 120);
+  if (!title) throw new Error('ডিসকাউন্টের শিরোনাম লিখুন।');
+
+  const payload: Record<string, unknown> = {
+    scope: offer.scope,
+    title,
+    badgeText: (offer.badgeText || '').trim().slice(0, 40),
+    discountPercent: pct,
+    planTarget: offer.scope === 'subscription' ? offer.planTarget || 'all' : 'all',
+    seriesKey: offer.scope === 'series' ? (offer.seriesKey || null) : null,
+    storyId: offer.scope === 'series' ? (offer.storyId || null) : null,
+    seriesTitle: offer.scope === 'series' ? ((offer.seriesTitle || '').trim().slice(0, 120) || null) : null,
+    ownerId: offer.ownerId,
+    active: Boolean(offer.active),
+    expiresAt: (offer.expiresAt || '').trim() || null,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (existingId) {
+    await updateDoc(doc(db, 'discounts', existingId), payload);
+    return existingId;
+  }
+  const refDoc = await addDoc(collection(db, 'discounts'), {
+    ...payload,
+    createdAt: serverTimestamp(),
+  });
+  return refDoc.id;
+}
+
+export async function toggleDiscountActive(id: string, active: boolean): Promise<void> {
+  await updateDoc(doc(db, 'discounts', id), { active, updatedAt: serverTimestamp() });
+}
+
+export async function deleteDiscountOffer(id: string): Promise<void> {
+  await deleteDoc(doc(db, 'discounts', id));
+}
+
+export async function fetchAllCouponsAdmin(): Promise<CouponCode[]> {
+  const snap = await getDocs(query(collection(db, 'coupons'), limit(150)));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() } as CouponCode))
+    .sort((a, b) => getTimestampSeconds(b.createdAt) - getTimestampSeconds(a.createdAt));
+}
+
+export async function fetchMySeriesCoupons(ownerId: string): Promise<CouponCode[]> {
+  const snap = await getDocs(query(collection(db, 'coupons'), where('ownerId', '==', ownerId), limit(80)));
+  return snap.docs
+    .map((d) => ({ id: d.id, ...d.data() } as CouponCode))
+    .filter((c) => c.scope === 'series')
+    .sort((a, b) => getTimestampSeconds(b.createdAt) - getTimestampSeconds(a.createdAt));
+}
+
+export async function saveCouponCode(
+  coupon: {
+    code: string;
+    scope: 'subscription' | 'series';
+    discountPercent: number;
+    planTarget?: 'all' | 'monthly' | 'yearly';
+    seriesKey?: string | null;
+    storyId?: string | null;
+    seriesTitle?: string | null;
+    ownerId: string;
+    active: boolean;
+    maxUses?: number | null;
+    expiresAt?: string | null;
+  },
+  existingId?: string
+): Promise<string> {
+  const code = normalizeCouponCode(coupon.code);
+  if (!isValidCouponCode(code)) {
+    throw new Error('কুপন কোড কমপক্ষে ৩ অক্ষরের ইংরেজি অক্ষর বা সংখ্যা হতে হবে (যেমন: EID20)।');
+  }
+  const pct = sanitizePromoPercent(coupon.discountPercent);
+  if (pct < 1) throw new Error('কুপন ছাড় ১% থেকে ৯০%-এর মধ্যে হতে হবে।');
+  const maxUsesNum = Number(coupon.maxUses || 0);
+  const maxUses = Number.isFinite(maxUsesNum) && maxUsesNum > 0 ? Math.floor(maxUsesNum) : null;
+
+  const basePayload: Record<string, unknown> = {
+    code,
+    scope: coupon.scope,
+    discountPercent: pct,
+    planTarget: coupon.scope === 'subscription' ? coupon.planTarget || 'all' : 'all',
+    seriesKey: coupon.scope === 'series' ? (coupon.seriesKey || null) : null,
+    storyId: coupon.scope === 'series' ? (coupon.storyId || null) : null,
+    seriesTitle: coupon.scope === 'series' ? ((coupon.seriesTitle || '').trim().slice(0, 120) || null) : null,
+    ownerId: coupon.ownerId,
+    active: Boolean(coupon.active),
+    maxUses,
+    expiresAt: (coupon.expiresAt || '').trim() || null,
+    updatedAt: serverTimestamp(),
+  };
+
+  if (existingId) {
+    await updateDoc(doc(db, 'coupons', existingId), basePayload);
+    return existingId;
+  }
+
+  const docId =
+    coupon.scope === 'subscription'
+      ? buildSubscriptionCouponId(code)
+      : buildSeriesCouponId(coupon.seriesKey || coupon.storyId || coupon.ownerId, code);
+
+  const existing = await getDoc(doc(db, 'coupons', docId));
+  if (existing.exists()) {
+    throw new Error(`"${code}" কুপন কোডটি ইতিমধ্যে রয়েছে। অন্য কোড ব্যবহার করুন।`);
+  }
+
+  await setDoc(doc(db, 'coupons', docId), {
+    ...basePayload,
+    usedCount: 0,
+    createdAt: serverTimestamp(),
+  });
+  return docId;
+}
+
+export async function toggleCouponActive(id: string, active: boolean): Promise<void> {
+  await updateDoc(doc(db, 'coupons', id), { active, updatedAt: serverTimestamp() });
+}
+
+export async function deleteCouponCode(id: string): Promise<void> {
+  await deleteDoc(doc(db, 'coupons', id));
+}
+
+export async function lookupSubscriptionCoupon(rawCode: string): Promise<CouponCode | null> {
+  if (!isValidCouponCode(rawCode)) return null;
+  const snap = await getDoc(doc(db, 'coupons', buildSubscriptionCouponId(rawCode)));
+  if (!snap.exists()) return null;
+  return { id: snap.id, ...snap.data() } as CouponCode;
+}
+
+export async function lookupSeriesCoupon(
+  rawCode: string,
+  target: { seriesKey?: string | null; storyId?: string | null }
+): Promise<CouponCode | null> {
+  if (!isValidCouponCode(rawCode)) return null;
+  const candidates: string[] = [];
+  if (target.seriesKey) candidates.push(buildSeriesCouponId(target.seriesKey, rawCode));
+  if (target.storyId) candidates.push(buildSeriesCouponId(target.storyId, rawCode));
+  for (const id of [...new Set(candidates)]) {
+    const snap = await getDoc(doc(db, 'coupons', id));
+    if (snap.exists()) {
+      return { id: snap.id, ...snap.data() } as CouponCode;
+    }
+  }
+  return null;
+}
+

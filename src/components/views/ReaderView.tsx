@@ -69,6 +69,7 @@ import {
   type TranslateTargetLang,
 } from '../../utils/i18n';
 import { splitTextForTranslation } from '../../utils/translationUtils';
+import { calculatePriceBreakdown, getBestSeriesDiscount } from '../../utils/promoUtils';
 
 export const ReaderView: React.FC = () => {
   const {
@@ -98,6 +99,7 @@ export const ReaderView: React.FC = () => {
     myPurchases,
     requireAuth,
     ads,
+    discounts,
     uiLang,
     tr,
   } = useApp();
@@ -349,14 +351,14 @@ export const ReaderView: React.FC = () => {
     )
   );
 
-  const storyTopAd = useMemo(() => {
-    if (hasPremium) return null;
-    return ads.find((a) => a.active && a.placement === 'story_top') || null;
+  const storyTopAds = useMemo(() => {
+    if (hasPremium) return [];
+    return ads.filter((a) => a.active && a.placement === 'story_top');
   }, [ads, hasPremium]);
 
-  const inlineAd = useMemo(() => {
-    if (hasPremium) return null;
-    return ads.find((a) => a.active && a.placement === 'story_inline') || null;
+  const inlineAds = useMemo(() => {
+    if (hasPremium) return [];
+    return ads.filter((a) => a.active && a.placement === 'story_inline');
   }, [ads, hasPremium]);
 
   const avgRating = useMemo(() => {
@@ -1119,7 +1121,7 @@ export const ReaderView: React.FC = () => {
         )}
 
         {/* Story Top Ad (between summary and main story body) */}
-        {storyTopAd && <AdSlot ad={storyTopAd} variant="inline" className="mt-6" />}
+        {storyTopAds.length > 0 && <AdSlot ads={storyTopAds} variant="inline" className="mt-6" />}
 
         {/* Story Body */}
         <div
@@ -1132,28 +1134,52 @@ export const ReaderView: React.FC = () => {
         </div>
 
         {/* Locked Paid Story / Series Gate */}
-        {isLocked && (
-          <div className="mt-8 p-6 rounded-2xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] text-center space-y-3">
-            <Lock className="w-7 h-7 mx-auto text-[var(--gg-gold)]" aria-hidden="true" />
-            <h3 className="font-literary text-xl font-bold">
-              {story.seriesKey ? tr('readerLockedSeriesTitle') : tr('readerLockedStoryTitle')}
-            </h3>
-            <p className="text-sm opacity-85 max-w-md mx-auto">
-              {tr('readerLockedNote')}
-              {story.price ? ` · ৳${story.price}` : ''}
-            </p>
-            <button
-              type="button"
-              onClick={() => openPurchaseModal({ story, isSeries: !!story.seriesKey })}
-              className="px-5 py-2.5 rounded-xl bg-[var(--gg-gold)] text-[#112e25] text-sm font-bold hover:opacity-90"
-            >
-              {story.price ? `${tr('paidLabel')} · ৳${story.price}` : tr('paidLabel')}
-            </button>
-          </div>
-        )}
+        {isLocked && (() => {
+          const lockDiscount = getBestSeriesDiscount(discounts, {
+            seriesKey: story.seriesKey || null,
+            storyId: story.id,
+          });
+          const lockPricing = calculatePriceBreakdown({
+            basePrice: Number(story.price) || 0,
+            discount: lockDiscount,
+          });
+          return (
+            <div className="mt-8 p-6 rounded-2xl border border-[var(--gg-gold)]/45 bg-[var(--gg-gold-soft)] text-center space-y-3">
+              <Lock className="w-7 h-7 mx-auto text-[var(--gg-gold)]" aria-hidden="true" />
+              <h3 className="font-literary text-xl font-bold">
+                {story.seriesKey ? tr('readerLockedSeriesTitle') : tr('readerLockedStoryTitle')}
+              </h3>
+              {lockPricing.discountPercent > 0 && (
+                <p className="inline-flex items-center gap-1.5 rounded-full bg-[var(--gg-gold)] text-[#10261e] px-3 py-0.5 text-xs font-bold">
+                  {lockPricing.discountTitle || 'বিশেষ ছাড়'} · -{lockPricing.discountPercent}%
+                </p>
+              )}
+              <p className="text-sm opacity-85 max-w-md mx-auto">
+                {tr('readerLockedNote')}
+                {lockPricing.finalAmount ? (
+                  <>
+                    {' '}· <strong className="tabular-nums">৳{lockPricing.finalAmount}</strong>
+                    {lockPricing.totalSaved > 0 && (
+                      <span className="ms-1.5 line-through opacity-65 tabular-nums">৳{lockPricing.originalAmount}</span>
+                    )}
+                  </>
+                ) : null}
+              </p>
+              <button
+                type="button"
+                onClick={() => openPurchaseModal({ story, isSeries: !!story.seriesKey })}
+                className="px-5 py-2.5 rounded-xl bg-[var(--gg-gold)] text-[#112e25] text-sm font-bold hover:opacity-90"
+              >
+                {lockPricing.finalAmount
+                  ? `${tr('paidLabel')} · ৳${lockPricing.finalAmount}${lockPricing.discountPercent > 0 ? ` (-${lockPricing.discountPercent}%)` : ''}`
+                  : tr('paidLabel')}
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Inline Ad Slot */}
-        {inlineAd && <AdSlot ad={inlineAd} variant="inline" />}
+        {inlineAds.length > 0 && <AdSlot ads={inlineAds} variant="inline" />}
 
         {/* Episode Navigation */}
         {story.seriesKey && (

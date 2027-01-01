@@ -403,6 +403,138 @@ async function callSecurePayVerify(env, transactionId) {
   return { ok: res.ok, data };
 }
 
+function normalizeCouponCodeWorker(raw) {
+  return String(raw || '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9_-]/g, '')
+    .slice(0, 32);
+}
+
+function normalizeDocKeyPartWorker(raw) {
+  return String(raw || '')
+    .trim()
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64);
+}
+
+function isPromoActiveWorker(docData, nowMs = Date.now()) {
+  if (!docData || docData.active !== true) return false;
+  const pct = Math.round(Number(docData.discountPercent || 0));
+  if (!Number.isFinite(pct) || pct < 1 || pct > 90) return false;
+  const expRaw = String(docData.expiresAt || '').trim();
+  if (expRaw) {
+    const expMs = Date.parse(expRaw);
+    if (Number.isFinite(expMs) && expMs <= nowMs) return false;
+  }
+  return true;
+}
+
+async function resolveAuthoritativePromoPricing({ env, sa, accessToken, basePrice, type, plan, storyId, seriesKey, writerId, rawCouponCode }) {
+  const nowMs = Date.now();
+  const base = Math.max(0, Math.round(Number(basePrice) || 0));
+  let bestDiscount = null;
+
+  try {
+    const activeDiscounts = await fsRunQuery(env, sa, accessToken, {
+      from: [{ collectionId: 'discounts' }],
+      where: {
+        fieldFilter: {
+          field: { fieldPath: 'active' },
+          op: 'EQUAL',
+          value: { booleanValue: true },
+        },
+      },
+      limit: 50,
+    });
+    for (const row of activeDiscounts) {
+      const d = row.data || {};
+      if (!isPromoActiveWorker(d, nowMs)) continue;
+      if (type === 'subscription') {
+        if (d.scope !== 'subscription') continue;
+        const target = d.planTarget || 'all';
+        if (target !== 'all' && target !== plan) continue;
+      } else if (type === 'story_purchase') {
+        if (d.scope !== 'series') continue;
+        const matchesSeries = Boolean(seriesKey && d.seriesKey && d.seriesKey === seriesKey);
+        const matchesStory = Boolean(storyId && d.storyId && d.storyId === storyId);
+        if (!matchesSeries && !matchesStory) continue;
+      } else {
+        continue;
+      }
+      if (!bestDiscount || Number(d.discountPercent) > Number(bestDiscount.discountPercent)) {
+        bestDiscount = { id: row.id, ...d };
+      }
+    }
+  } catch {
+    // Non-fatal: continue with basePrice if discounts query fails
+  }
+
+  let matchedCoupon = null;
+  const code = normalizeCouponCodeWorker(rawCouponCode);
+  if (code) {
+    if (code.length < 3) {
+      return { ok: false, error: 'অবৈধ কুপন কোড।' };
+    }
+    const candidates =
+      type === 'subscription'
+        ? [`sub_${code}`]
+        : [
+            ...(seriesKey ? [`ser_${normalizeDocKeyPartWorker(seriesKey)}_${code}`] : []),
+            ...(storyId ? [`ser_${normalizeDocKeyPartWorker(storyId)}_${code}`] : []),
+          ];
+    for (const docId of [...new Set(candidates)]) {
+      const c = await fsGetDoc(env, sa, accessToken, `coupons/${docId}`).catch(() => null);
+      if (c) {
+        matchedCoupon = { id: docId, ...c };
+        break;
+      }
+    }
+    if (!matchedCoupon) {
+      return { ok: false, error: `"${code}" কুপন কোডটি পাওয়া যায়নি।` };
+    }
+    if (!isPromoActiveWorker(matchedCoupon, nowMs)) {
+      return { ok: false, error: 'এই কুপন কোডটি নিষ্ক্রিয় অথবা মেয়াদ শেষ হয়ে গেছে।' };
+    }
+    const maxUses = Number(matchedCoupon.maxUses || 0);
+    const usedCount = Math.max(0, Number(matchedCoupon.usedCount || 0));
+    if (maxUses > 0 && usedCount >= maxUses) {
+      return { ok: false, error: 'এই কুপন কোডটির ব্যবহারের সীমা শেষ হয়ে গেছে।' };
+    }
+    if (type === 'subscription') {
+      const target = matchedCoupon.planTarget || 'all';
+      if (matchedCoupon.scope !== 'subscription' || (target !== 'all' && target !== plan)) {
+        return { ok: false, error: 'এই কুপন কোডটি নির্বাচিত প্ল্যানের জন্য প্রযোজ্য নয়।' };
+      }
+    } else if (type === 'story_purchase') {
+      const matchesSeries = Boolean(seriesKey && matchedCoupon.seriesKey && matchedCoupon.seriesKey === seriesKey);
+      const matchesStory = Boolean(storyId && matchedCoupon.storyId && matchedCoupon.storyId === storyId);
+      const matchesOwner = !writerId || !matchedCoupon.ownerId || matchedCoupon.ownerId === writerId;
+      if (matchedCoupon.scope !== 'series' || (!matchesSeries && !matchesStory) || !matchesOwner) {
+        return { ok: false, error: 'এই কুপন কোডটি এই সিরিজ/গল্পের জন্য প্রযোজ্য নয়।' };
+      }
+    }
+  }
+
+  const discountPercent = bestDiscount ? Math.max(0, Math.min(90, Math.round(Number(bestDiscount.discountPercent)))) : 0;
+  const afterDiscount = base > 0 ? Math.max(10, Math.round(base * (1 - discountPercent / 100))) : 0;
+  const couponPercent = matchedCoupon ? Math.max(0, Math.min(90, Math.round(Number(matchedCoupon.discountPercent)))) : 0;
+  const finalAmount = afterDiscount > 0 ? Math.max(10, Math.round(afterDiscount * (1 - couponPercent / 100))) : 0;
+
+  return {
+    ok: true,
+    originalAmount: base,
+    discountPercent,
+    discountId: bestDiscount ? bestDiscount.id : '',
+    couponCode: matchedCoupon ? code : '',
+    couponPercent,
+    couponId: matchedCoupon ? matchedCoupon.id : '',
+    finalAmount,
+  };
+}
+
 async function finalizeApprovedTransaction({ env, sa, accessToken, txId, txDoc, securePayData }) {
   const trxId = String(securePayData.transaction_id || '').trim();
   const safeTrxId = trxId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
@@ -461,6 +593,18 @@ async function finalizeApprovedTransaction({ env, sa, accessToken, txId, txDoc, 
     },
     ['reviewedAt']
   );
+
+  if (txDoc.couponId && SAFE_ID_RE.test(String(txDoc.couponId))) {
+    try {
+      const couponDoc = await fsGetDoc(env, sa, accessToken, `coupons/${txDoc.couponId}`);
+      if (couponDoc) {
+        const nextUsed = Math.max(0, Number(couponDoc.usedCount || 0)) + 1;
+        await fsPatchDoc(env, sa, accessToken, `coupons/${txDoc.couponId}`, { usedCount: nextUsed });
+      }
+    } catch {
+      // Non-fatal best-effort usage counter
+    }
+  }
 
   if (txDoc.type === 'subscription' && txDoc.userId && SAFE_ID_RE.test(txDoc.userId)) {
     const days = txDoc.targetId === 'yearly' ? 365 : 30;
@@ -591,14 +735,51 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
     amount = Math.round(rawAmt);
   }
 
+  let promoInfo = {
+    originalAmount: amount,
+    discountPercent: 0,
+    discountId: '',
+    couponCode: '',
+    couponPercent: 0,
+    couponId: '',
+    finalAmount: amount,
+  };
+  if (sa && accessToken && (type === 'subscription' || type === 'story_purchase')) {
+    const priced = await resolveAuthoritativePromoPricing({
+      env,
+      sa,
+      accessToken,
+      basePrice: amount,
+      type,
+      plan,
+      storyId: targetId,
+      seriesKey,
+      writerId,
+      rawCouponCode: body.couponCode,
+    });
+    if (!priced.ok) {
+      return jsonResponse({ ok: false, error: priced.error }, 400, corsHeaders);
+    }
+    promoInfo = priced;
+    amount = priced.finalAmount;
+  }
+
   let txId = txIdInput;
   if (sa && accessToken) {
+    const promoPatch = {
+      originalAmount: promoInfo.originalAmount,
+      ...(promoInfo.discountPercent > 0 ? { discountPercent: promoInfo.discountPercent } : {}),
+      ...(promoInfo.discountId ? { discountId: promoInfo.discountId } : {}),
+      ...(promoInfo.couponCode ? { couponCode: promoInfo.couponCode } : {}),
+      ...(promoInfo.couponPercent > 0 ? { couponPercent: promoInfo.couponPercent } : {}),
+      ...(promoInfo.couponId ? { couponId: promoInfo.couponId } : {}),
+    };
     if (txId) {
       const existing = await fsGetDoc(env, sa, accessToken, `transactions/${txId}`);
       if (!existing || existing.userId !== authUser.uid || existing.status !== 'pending_gateway') {
         return jsonResponse({ ok: false, error: 'লেনদেন রেকর্ডটি পাওয়া যায়নি।' }, 403, corsHeaders);
       }
-      const patch = {};
+      const patch = { ...promoPatch };
       if (Number(existing.amount) !== amount) patch.amount = amount;
       if (writerId && existing.writerId !== writerId) patch.writerId = writerId;
       if (seriesKey && existing.seriesKey !== seriesKey) patch.seriesKey = seriesKey;
@@ -618,6 +799,7 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
           type,
           provider,
           amount,
+          ...promoPatch,
           currency: 'BDT',
           status: 'pending_gateway',
           targetId,
@@ -675,6 +857,10 @@ async function handleCreate(request, env, corsHeaders, workerOrigin) {
       ok: true,
       txId,
       amount,
+      originalAmount: promoInfo.originalAmount,
+      discountPercent: promoInfo.discountPercent,
+      couponPercent: promoInfo.couponPercent,
+      couponCode: promoInfo.couponCode,
       payment_url: spData.payment_url,
     },
     200,

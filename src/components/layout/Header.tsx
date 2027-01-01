@@ -7,6 +7,7 @@ import { usePWAInstall } from '../../utils/pwa';
 import { Modal } from '../ui/Modal';
 import { LanguageSwitcher } from '../ui/LanguageSwitcher';
 import { UserAvatar } from '../ui/UserAvatar';
+import { HeaderDiscountTicker } from '../promo/HeaderDiscountTicker';
 import type { AppView } from '../../types';
 import type { TranslationKey } from '../../utils/i18n';
 
@@ -82,8 +83,9 @@ export const Header: React.FC = () => {
 
   return (
     <>
-    <header className="sticky top-0 z-40 h-14 md:h-16 border-b border-[var(--gg-line)] bg-[var(--gg-surface)]/95 backdrop-blur-md">
-      <div className="max-w-7xl mx-auto h-full px-2.5 sm:px-4 md:px-6 flex items-center justify-between gap-1.5 sm:gap-4 md:gap-6">
+    <header className="sticky top-0 z-40 border-b border-[var(--gg-line)] bg-[var(--gg-surface)]/95 backdrop-blur-md">
+      <HeaderDiscountTicker />
+      <div className="max-w-7xl mx-auto h-14 md:h-16 px-2.5 sm:px-4 md:px-6 flex items-center justify-between gap-1.5 sm:gap-4 md:gap-6">
         {/* Zone 1: Brand mark & single-line wordmark */}
         <a
           href="/"
